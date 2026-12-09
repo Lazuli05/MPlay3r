@@ -181,6 +181,9 @@
     object-fit: cover;
     display: block;
   }
+  /* Narrow bar: a smaller cover leaves more room for the song name. */
+  :global(.layout.narrow) .c-side { gap: 12px; }
+  :global(.layout.narrow) .c-art { flex-basis: 60px; }
   .quality-idle {
     visibility: hidden;
   }

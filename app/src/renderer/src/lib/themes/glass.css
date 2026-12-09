@@ -178,6 +178,12 @@
 :root[data-theme='glass'] .view-now-playing:not(.narrow) .slot-visualizer { margin-inline: calc(clamp(0px, 3%, 56px) + 28px); }
 /* The console keeps the same width whatever the parts above it do. */
 :root[data-theme='glass'] .view-now-playing:not(.narrow) .slot-console { margin-inline: clamp(0px, 3%, 56px); }
+/* Narrow pages: the console sits 18px from the window edges, exactly as on
+   Now Playing (pages keep their wider 32px padding for the page itself). */
+:root[data-theme='glass'] .layout.narrow:not(.view-now-playing) > .slot-console {
+  margin-left: -14px;
+  margin-right: calc(-14px + var(--panel-peek, 0px));
+}
 /* The visualizer sits close to the console, over the cover's reflection. */
 :root[data-theme='glass'] .view-now-playing .slot-visualizer { margin-bottom: -10px; position: relative; z-index: 1; }
 
@@ -326,6 +332,16 @@
 }
 
 :root[data-theme='glass'] .knob { --knob-size: 56px; --knob-inset: 7px; }
+
+/* Narrow bar (half a screen): smaller controls, so the song name has room. */
+:root[data-theme='glass'] .m-console:has(.narrow) .transport { gap: 6px; }
+:root[data-theme='glass'] .m-console:has(.narrow) .key { width: 36px; height: 36px; }
+:root[data-theme='glass'] .m-console:has(.narrow) .key-play { width: 46px; height: 46px; }
+:root[data-theme='glass'] .m-console:has(.narrow) :is(.key-shuffle, .key-dj) { width: 30px; height: 30px; margin-inline: 2px; }
+:root[data-theme='glass'] .m-console:has(.narrow) .knob { --knob-size: 44px; --knob-inset: 6px; }
+/* The shared kick/snare meter has no width of its own: it gets one only when
+   it is in the bar, so its column takes no room when it is off. */
+:root[data-theme='glass'] .m-console .layout.narrow > .slot-beat:has(.beat) { width: 84px; }
 :root[data-theme='glass'] .knob-ring {
   background: conic-gradient(from -135deg, var(--accent) calc(var(--v) * 270deg), rgba(255, 255, 255, 0.18) 0 270deg, transparent 0);
   mask: radial-gradient(circle, transparent calc(50% - 4px), #000 calc(50% - 3.5px));

@@ -169,7 +169,9 @@ export const glass: ThemeDef = {
     player,
     page: {
       wide: g({ columns: COLS, rows: 'minmax(0, 1fr) auto', areas: ['page page page page', 'console console console console'] }),
-      narrow: g({ columns: '1fr', rows: 'minmax(0, 1fr) auto', areas: ['page', 'console'] })
+      narrow: g({ columns: '1fr', rows: 'minmax(0, 1fr) auto', areas: ['page', 'console'] }),
+      // Same switch point as Now Playing, so the console changes in step.
+      breakpoint: BREAK
     },
     // The sides are groups (cover and song; knob and format), so the time
     // bar, the buttons and the kick / snare meters beside them sit in the
@@ -182,13 +184,14 @@ export const glass: ThemeDef = {
         gap: '8px 24px',
         padding: '12px 16px'
       },
-      // Narrower: the song stays (it matters most); the volume keeps the right,
-      // and kick and snare share one meter beside the buttons.
+      // Narrower: the song stays (it matters most) and gets all the room the
+      // smaller controls give up; the volume keeps the right, and kick and
+      // snare share one meter beside the buttons (no space when it's off).
       narrow: {
-        columns: 'minmax(0, 1fr) auto minmax(0, 96px) minmax(0, 130px)',
+        columns: 'minmax(0, 1fr) auto fit-content(96px) minmax(0, 104px)',
         rows: 'auto auto',
         areas: ['left progress progress right', 'left transport beat right'],
-        gap: '6px 16px',
+        gap: '6px 12px',
         padding: '10px 14px'
       },
       breakpoint: 1000
