@@ -1,10 +1,8 @@
 import type { GridSpec, PlayerParts, ResponsiveGrid, ThemeDef } from './types'
 
 const COLS = 'minmax(0, 0.8fr) minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(0, 0.6fr)'
-/** Below this layout width the page stacks (the "half page" view). */
-const BREAK = 1100
 /** Nearly flush with the window top and bottom. */
-const PAD = '12px 32px 12px'
+const PAD = '12px var(--edge-x) 12px'
 
 function g(spec: Omit<GridSpec, 'gap' | 'padding'> & Partial<GridSpec>): GridSpec {
   return { gap: '18px 28px', padding: PAD, ...spec }
@@ -25,18 +23,24 @@ const BEAT_ROW = '30px'
  * Each part is the band times its share times the size the user dragged it
  * to; the band shrinks so neighbours never overlap. The visualizer row is
  * always there, so turning it off moves nothing, and the console spans the
- * whole width, so resizing parts never changes it. Narrow: it stacks.
+ * whole width, so resizing parts never changes it. The same arrangement
+ * holds at every window width, so resizing the window is continuous too.
  */
 function player(p: PlayerParts): ResponsiveGrid {
   const order = p.order.filter((k) => p[k])
   const n = order.length
   const term = (m: string): string => `${SHARE[m]}`
+  // Fixed amounts in the formulas below scale down with the window instead of
+  // staying fixed, so the one arrangement holds from the narrowest window to
+  // the widest and resizing is continuous (no switch to another layout).
+  const SIDE_ROOM = 'min(320px, 30cqw)'
+  const FLOOR = 'min(120px, 22cqw)'
   // The natural band: what fits at the parts' normal widths. Heights follow it,
   // so they track the window but never how wide anything has been dragged.
   const pairs = order.slice(1).map((m, i) => `(${term(order[i])} + ${term(m)})`)
   const band =
     n === 2
-      ? `min(62cqh, calc((100cqw - 320px) / (${term(order[0])} + ${term(order[1])})))`
+      ? `min(62cqh, calc((100cqw - ${SIDE_ROOM}) / (${term(order[0])} + ${term(order[1])})))`
       : n > 2
         ? `min(62cqh, calc((${(200 / (n + 1)).toFixed(3)}cqw - 56px) / max(${pairs.join(', ')})))`
         : n === 1
@@ -47,11 +51,11 @@ function player(p: PlayerParts): ResponsiveGrid {
   // The cover is sized first, limited only by the window; the queue and lyrics
   // each get what they ask for, capped by the room on their side of it. So the
   // cover can squeeze them, but they never squeeze it or each other.
-  const W = '(100cqw - 64px)'
+  const W = '(100cqw - 2 * var(--edge-x))'
   const line = `${W} / ${n + 1}`
   const GAP = 28
   const EDGE = 12
-  const MIN_HALF = 90
+  const MIN_HALF = 'min(90px, 10cqw)'
   const at = (i: number): string => `${W} * ${((i + 1) / (n + 1)).toFixed(4)}`
   const sizes: Record<string, string> = {}
   const regions: Record<string, string> = {}
@@ -60,17 +64,19 @@ function player(p: PlayerParts): ResponsiveGrid {
   } else if (n === 2) {
     const c = order.indexOf('cover')
     if (c >= 0) {
-      sizes.cover = `min(${want('cover')}, 100cqw - 320px - ${MIN_HALF * 2}px)`
+      sizes.cover = `min(${want('cover')}, 100cqw - ${SIDE_ROOM} - 2 * ${MIN_HALF})`
       const o = order[1 - c]
-      sizes[o] = `max(120px, min(${want(o)}, 100cqw - 320px - var(--np-cover-size)))`
-    } else for (const m of order) sizes[m] = `max(120px, min(${want(m)}, (100cqw - 320px) / 2))`
+      sizes[o] = `max(${FLOOR}, min(${want(o)}, 100cqw - ${SIDE_ROOM} - var(--np-cover-size)))`
+    } else for (const m of order) sizes[m] = `max(${FLOOR}, min(${want(m)}, (100cqw - ${SIDE_ROOM}) / 2))`
   } else if (n > 2) {
     // The cover first: as big as asked, leaving each part on either side at
     // least MIN_W (and the gaps), and inside the window.
     const ic = order.indexOf('cover')
     const cl = (ic + 1) / (n + 1)
-    const MIN_W = 180
-    const room = (dist: string, k: number): string => `${dist} - ${EDGE}px - ${k * (MIN_W + GAP)}px`
+    // Each part beside the cover keeps at least this (less in a small window:
+    // three quarters of an equal share).
+    const MIN_W = `min(180px, (${W} - ${(n - 1) * GAP}px) / ${n} * 0.75)`
+    const room = (dist: string, k: number): string => `${dist} - ${EDGE}px - ${k} * (${MIN_W} + ${GAP}px)`
     sizes.cover = `min(${want('cover')}, 2 * min(${room(`${W} * ${cl.toFixed(4)}`, ic)}, ${room(`${W} * ${(1 - cl).toFixed(4)}`, n - 1 - ic)}))`
     const C = 'var(--np-cover-size)'
     const coverL = `${W} * ${cl.toFixed(4)} - ${C} / 2`
@@ -86,7 +92,7 @@ function player(p: PlayerParts): ResponsiveGrid {
         const share = `((${hi0}) - (${lo0}) - ${(k - 1) * GAP}px) / ${k}`
         const lo = `${lo0} + (${share} + ${GAP}px) * ${j}`
         const hi = `${lo} + ${share}`
-        sizes[m] = `max(120px, min(${want(m)}, ${share}))`
+        sizes[m] = `max(min(${FLOOR}, ${share}), min(${want(m)}, ${share}))`
         const i = order.indexOf(m)
         const s = `var(--np-${m}-size)`
         regions[m] = `clamp(${lo}, ${W} * ${((i + 1) / (n + 1)).toFixed(4)} - ${s} / 2 + var(--np-nudge-${m}, 0px), ${hi} - ${s})`
@@ -131,13 +137,6 @@ function player(p: PlayerParts): ResponsiveGrid {
   wideAreas.push(all(p.visualizer ? 'visualizer' : '.'), all('console'))
   wideRows.push(VIZ_ROW, 'auto')
 
-  const k = Math.max(1, n)
-  const span = (name: string): string => Array(k).fill(name).join(' ')
-  const narrowAreas = [cols.join(' '), span(p.beat ? 'beat' : '.')]
-  const narrowRows = ['minmax(0, 1fr)', BEAT_ROW]
-  narrowAreas.push(span(p.visualizer ? 'visualizer' : '.'), span('console'))
-  narrowRows.push('clamp(56px, 10vh, 110px)', 'auto')
-
   return {
     wide: g({
       columns: cols.map(() => 'minmax(0, 1fr)').join(' '),
@@ -145,16 +144,7 @@ function player(p: PlayerParts): ResponsiveGrid {
       areas: wideAreas,
       gap: '14px 0',
       vars
-    }),
-    narrow: g({
-      columns: Array(k).fill('minmax(0, 1fr)').join(' '),
-      rows: narrowRows.join(' '),
-      areas: narrowAreas,
-      padding: '12px 18px 10px',
-      gap: '14px 20px',
-      vars: { '--band': `min(52cqh, calc((100cqw - ${36 + (k - 1) * 20}px) / ${k}))`, '--np-cover-size': 'var(--band)', '--band-h': 'var(--band)' }
-    }),
-    breakpoint: BREAK
+    })
   }
 }
 
@@ -168,35 +158,24 @@ export const glass: ThemeDef = {
   layouts: {
     player,
     page: {
-      wide: g({ columns: COLS, rows: 'minmax(0, 1fr) auto', areas: ['page page page page', 'console console console console'] }),
-      narrow: g({ columns: '1fr', rows: 'minmax(0, 1fr) auto', areas: ['page', 'console'] }),
-      // Same switch point as Now Playing, so the console changes in step.
-      breakpoint: BREAK
+      wide: g({ columns: COLS, rows: 'minmax(0, 1fr) auto', areas: ['page page page page', 'console console console console'] })
     },
-    // The sides are groups (cover and song; knob and format), so the time
-    // bar, the buttons and the kick / snare meters beside them sit in the
-    // exact middle. Pages use the same.
+    // One arrangement at every width, so resizing never jumps: the sides are
+    // groups (cover and song; knob and format) around the time bar and the
+    // buttons, with a kick and a snare meter either side of the buttons.
+    // Everything scales with the bar's own width (glass.css sets the sizes
+    // on the bar, a container): with room to spare the sides are equal and
+    // the buttons sit in the exact middle; as it narrows the meters give way
+    // first (shrinking and fading out), and the song keeps a minimum that
+    // scales with the bar, so it always has the room it needs.
     console: {
       wide: {
-        columns: 'minmax(0, 1fr) minmax(60px, 0.42fr) auto minmax(60px, 0.42fr) minmax(0, 1fr)',
+        columns: 'minmax(var(--bar-song-min), 1fr) minmax(0, 0.42fr) auto minmax(0, 0.42fr) minmax(var(--bar-vol-min), 1fr)',
         rows: 'auto auto',
         areas: ['left progress progress progress right', 'left beat-l transport beat-r right'],
-        gap: '8px 24px',
-        padding: '12px 16px'
-      },
-      // Narrower: the song stays (it matters most) and gets all the room the
-      // smaller controls give up; the volume keeps the right, and kick and
-      // snare share one meter beside the buttons (no space when it's off).
-      narrow: {
-        // The song side takes the larger share of the spare room, but the volume
-        // side grows too, so with room to spare the buttons stay near the middle.
-        columns: 'minmax(0, 1.4fr) auto fit-content(96px) minmax(104px, 1fr)',
-        rows: 'auto auto',
-        areas: ['left progress progress right', 'left transport beat right'],
-        gap: '6px 12px',
-        padding: '10px 14px'
-      },
-      breakpoint: 1000
+        gap: 'var(--bar-row-gap) var(--bar-gap)',
+        padding: 'var(--bar-pad-y) var(--bar-pad-x)'
+      }
     },
     panelConsole: {
       wide: {
