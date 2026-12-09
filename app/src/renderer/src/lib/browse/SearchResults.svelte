@@ -8,6 +8,7 @@
   import { clock, player } from '../state/player.svelte'
   import Icon from '../ui/Icon.svelte'
   import Card from './Card.svelte'
+  import Cover from './Cover.svelte'
   import { openMenu } from './Menu.svelte'
   import { queueItems } from './trackMenu'
 
@@ -60,7 +61,7 @@
             title={t.path}
           >
             <span class="s-art">
-              {#if album}<img src={library.coverUrl(album.id, 96)} alt="" loading="lazy" draggable="false" />{:else}<Icon name="note" size={14} />{/if}
+              <Cover ids={album ? [album.id] : []} size={96} />
             </span>
             <span class="s-name">{t.title}</span>
             <span class="s-meta">{[t.artist ?? album?.artist, album?.title].filter(Boolean).join(' · ')}</span>
@@ -139,12 +140,6 @@
     display: grid;
     place-items: center;
     background: color-mix(in srgb, var(--ink) 8%, transparent);
-  }
-  .s-art img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    display: block;
   }
   .s-name,
   .s-meta {

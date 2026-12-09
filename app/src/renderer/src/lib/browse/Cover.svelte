@@ -26,11 +26,11 @@
 
 <div class="cover {className}" class:mosaic>
   {#if shown.length === 0}
-    {@render none(false)}
+    {@render none(size <= 160)}
   {:else}
     {#each shown as id (id)}
       {#if failed[id]}
-        {@render none(mosaic)}
+        {@render none(mosaic || size <= 160)}
       {:else}
         <img
           src={library.coverUrl(id, mosaic ? size / 2 : size)}

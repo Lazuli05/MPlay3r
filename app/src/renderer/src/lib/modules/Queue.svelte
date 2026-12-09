@@ -7,6 +7,7 @@
   import { openMenu } from '../browse/Menu.svelte'
   import { queueItems } from '../browse/trackMenu'
   import Icon from '../ui/Icon.svelte'
+  import Cover from '../browse/Cover.svelte'
 
   /** Compact: in the side player, under a tab that already says what it is. */
   let { compact = false }: { compact?: boolean } = $props()
@@ -80,7 +81,7 @@
           title={r.tooltip}
         >
           <span class="q-art">
-            {#if r.albumId}<img src={library.coverUrl(r.albumId, 160)} alt="" loading="lazy" draggable="false" />{:else}<Icon name="note" size={16} />{/if}
+            <Cover ids={r.albumId ? [r.albumId] : []} size={160} />
           </span>
           <span class="q-text">
             <span class="q-name">{r.title}</span>
@@ -181,12 +182,6 @@
     overflow: hidden;
     display: grid;
     place-items: center;
-  }
-  .q-art img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    display: block;
   }
   .q-text {
     display: flex;
