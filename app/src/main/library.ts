@@ -4,6 +4,7 @@
 
 import { EventEmitter } from 'node:events'
 import { createHash, randomUUID } from 'node:crypto'
+import { watch, type FSWatcher } from 'node:fs'
 import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, relative, sep } from 'node:path'
 import { parseFile } from 'music-metadata'
@@ -47,6 +48,9 @@ export class Library extends EventEmitter {
   private progress: ScanProgress = { running: false, done: 0, total: 0, current: null }
   private scanQueued = false
   private saveTimers = new Map<string, NodeJS.Timeout>()
+  private watchers = new Map<string, FSWatcher>()
+  private watchTimer: NodeJS.Timeout | null = null
+  private watching = false
 
   constructor(private readonly dir: string) {
     super()
@@ -174,6 +178,7 @@ export class Library extends EventEmitter {
     if (covered) return
     // A new parent folder replaces any folders inside it.
     this.folders = [...this.folders.filter((f) => !f.startsWith(folder.endsWith(sep) ? folder : folder + sep)), folder]
+    this.syncWatchers()
     this.saveIndex()
     this.changed()
     await this.scan()
@@ -181,13 +186,87 @@ export class Library extends EventEmitter {
 
   async removeFolder(folder: string): Promise<void> {
     this.folders = this.folders.filter((f) => f !== folder)
+    this.syncWatchers()
     const prefix = folder.endsWith(sep) ? folder : folder + sep
+    const removed: string[] = []
     for (const path of [...this.indexed.keys()]) {
-      if (path.startsWith(prefix) && !this.inFolders(path)) this.indexed.delete(path)
+      if (path.startsWith(prefix) && !this.inFolders(path)) {
+        this.indexed.delete(path)
+        removed.push(path)
+      }
     }
+    this.prunePlays(removed)
     this.rebuild()
     this.saveIndex()
     this.changed()
+  }
+
+  /** Watches all configured source folders for added, modified or deleted files/folders. */
+  startWatching(): void {
+    this.watching = true
+    this.syncWatchers()
+  }
+
+  /** Stops all folder watchers (called on app quit). */
+  close(): void {
+    this.watching = false
+    if (this.watchTimer) {
+      clearTimeout(this.watchTimer)
+      this.watchTimer = null
+    }
+    for (const w of this.watchers.values()) {
+      try { w.close() } catch { /* ignore */ }
+    }
+    this.watchers.clear()
+  }
+
+  private syncWatchers(): void {
+    if (!this.watching) return
+    const wanted = new Set(this.folders)
+    for (const [folder, w] of this.watchers) {
+      if (!wanted.has(folder)) {
+        try { w.close() } catch { /* ignore */ }
+        this.watchers.delete(folder)
+      }
+    }
+    for (const folder of this.folders) {
+      if (this.watchers.has(folder)) continue
+      try {
+        const w = watch(folder, { recursive: true }, () => this.scheduleWatchScan())
+        w.on('error', (err) => {
+          console.warn('[library] watcher error for', folder, err)
+          try { w.close() } catch { /* ignore */ }
+          this.watchers.delete(folder)
+        })
+        this.watchers.set(folder, w)
+      } catch (err) {
+        console.warn('[library] could not watch', folder, err)
+      }
+    }
+  }
+
+  private scheduleWatchScan(): void {
+    if (this.watchTimer) clearTimeout(this.watchTimer)
+    // Coalesce bursts (e.g. deleting or copying a whole album folder).
+    this.watchTimer = setTimeout(() => {
+      this.watchTimer = null
+      void this.scan()
+    }, 1200)
+  }
+
+  private prunePlays(removedPaths: string[]): void {
+    if (removedPaths.length === 0) return
+    let touched = false
+    for (const p of removedPaths) {
+      if (p in this.plays) {
+        delete this.plays[p]
+        touched = true
+      }
+    }
+    if (touched) {
+      this.save('plays.json', () => this.plays, 400)
+      this.emit('plays', this.plays)
+    }
   }
 
   private inFolders(path: string): boolean {
@@ -206,12 +285,24 @@ export class Library extends EventEmitter {
       for (const folder of this.folders) await this.walk(folder, files)
 
       const seen = new Set(files.map((f) => f.path))
-      for (const path of [...this.indexed.keys()]) if (!seen.has(path)) this.indexed.delete(path)
+      const removed: string[] = []
+      for (const path of [...this.indexed.keys()]) {
+        if (!seen.has(path)) {
+          this.indexed.delete(path)
+          removed.push(path)
+        }
+      }
+      // Also purge any stale entries in plays.json whose file is no longer in the library.
+      for (const path of Object.keys(this.plays)) {
+        if (!seen.has(path)) removed.push(path)
+      }
+      this.prunePlays(removed)
 
       const todo = files.filter((f) => {
         const old = this.indexed.get(f.path)
         return !old || old.size !== f.size || old.mtime !== f.mtime
       })
+      const hadChanges = removed.length > 0 || todo.length > 0 || this.scannedAt === null
       this.setProgress({ running: true, done: 0, total: todo.length, current: null })
 
       let done = 0
@@ -230,9 +321,11 @@ export class Library extends EventEmitter {
       await Promise.all(Array.from({ length: PARSE_CONCURRENCY }, worker))
 
       this.scannedAt = Date.now()
-      this.rebuild()
-      this.saveIndex()
-      this.changed()
+      if (hadChanges) {
+        this.rebuild()
+        this.saveIndex()
+        this.changed()
+      }
     } catch (err) {
       console.warn('[library] scan failed', err)
     } finally {

@@ -2,7 +2,7 @@
 // Covers come from the first track with an embedded picture, else a
 // cover/folder image beside the files; they're shrunk and cached on disk.
 
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
 import { nativeImage, protocol } from 'electron'
 import { parseFile } from 'music-metadata'
@@ -23,6 +23,16 @@ export function registerCoverScheme(): void {
 export function handleCovers(library: Library, cacheDir: string): void {
   // Requests for the same cover at the same time share one read.
   const pending = new Map<string, Promise<Buffer | null>>()
+
+  // Remove cached cover thumbnails for albums that were deleted from the library.
+  library.on('changed', (snap) => {
+    const valid = new Set<string>(snap.albums.map((a: { id: string }) => a.id))
+    void pruneCovers(cacheDir, valid)
+  })
+  const initialAlbums = library.snapshot().albums
+  if (initialAlbums.length > 0) {
+    void pruneCovers(cacheDir, new Set(initialAlbums.map((a) => a.id)))
+  }
 
   protocol.handle(COVER_SCHEME, async (request) => {
     const url = new URL(request.url)
@@ -100,4 +110,25 @@ async function findCover(library: Library, trackIds: string[]): Promise<Buffer |
     }
   }
   return null
+}
+
+/** Deletes cached cover JPEGs whose albumId is no longer in the library. */
+export async function pruneCovers(cacheDir: string, validAlbumIds: Set<string>): Promise<void> {
+  let entries: string[]
+  try {
+    entries = await readdir(cacheDir)
+  } catch {
+    return
+  }
+  for (const name of entries) {
+    const m = /^([0-9a-f]{16})-\d+\.jpg$/.exec(name)
+    if (!m) continue
+    if (!validAlbumIds.has(m[1])) {
+      try {
+        await unlink(join(cacheDir, name))
+      } catch {
+        // already gone or locked
+      }
+    }
+  }
 }

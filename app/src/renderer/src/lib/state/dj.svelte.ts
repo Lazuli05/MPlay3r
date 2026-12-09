@@ -62,6 +62,26 @@ class Dj {
 
     // Reactive watcher for track transitions, skip detection, armed->picking, and lookahead.
     $effect.root(() => {
+      // Drop any deleted library tracks from pending DJ picks, reasons and history.
+      $effect(() => {
+        if (!library.loaded) return
+        const valid = library.trackByPath
+        if (this.picks.size > 0) {
+          const dead = [...this.picks].filter((p) => !valid.has(p))
+          if (dead.length > 0) {
+            const deadSet = new Set(dead)
+            const nextPicks = new Set([...this.picks].filter((p) => !deadSet.has(p)))
+            const nextReasons = { ...this.reasons }
+            for (const p of dead) delete nextReasons[p]
+            this.picks = nextPicks
+            this.reasons = nextReasons
+            player.removeUpcoming((p) => deadSet.has(p))
+          }
+        }
+        this.recent = this.recent.filter((p) => valid.has(p))
+        this.skipped = this.skipped.filter((p) => valid.has(p))
+      })
+
       $effect(() => {
         const s = player.status
         const idx = s.index

@@ -191,7 +191,8 @@ app.whenReady().then(async () => {
   dj.registerIpc()
   createWindow()
   startPushing()
-  // Pick up anything added or changed since last time.
+  // Pick up anything added, changed or deleted since last time, and watch source folders live.
+  library.startWatching()
   void library.scan()
 
   app.on('activate', () => {
@@ -215,5 +216,6 @@ app.on('before-quit', (event) => {
 app.on('will-quit', () => {
   if (statusTimer) clearInterval(statusTimer)
   if (spectrumTimer) clearInterval(spectrumTimer)
+  library?.close()
   engine?.shutdown()
 })
