@@ -126,7 +126,7 @@
     aria-label="DJ: keep playing similar songs"
     title={dj.picking && dj.seed ? `DJ picking · from ${dj.seed.label}` : 'DJ: keep playing similar songs'}
   >
-    <Icon name="dj" size={17} />
+    <Icon name="dj" size={18} />
   </button>
 </div>
 
@@ -205,19 +205,17 @@
     scale: 0.92;
   }
 
-  .key-dj.picking {
-    animation: dj-pulse 2s ease-in-out infinite;
+  /* While the DJ is picking, the record turns. */
+  .key-dj.picking :global(.icon) {
+    animation: dj-spin 2.4s linear infinite;
   }
-  @keyframes dj-pulse {
-    0%, 100% {
-      filter: drop-shadow(0 0 3px var(--accent));
-    }
-    50% {
-      filter: drop-shadow(0 0 11px var(--accent));
+  @keyframes dj-spin {
+    to {
+      rotate: 360deg;
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    .key-dj.picking {
+    .key-dj.picking :global(.icon) {
       animation: none;
     }
   }
