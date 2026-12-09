@@ -18,6 +18,13 @@
 
   const cover = $derived(player.meta?.cover ?? null)
 
+  // The last known format, kept while the next song is still opening.
+  let shownQuality = $state('')
+  $effect(() => {
+    if (player.quality) shownQuality = player.quality
+    else if (!player.hasTrack) shownQuality = ''
+  })
+
   /** On Now Playing the cover opens its album; elsewhere it opens Now Playing. */
   function artClick(): void {
     if (settings.view !== 'now-playing') {
@@ -72,7 +79,9 @@
   <div class="c-side c-right">
     <div class="c-vol">
       {@render volume()}
-      {#if player.quality}<span class="quality">{player.quality}</span>{/if}
+      <!-- Always takes its space: between songs the format is briefly unknown, and
+           the badge dropping out would make the whole bar shrink for a moment. -->
+      <span class="quality" class:quality-idle={!player.hasTrack || !shownQuality}>{shownQuality || 'FLAC'}</span>
     </div>
   </div>
 {/snippet}
@@ -171,5 +180,8 @@
     height: 100%;
     object-fit: cover;
     display: block;
+  }
+  .quality-idle {
+    visibility: hidden;
   }
 </style>
