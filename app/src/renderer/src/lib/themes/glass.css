@@ -403,7 +403,6 @@
 :root[data-theme='glass'] .special-art {
   background: var(--glass-fill);
   backdrop-filter: blur(var(--glass-blur, 30px)) saturate(135%);
-  border: 1px dashed rgba(255, 255, 255, 0.35);
   color: var(--ink-2);
   transition: color 0.2s ease, background 0.2s ease;
 }
