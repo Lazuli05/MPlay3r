@@ -205,6 +205,16 @@
     scale: 0.92;
   }
 
+  /* The other keys get this from Transport's styles, which don't reach here. */
+  .key-dj {
+    flex: none;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    cursor: pointer;
+    font: inherit;
+  }
+
   /* While the DJ is picking, the record turns. */
   .key-dj.picking :global(.icon) {
     animation: dj-spin 2.4s linear infinite;
