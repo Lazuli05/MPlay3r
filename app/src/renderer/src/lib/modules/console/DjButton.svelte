@@ -118,6 +118,7 @@
     class="key key-toggle key-dj"
     class:on={settings.dj}
     class:picking={dj.picking}
+    class:busy={dj.busy}
     onclick={handleToggleClick}
     onpointerdown={handlePointerDown}
     onpointerup={cancelTouchPress}
@@ -215,9 +216,15 @@
     font: inherit;
   }
 
-  /* While the DJ is picking, the record turns. */
-  .key-dj.picking :global(.icon) {
-    animation: dj-spin 2.4s linear infinite;
+  /* A DJ session is running: a thin ring in the accent colour. */
+  .key-dj.picking {
+    outline: 1.5px solid color-mix(in srgb, var(--accent) 75%, transparent);
+    outline-offset: 2px;
+  }
+
+  /* Only while songs are being fetched does the record turn. */
+  .key-dj.busy :global(.icon) {
+    animation: dj-spin 1.2s linear infinite;
   }
   @keyframes dj-spin {
     to {
@@ -225,7 +232,7 @@
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    .key-dj.picking :global(.icon) {
+    .key-dj.busy :global(.icon) {
       animation: none;
     }
   }

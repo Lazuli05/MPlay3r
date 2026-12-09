@@ -37,6 +37,9 @@ class Dj {
   private recentGenreChanges: string[] = []
   private sessionGen = 0
   private topUpPending = false
+  /** Requests to the DJ still in flight; busy while any are. A count, not a flag,
+   *  so a request that outlives its session can't leave busy stuck on. */
+  private inflight = 0
   private tagsNoticeShown = false
   private noticeTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -221,6 +224,16 @@ class Dj {
     }
   }
 
+  private begin(): void {
+    this.inflight++
+    this.busy = true
+  }
+
+  private end(): void {
+    this.inflight = Math.max(0, this.inflight - 1)
+    this.busy = this.inflight > 0
+  }
+
   private clearSession(): void {
     this.sessionGen++
     this.seed = null
@@ -277,7 +290,7 @@ class Dj {
     const curSeed = this.seed
     if (!curSeed || count <= 0) return
     this.topUpPending = true
-    this.busy = true
+    this.begin()
     const gen = this.sessionGen
 
     try {
@@ -315,10 +328,8 @@ class Dj {
         player.enqueue(paths)
       }
     } finally {
-      if (gen === this.sessionGen) {
-        this.topUpPending = false
-        this.busy = false
-      }
+      if (gen === this.sessionGen) this.topUpPending = false
+      this.end()
     }
   }
 
@@ -355,7 +366,7 @@ class Dj {
 
   /** Shuffle icon on DJ pill: picks a random track, plays it now, and builds DJ queue off it. */
   async startRandom(): Promise<void> {
-    this.busy = true
+    this.begin()
     try {
       const path = await bridge.dj.randomSeed()
       if (!path) {
@@ -374,7 +385,7 @@ class Dj {
       player.playPaths([path], 0, false, false)
       await this.topUp(LOOKAHEAD, false)
     } finally {
-      this.busy = false
+      this.end()
     }
   }
 
@@ -404,7 +415,7 @@ class Dj {
     if (!this.seed) return
     const gen = ++this.sessionGen
     this.topUpPending = true
-    this.busy = true
+    this.begin()
 
     try {
       const curIdx = Math.max(0, player.status.index)
@@ -441,10 +452,8 @@ class Dj {
       player.replaceUpcoming(paths)
       this.showNotice(`DJ switched to ${res.seed.label}`)
     } finally {
-      if (gen === this.sessionGen) {
-        this.topUpPending = false
-        this.busy = false
-      }
+      if (gen === this.sessionGen) this.topUpPending = false
+      this.end()
     }
   }
 
