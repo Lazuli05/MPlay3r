@@ -188,7 +188,9 @@ export const glass: ThemeDef = {
       // smaller controls give up; the volume keeps the right, and kick and
       // snare share one meter beside the buttons (no space when it's off).
       narrow: {
-        columns: 'minmax(0, 1fr) auto fit-content(96px) minmax(0, 104px)',
+        // The song side takes the larger share of the spare room, but the volume
+        // side grows too, so with room to spare the buttons stay near the middle.
+        columns: 'minmax(0, 1.4fr) auto fit-content(96px) minmax(104px, 1fr)',
         rows: 'auto auto',
         areas: ['left progress progress right', 'left transport beat right'],
         gap: '6px 12px',
