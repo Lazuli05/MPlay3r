@@ -55,6 +55,12 @@
     min-height: 0;
     display: flex;
   }
+  /* The transport sits above its neighbours, so the DJ button's slide-out
+     covers the beat meter and song info instead of showing under them. */
+  .layout > :global(.slot-transport) {
+    position: relative;
+    z-index: 3;
+  }
   .slot > :global(*) {
     flex: 1 1 auto;
     min-width: 0;

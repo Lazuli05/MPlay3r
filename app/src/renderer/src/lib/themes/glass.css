@@ -4,7 +4,8 @@
   --ink: #fff;
   --ink-2: rgba(255, 255, 255, 0.74);
   --ink-3: rgba(255, 255, 255, 0.46);
-  --accent: rgb(var(--album-accent));
+  /* Shifted lighter or darker as needed so it reads as text on the backdrop. */
+  --accent: rgb(var(--album-accent-text, var(--album-accent)));
   --sidebar-space: 118px;
   --sidebar-margin: 16px;
 
@@ -302,9 +303,11 @@
 :root[data-theme='glass'] .key-shuffle { margin-left: 6px; width: 36px; height: 36px; color: var(--ink-2); }
 :root[data-theme='glass'] .key-dj { margin-right: 6px; width: 36px; height: 36px; color: var(--ink-2); }
 :root[data-theme='glass'] .key-toggle.on { color: var(--accent); box-shadow: var(--glass-shadow), 0 0 16px rgb(var(--album-accent) / 0.5); }
+/* The slide-out covers the beat meter and song info: the same glass, but much
+   denser (backed by the backdrop's own colour) so what's behind it doesn't show through. */
 :root[data-theme='glass'] .dj-pill {
-  background: var(--glass-fill-strong);
-  backdrop-filter: blur(var(--glass-blur, 30px)) saturate(140%) brightness(1.06);
+  background: var(--glass-fill-strong), rgb(var(--album-bg, var(--album-base)) / 0.85);
+  backdrop-filter: blur(48px) saturate(140%) brightness(1.06);
   border: 1px solid var(--glass-edge);
   box-shadow: var(--glass-shadow);
 }

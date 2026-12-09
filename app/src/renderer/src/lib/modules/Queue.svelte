@@ -229,7 +229,6 @@
     font-weight: 650;
     letter-spacing: 0.04em;
     color: var(--accent);
-    opacity: 0.85;
   }
   .dj-divider::before,
   .dj-divider::after {

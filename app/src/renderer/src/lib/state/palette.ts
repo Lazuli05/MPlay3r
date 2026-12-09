@@ -5,9 +5,11 @@ export interface Palette {
   accent: [number, number, number]
   /** Darker average colour for backgrounds. */
   base: [number, number, number]
+  /** The cover's plain average colour: what the blurred backdrop mostly looks like. */
+  avg: [number, number, number]
 }
 
-export const NEUTRAL: Palette = { accent: [120, 190, 255], base: [24, 30, 44] }
+export const NEUTRAL: Palette = { accent: [120, 190, 255], base: [24, 30, 44], avg: [40, 50, 72] }
 
 export async function paletteFromImage(src: string | null): Promise<Palette> {
   if (!src) return NEUTRAL
@@ -49,7 +51,7 @@ export async function paletteFromImage(src: string | null): Promise<Palette> {
 
   const accent = bestScore < 0.05 ? lift(avg, 0.55) : lift(best, 0.35)
   const base = scale(avg, 0.45)
-  return { accent: round(accent), base: round(base) }
+  return { accent: round(accent), base: round(base), avg: round(avg) }
 }
 
 /** Mixes towards white until relative luminance reaches `min`. */

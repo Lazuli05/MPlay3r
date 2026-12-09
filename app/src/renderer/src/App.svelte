@@ -14,6 +14,7 @@
   import { dj } from './lib/state/dj.svelte'
   import Settings from './views/Settings.svelte'
   import { installMarquee } from './lib/ui/marquee'
+  import { luminance, prefersDarkText, readable } from './lib/state/contrast'
 
   onMount(() => {
     player.start()
@@ -48,11 +49,20 @@
       : settings.albumColors
         ? player.palette
         : { accent: [120, 165, 255], base: [22, 30, 50] }
+    // The blurred cover shows behind everything unless a fixed colour replaces it,
+    // even with album colours off, so judge readability against the cover.
+    const avg = fixed ?? player.palette.avg
     root.style.setProperty('--album-accent', accent.join(' '))
     root.style.setProperty('--album-base', base.join(' '))
-    // When the album colours behind the glass are light, white text is hard to
-    // read: the theme switches to dark text.
-    root.dataset.tone = luminance(base) * 0.6 + luminance(accent) * 0.4 > 0.5 ? 'light' : 'dark'
+    // Roughly what sits behind the text: the blurred cover, dimmed by the
+    // backdrop, with a little of the glass's white over it.
+    const bg = avg.map((c) => c * 0.85 + (255 - c * 0.85) * 0.12)
+    const bgLum = luminance(bg)
+    root.style.setProperty('--album-bg', bg.map(Math.round).join(' '))
+    // Dark text when it reads better than white on that background.
+    root.dataset.tone = prefersDarkText(bgLum) ? 'light' : 'dark'
+    // The accent, shifted lighter or darker (same hue) to stay readable as text.
+    root.style.setProperty('--album-accent-text', readable(accent, bgLum, 4.5).join(' '))
   })
 
   /** `#rrggbb` as [r, g, b], or null when it is not a colour. */
@@ -63,14 +73,6 @@
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
   }
 
-  /** Relative luminance (0..1) of an sRGB colour. */
-  function luminance([r, g, b]: number[]): number {
-    const lin = (c: number): number => {
-      const v = c / 255
-      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
-    }
-    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
-  }
   // Appearance settings, as CSS variables the themes read.
   $effect(() => {
     const s = document.documentElement.style

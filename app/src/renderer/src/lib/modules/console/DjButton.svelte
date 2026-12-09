@@ -22,7 +22,7 @@
     }
     if (wrapEl) {
       const rect = wrapEl.getBoundingClientRect()
-      const needed = dj.picking ? 128 : 92
+      const needed = 128
       upward = rect.left < needed + 16
     }
     open = true
@@ -83,17 +83,17 @@
   onfocusout={handleFocusOut}
 >
   <div class="dj-pill" class:open class:upward role="toolbar" aria-label="DJ actions">
-    {#if dj.picking}
-      <button
-        class="dj-act"
-        onclick={() => void act(() => dj.changeGenre())}
-        disabled={dj.busy}
-        aria-label="Change genre"
-        title="Change genre"
-      >
-        <Icon name="changeGenre" size={15} />
-      </button>
-    {/if}
+    <!-- Always shown, so the slide-out keeps the same three buttons; it only
+         works once the DJ is playing its own picks. -->
+    <button
+      class="dj-act"
+      onclick={() => void act(() => dj.changeGenre())}
+      disabled={!dj.picking || dj.busy}
+      aria-label="Change genre"
+      title={dj.picking ? 'Change genre' : 'Change genre (once the DJ is playing)'}
+    >
+      <Icon name="changeGenre" size={15} />
+    </button>
     <button
       class="dj-act"
       onclick={() => void act(() => dj.startRandom())}
@@ -201,6 +201,10 @@
   .dj-act:hover:not(:disabled) {
     color: var(--ink);
     background: rgba(255, 255, 255, 0.14);
+  }
+  .dj-act:disabled {
+    opacity: 0.4;
+    cursor: default;
   }
   .dj-act:active:not(:disabled) {
     scale: 0.92;
