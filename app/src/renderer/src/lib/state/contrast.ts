@@ -70,3 +70,76 @@ function toRgb(h: number, s: number, l: number): Rgb {
   }
   return [Math.round(f(h + 1 / 3) * 255), Math.round(f(h) * 255), Math.round(f(h - 1 / 3) * 255)]
 }
+
+/** What a text colour needs from the background behind one element. */
+export interface Judgement {
+  /** Dark text reads better than white over most of the area. */
+  darkText: boolean
+  /** The background luminance an accent must stand out against. */
+  accentAgainst: number
+}
+
+/**
+ * The glass backdrop as drawn on a `w`×`h` window, as a function from a
+ * window point to the luminance there: the cover (already filtered,
+ * `grid`×`grid` colours) scaled to cover the window and zoomed 1.45×,
+ * shown at 90% over black, under the theme's vignette and top-to-bottom shade.
+ */
+export function backdropSampler(cells: number[][], grid: number, w: number, h: number): (px: number, py: number) => number {
+  const span = Math.max(w, h) * 1.45
+  const fw = w / span
+  const fh = h / span
+  return (px, py) => {
+    const x = px / w
+    const y = py / h
+    const u = Math.min(grid - 1, Math.max(0, Math.floor((0.5 + (x - 0.5) * fw) * grid)))
+    const v = Math.min(grid - 1, Math.max(0, Math.floor((0.5 + (y - 0.5) * fh) * grid)))
+    const c = cells[Math.min(cells.length - 1, v * grid + u)]
+    // Vignette: clear out to 30% of the ellipse, then up to 50% black.
+    const d = Math.hypot((x - 0.5) / 1.3, y - 0.35)
+    const vignette = Math.min(1, Math.max(0, (d - 0.3) / 0.7)) * 0.5
+    const shade = 0.05 + 0.3 * Math.min(1, Math.max(0, y))
+    const k = 0.9 * (1 - vignette) * (1 - shade)
+    return luminance([c[0] * k, c[1] * k, c[2] * k])
+  }
+}
+
+/** Luminance of the theme's dark text colour (#14121a). */
+const DARK_INK = luminance([20, 18, 26])
+
+/** Picks the text colour that reads best across a set of background luminances. */
+export function judge(lums: number[]): Judgement {
+  // Contrast past 7:1 doesn't read any better, so cap it; log so a few very
+  // poor spots weigh more than many very good ones.
+  const score = (ink: number): number => lums.reduce((s, l) => s + Math.log(Math.min(7, contrast(l, ink))), 0)
+  const darkText = score(DARK_INK) > score(1)
+  const sorted = [...lums].sort((a, b) => a - b)
+  // White text struggles on the lightest spots, dark text on the darkest.
+  const at = darkText ? 0.15 : 0.85
+  return { darkText, accentAgainst: sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * at))] }
+}
+
+/** Samples a window rectangle on a small grid and judges it. */
+export function judgeRect(sample: (px: number, py: number) => number, r: { left: number; top: number; width: number; height: number }): Judgement {
+  const lums: number[] = []
+  const nx = 5, ny = 3
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) lums.push(sample(r.left + (r.width * (i + 0.5)) / nx, r.top + (r.height * (j + 0.5)) / ny))
+  return judge(lums)
+}
+
+export interface Backdrop extends Judgement {
+  /** The cover's average colour as the backdrop roughly shows it. */
+  mean: number[]
+}
+
+/** Judges the whole area above the control bar, for the page-wide tone. */
+export function judgeBackdrop(cells: number[][], grid: number, w: number, h: number): Backdrop {
+  const sample = backdropSampler(cells, grid, w, h)
+  const lums: number[] = []
+  const N = 10
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) lums.push(sample((w * (i + 0.5)) / N, (h * 0.82 * (j + 0.5)) / N))
+  const sum = [0, 0, 0]
+  for (const c of cells) { sum[0] += c[0]; sum[1] += c[1]; sum[2] += c[2] }
+  const k = 0.9 * 0.8 / cells.length
+  return { ...judge(lums), mean: [sum[0] * k, sum[1] * k, sum[2] * k] }
+}

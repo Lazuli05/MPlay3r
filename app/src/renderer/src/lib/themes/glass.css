@@ -25,16 +25,29 @@
   --viz-glow: rgb(var(--album-accent) / 0.65);
 }
 
-/* Light album colours: dark text so it stays readable. */
-:root[data-theme='glass'][data-tone='light'] {
+/* Light album colours: dark text so it stays readable. The page gets a tone,
+   and so does each element that sits straight on the backdrop (tones.ts),
+   judged from the part of the cover right behind it. */
+:root[data-theme='glass'] { --lyric: 255, 255, 255; }
+:root[data-theme='glass'][data-tone='light'],
+:root[data-theme='glass'] [data-tone='light'] {
   --ink: #14121a;
   --ink-2: rgba(20, 18, 26, 0.74);
   --ink-3: rgba(20, 18, 26, 0.5);
   --lyric: 20, 18, 26;
-  color: var(--ink);
+  --accent: rgb(var(--album-accent-text, var(--album-accent)));
 }
-:root[data-theme='glass'] { --lyric: 255, 255, 255; }
-:root[data-theme='glass'][data-tone='light'] :is(.m-info .title, .lyrics-line.current) { text-shadow: 0 1px 14px rgba(255, 255, 255, 0.45); }
+:root[data-theme='glass'] [data-tone='dark'] {
+  --ink: #fff;
+  --ink-2: rgba(255, 255, 255, 0.74);
+  --ink-3: rgba(255, 255, 255, 0.46);
+  --lyric: 255, 255, 255;
+  --accent: rgb(var(--album-accent-text, var(--album-accent)));
+}
+/* Plain text follows the tone; elements with a colour of their own keep it. */
+:root[data-theme='glass'][data-tone='light'],
+:where(:root[data-theme='glass'] [data-tone]) { color: var(--ink); }
+:root[data-theme='glass'] :is([data-tone='light'] .m-info .title, .lyrics-line.current[data-tone='light']) { text-shadow: 0 1px 14px rgba(255, 255, 255, 0.45); }
 
 /* ---- The material ---- */
 

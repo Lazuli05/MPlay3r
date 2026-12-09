@@ -5,11 +5,18 @@ export interface Palette {
   accent: [number, number, number]
   /** Darker average colour for backgrounds. */
   base: [number, number, number]
-  /** The cover's plain average colour: what the blurred backdrop mostly looks like. */
+  /** The cover's plain average colour. */
   avg: [number, number, number]
+  /**
+   * The cover shrunk to GRID×GRID with the glass backdrop's colour filters
+   * applied (rows top to bottom), for judging what sits behind the text.
+   */
+  backdrop: number[][] | null
 }
 
-export const NEUTRAL: Palette = { accent: [120, 190, 255], base: [24, 30, 44], avg: [40, 50, 72] }
+export const GRID = 12
+
+export const NEUTRAL: Palette = { accent: [120, 190, 255], base: [24, 30, 44], avg: [40, 50, 72], backdrop: null }
 
 export async function paletteFromImage(src: string | null): Promise<Palette> {
   if (!src) return NEUTRAL
@@ -51,7 +58,23 @@ export async function paletteFromImage(src: string | null): Promise<Palette> {
 
   const accent = bestScore < 0.05 ? lift(avg, 0.55) : lift(best, 0.35)
   const base = scale(avg, 0.45)
-  return { accent: round(accent), base: round(base), avg: round(avg) }
+  return { accent: round(accent), base: round(base), avg: round(avg), backdrop: filtered(img) }
+}
+
+/** The cover as the backdrop shows it (saturated, dimmed), shrunk to GRID×GRID. */
+function filtered(img: HTMLImageElement): number[][] | null {
+  const canvas = document.createElement('canvas')
+  canvas.width = GRID
+  canvas.height = GRID
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  if (!ctx) return null
+  ctx.imageSmoothingQuality = 'high'
+  ctx.filter = 'saturate(1.8) brightness(0.85)'
+  ctx.drawImage(img, 0, 0, GRID, GRID)
+  const { data } = ctx.getImageData(0, 0, GRID, GRID)
+  const out: number[][] = []
+  for (let i = 0; i < data.length; i += 4) out.push([data[i], data[i + 1], data[i + 2]])
+  return out
 }
 
 /** Mixes towards white until relative luminance reaches `min`. */

@@ -14,7 +14,19 @@
   import { dj } from './lib/state/dj.svelte'
   import Settings from './views/Settings.svelte'
   import { installMarquee } from './lib/ui/marquee'
-  import { luminance, prefersDarkText, readable } from './lib/state/contrast'
+  import { judgeBackdrop, luminance, readable } from './lib/state/contrast'
+  import { GRID } from './lib/state/palette'
+  import { installTones, setToneSource } from './lib/state/tones'
+
+  $effect(() => installTones())
+
+  // The window size, for judging how the backdrop is drawn.
+  const winSize = $state({ w: innerWidth, h: innerHeight })
+  $effect(() => {
+    const onResize = (): void => { winSize.w = innerWidth; winSize.h = innerHeight }
+    addEventListener('resize', onResize)
+    return () => removeEventListener('resize', onResize)
+  })
 
   onMount(() => {
     player.start()
@@ -49,20 +61,20 @@
       : settings.albumColors
         ? player.palette
         : { accent: [120, 165, 255], base: [22, 30, 50] }
-    // The blurred cover shows behind everything unless a fixed colour replaces it,
-    // even with album colours off, so judge readability against the cover.
-    const avg = fixed ?? player.palette.avg
     root.style.setProperty('--album-accent', accent.join(' '))
     root.style.setProperty('--album-base', base.join(' '))
-    // Roughly what sits behind the text: the blurred cover, dimmed by the
-    // backdrop, with a little of the glass's white over it.
-    const bg = avg.map((c) => c * 0.85 + (255 - c * 0.85) * 0.12)
-    const bgLum = luminance(bg)
-    root.style.setProperty('--album-bg', bg.map(Math.round).join(' '))
-    // Dark text when it reads better than white on that background.
-    root.dataset.tone = prefersDarkText(bgLum) ? 'light' : 'dark'
+    // The blurred cover shows behind everything unless a fixed colour replaces
+    // it (even with album colours off), so judge readability against it as drawn.
+    const cells = fixed ? [fixed] : player.palette.backdrop
+    const seen = cells
+      ? judgeBackdrop(cells, fixed ? 1 : GRID, winSize.w, winSize.h)
+      : { darkText: false, accentAgainst: luminance([20, 24, 36]), mean: [20, 24, 36] }
+    root.style.setProperty('--album-bg', seen.mean.map(Math.round).join(' '))
+    root.dataset.tone = seen.darkText ? 'light' : 'dark'
     // The accent, shifted lighter or darker (same hue) to stay readable as text.
-    root.style.setProperty('--album-accent-text', readable(accent, bgLum, 4.5).join(' '))
+    root.style.setProperty('--album-accent-text', readable(accent, seen.accentAgainst, 4.5).join(' '))
+    // And each element that sits straight on the backdrop, from the part behind it.
+    setToneSource(cells ? { cells, grid: fixed ? 1 : GRID, accent } : null)
   })
 
   /** `#rrggbb` as [r, g, b], or null when it is not a colour. */
