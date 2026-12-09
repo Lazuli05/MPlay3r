@@ -7,9 +7,11 @@ import { readTrackMeta } from './meta'
 import { Library } from './library'
 import { handleCovers, registerCoverScheme } from './covers'
 import { setThumbar } from './thumbar'
+import { DjService } from './dj'
 
 let engine: Engine
 let library: Library
+let dj: DjService | null = null
 let mainWindow: BrowserWindow | null = null
 let statusTimer: NodeJS.Timeout | null = null
 let spectrumTimer: NodeJS.Timeout | null = null
@@ -57,6 +59,7 @@ function createWindow(): void {
   mainWindow.once('ready-to-show', () => {
     mainWindow?.show()
     updateThumbar(true)
+    dj?.onWindowReady()
   })
   mainWindow.on('closed', () => { mainWindow = null })
 
@@ -118,6 +121,9 @@ function registerIpc(): void {
     if (!isEngineCommand(name)) throw new Error(`Unknown engine command: ${String(name)}`)
     const list = Array.isArray(args) ? args : []
     ;(engine[name] as (...a: unknown[]) => void)(...list)
+    if ((name === 'setQueue' || name === 'setUpcoming') && isStringArray(list[0])) {
+      dj?.prioritise(list[0])
+    }
   })
 
   ipcMain.handle('library:meta', (_event, path: unknown) => {
@@ -179,7 +185,10 @@ app.whenReady().then(async () => {
   handleCovers(library, join(data, 'covers'))
 
   engine = loadEngine()
+  dj = new DjService(data, library, send)
+  await dj.init()
   registerIpc()
+  dj.registerIpc()
   createWindow()
   startPushing()
   // Pick up anything added or changed since last time.
@@ -196,6 +205,7 @@ app.on('window-all-closed', () => {
 
 let flushed = false
 app.on('before-quit', (event) => {
+  dj?.shutdown()
   if (flushed || !library) return
   event.preventDefault()
   flushed = true

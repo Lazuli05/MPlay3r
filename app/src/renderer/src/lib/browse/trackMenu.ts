@@ -1,28 +1,42 @@
 // Menu entries shared by album and playlist track lists, and by cards.
 
 import { browse } from '../state/browse.svelte'
+import { dj } from '../state/dj.svelte'
 import { library } from '../state/library.svelte'
 import { player } from '../state/player.svelte'
 import type { MenuItem } from './Menu.svelte'
 
-/** Play next / add to queue / add to playlist for a set of tracks. */
-export function queueItems(paths: string[], newPlaylistName: string, exceptPlaylist?: string): MenuItem[] {
+/** Play next / add to queue / Start DJ / add to playlist for a set of tracks. */
+export function queueItems(
+  paths: string[],
+  newPlaylistName: string,
+  exceptPlaylist?: string,
+  kind?: 'track' | 'album' | 'playlist'
+): MenuItem[] {
   const lists = library.playlists.filter((p) => p.id !== exceptPlaylist)
-  return [
+  const items: MenuItem[] = [
     { label: 'Play next', action: () => player.playNext(paths) },
-    { label: 'Add to queue', action: () => player.enqueue(paths) },
-    {
-      label: 'Add to playlist',
-      items: [
-        ...lists.map((p) => ({ label: p.name, action: () => void library.addToPlaylist(p.id, paths) })),
-        {
-          label: '+ New playlist',
-          action: async () => {
-            const p = await library.createPlaylist(newPlaylistName, paths)
-            browse.open({ kind: 'playlist', id: p.id })
-          }
-        }
-      ]
-    }
+    { label: 'Add to queue', action: () => player.enqueue(paths) }
   ]
+  if (paths.length === 1 && (kind === undefined || kind === 'track')) {
+    items.push({ label: 'Start DJ here', action: () => void dj.startFrom(paths[0]) })
+  } else if (paths.length > 0 && kind === 'album') {
+    items.push({ label: 'Start DJ from this album', action: () => dj.startFromCollection(paths) })
+  } else if (paths.length > 0 && kind === 'playlist') {
+    items.push({ label: 'Start DJ from this playlist', action: () => dj.startFromCollection(paths) })
+  }
+  items.push({
+    label: 'Add to playlist',
+    items: [
+      ...lists.map((p) => ({ label: p.name, action: () => void library.addToPlaylist(p.id, paths) })),
+      {
+        label: '+ New playlist',
+        action: async () => {
+          const p = await library.createPlaylist(newPlaylistName, paths)
+          browse.open({ kind: 'playlist', id: p.id })
+        }
+      }
+    ]
+  })
+  return items
 }

@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { EngineCommand, EngineCommands, EngineInfo, EngineStatus } from '@shared/engine'
 import type { TrackMeta } from '@shared/meta'
 import type { LibrarySnapshot, PlayStat, Playlist, ScanProgress } from '@shared/library'
+import type { DjRequest, DjResult, DjStatus } from '@shared/dj'
 
 function command<K extends EngineCommand>(name: K) {
   return (...args: Parameters<EngineCommands[K]>): Promise<void> =>
@@ -53,6 +54,18 @@ const api = {
   },
   dialogs: {
     openAudio: (): Promise<string[]> => ipcRenderer.invoke('dialog:open-audio')
+  },
+  dj: {
+    recommend: (req: DjRequest): Promise<DjResult> => ipcRenderer.invoke('dj:recommend', req),
+    changeGenre: (req: DjRequest): Promise<DjResult> => ipcRenderer.invoke('dj:change-genre', req),
+    randomSeed: (): Promise<string | null> => ipcRenderer.invoke('dj:random-seed'),
+    recordPlay: (path: string, source: 'dj' | 'user', skipped: boolean, seed?: string): Promise<void> =>
+      ipcRenderer.invoke('dj:record-play', path, source, skipped, seed),
+    status: (): Promise<DjStatus> => ipcRenderer.invoke('dj:status'),
+    analyse: (force = false): Promise<void> => ipcRenderer.invoke('dj:analyse', force),
+    pauseAnalysis: (): Promise<void> => ipcRenderer.invoke('dj:pause-analysis'),
+    resumeAnalysis: (): Promise<void> => ipcRenderer.invoke('dj:resume-analysis'),
+    onStatus: (listener: (status: DjStatus) => void) => subscribe('dj:status', listener)
   }
 }
 

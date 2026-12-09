@@ -8,6 +8,7 @@
   import Card from '../lib/browse/Card.svelte'
   import Dice from '../lib/browse/Dice.svelte'
   import Detail from '../lib/browse/Detail.svelte'
+  import SearchResults from '../lib/browse/SearchResults.svelte'
   import { openMenu } from '../lib/browse/Menu.svelte'
   import { queueItems } from '../lib/browse/trackMenu'
   import PlayerPanel from '../lib/shell/PlayerPanel.svelte'
@@ -65,13 +66,13 @@
   function cardMenu(e: MouseEvent, item: (typeof browse.items)[number]): void {
     if (item.kind === 'album') {
       const paths = library.albumTracks(item.album).map((t) => t.path)
-      openMenu(e, [{ label: 'Play', action: () => library.playAlbum(item.album) }, ...queueItems(paths, item.album.title)])
+      openMenu(e, [{ label: 'Play', action: () => library.playAlbum(item.album) }, ...queueItems(paths, item.album.title, undefined, 'album')])
     } else if (item.kind === 'playlist') {
       const p = item.playlist
       const paths = library.playlistTracks(p).map((t) => t.path)
       openMenu(e, [
         { label: 'Play', action: () => library.playPlaylist(p) },
-        ...queueItems(paths, p.name, p.id),
+        ...queueItems(paths, p.name, p.id, 'playlist'),
         {
           label: 'Delete playlist',
           danger: true,
@@ -107,7 +108,7 @@
       searchEl?.select()
     } else if (e.key === 'Escape' && !(e.target as HTMLElement)?.closest('input')) {
       if (browse.detail) browse.detail = null
-      else if (browse.artist) browse.artist = null
+      else if (browse.artist) browse.closeArtist()
     }
   }
 </script>
@@ -156,7 +157,7 @@
 
         {#if browse.artist}
           <div class="artist-head">
-            <button class="pill" onclick={() => (browse.artist = null)}><Icon name="chevronLeft" size={16} /> All artists</button>
+            <button class="pill" onclick={() => browse.closeArtist()}><Icon name="chevronLeft" size={16} /> {browse.searchReturn ? 'Back to search' : 'All artists'}</button>
             <h1>{browse.artist}</h1>
           </div>
         {/if}
@@ -173,6 +174,8 @@
             <p class="muted">Pick the folders your music lives in under Settings → Library. They're scanned straight away and checked for changes each time the app opens.</p>
             <button class="pill on" onclick={() => (settings.view = 'settings')}><Icon name="settings" size={16} /> Open settings</button>
           </section>
+        {:else if browse.query.trim() && !browse.artist}
+          <SearchResults />
         {:else}
           <div class="wall" style:--card-min="{browse.cardSize}px">
             {#if !browse.query && !browse.artist}
@@ -199,9 +202,6 @@
               </div>
             {/each}
           </div>
-          {#if browse.items.length === 0 && browse.query}
-            <p class="muted">Nothing matches "{browse.query}".</p>
-          {/if}
         {/if}
       {/if}
     </Page>

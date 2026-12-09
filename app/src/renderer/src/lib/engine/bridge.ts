@@ -6,6 +6,7 @@
 import type { EngineCommands, EngineInfo, EngineStatus } from '@shared/engine'
 import type { TrackMeta } from '@shared/meta'
 import type { LibrarySnapshot, PlayStat, Playlist, ScanProgress } from '@shared/library'
+import type { DjRequest, DjResult, DjStatus } from '@shared/dj'
 import { createDemoBridge } from './demo'
 
 export type Unsubscribe = () => void
@@ -32,6 +33,18 @@ export interface PlaylistBridge {
   remove(id: string): Promise<void>
 }
 
+export interface DjBridge {
+  recommend(req: DjRequest): Promise<DjResult>
+  changeGenre(req: DjRequest): Promise<DjResult>
+  randomSeed(): Promise<string | null>
+  recordPlay(path: string, source: 'dj' | 'user', skipped: boolean, seed?: string): void
+  status(): Promise<DjStatus>
+  analyse(force?: boolean): Promise<void>
+  pauseAnalysis(): void
+  resumeAnalysis(): void
+  onStatus(listener: (status: DjStatus) => void): Unsubscribe
+}
+
 export interface Bridge extends EngineCommands {
   readonly demo: boolean
   info(): Promise<EngineInfo>
@@ -42,10 +55,11 @@ export interface Bridge extends EngineCommands {
   openAudio(): Promise<string[]>
   library: LibraryBridge
   playlists: PlaylistBridge
+  dj: DjBridge
 }
 
 function electronBridge(): Bridge {
-  const { engine, library, playlists, dialogs } = window.muq
+  const { engine, library, playlists, dialogs, dj } = window.muq
   return {
     demo: false,
     info: engine.info,
@@ -76,7 +90,18 @@ function electronBridge(): Bridge {
       onPlaylists: library.onPlaylists,
       coverUrl: (albumId, size = 320) => `muq-cover://album/${albumId}?s=${size}`
     },
-    playlists
+    playlists,
+    dj: {
+      recommend: dj.recommend,
+      changeGenre: dj.changeGenre,
+      randomSeed: dj.randomSeed,
+      recordPlay: (path, source, skipped, seed) => void dj.recordPlay(path, source, skipped, seed),
+      status: dj.status,
+      analyse: (force = false) => dj.analyse(force),
+      pauseAnalysis: () => void dj.pauseAnalysis(),
+      resumeAnalysis: () => void dj.resumeAnalysis(),
+      onStatus: dj.onStatus
+    }
   }
 }
 

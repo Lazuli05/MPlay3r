@@ -1,8 +1,11 @@
 <script lang="ts">
   // The play queue on Now Playing: the song playing, then what's next.
   // Click a song to jump to it; songs already played are folded away.
+  import { dj } from '../state/dj.svelte'
   import { library } from '../state/library.svelte'
   import { clock, player } from '../state/player.svelte'
+  import { openMenu } from '../browse/Menu.svelte'
+  import { queueItems } from '../browse/trackMenu'
   import Icon from '../ui/Icon.svelte'
 
   /** Compact: in the side player, under a tab that already says what it is. */
@@ -16,17 +19,26 @@
   const rows = $derived(
     player.queue.slice(from, from + 200).map((path, k) => {
       const t = library.trackByPath.get(path)
+      const isDj = dj.picks.has(path)
+      const reasons = dj.reasons[path]
       return {
         i: from + k,
         path,
         title: t?.title ?? (path.split(/[\\/]/).pop() ?? path).replace(/\.[^.]+$/, ''),
         artist: t?.artist ?? null,
         albumId: t?.albumId ?? null,
-        duration: t?.duration ?? 0
+        duration: t?.duration ?? 0,
+        isDj,
+        tooltip: reasons?.length ? reasons.join(' · ') : path
       }
     })
   )
+  const firstDjIndex = $derived(rows.find((r) => r.isDj && r.i > index)?.i ?? -1)
   const remaining = $derived(Math.max(0, player.queue.length - index - 1))
+
+  function rowMenu(e: MouseEvent, path: string, title: string): void {
+    openMenu(e, queueItems([path], title, undefined, 'track'))
+  }
 
   // When the song changes, the playing song moves to the top of the list.
   $effect(() => {
@@ -53,7 +65,20 @@
   {:else}
     <div class="q-list" bind:this={scroller}>
       {#each rows as r (r.i + ':' + r.path)}
-        <button class="q-row" class:current={r.i === index} class:played={r.i < index} onclick={() => player.jump(r.i)} title={r.path}>
+        {#if r.i === firstDjIndex && dj.seed}
+          <div class="dj-divider" aria-label="DJ picks from {dj.seed.label}">
+            <span>DJ · from {dj.seed.label}</span>
+          </div>
+        {/if}
+        <button
+          class="q-row"
+          class:current={r.i === index}
+          class:played={r.i < index}
+          class:dj-pick={r.isDj}
+          onclick={() => player.jump(r.i)}
+          oncontextmenu={(e) => rowMenu(e, r.path, r.title)}
+          title={r.tooltip}
+        >
           <span class="q-art">
             {#if r.albumId}<img src={library.coverUrl(r.albumId, 160)} alt="" loading="lazy" draggable="false" />{:else}<Icon name="note" size={16} />{/if}
           </span>
@@ -61,7 +86,10 @@
             <span class="q-name">{r.title}</span>
             {#if r.artist}<span class="q-artist">{r.artist}</span>{/if}
           </span>
-          <span class="q-time">{r.duration ? clock(r.duration) : ''}</span>
+          <span class="q-meta">
+            {#if r.isDj}<span class="dj-chip">DJ</span>{/if}
+            <span class="q-time">{r.duration ? clock(r.duration) : ''}</span>
+          </span>
         </button>
       {/each}
     </div>
@@ -182,9 +210,49 @@
     font-size: var(--fs-small);
     opacity: 0.65;
   }
+  .q-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
   .q-time {
     font-size: var(--fs-small);
     opacity: 0.55;
     font-variant-numeric: tabular-nums;
+  }
+  .dj-divider {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 6px 4px;
+    font-size: 11px;
+    font-weight: 650;
+    letter-spacing: 0.04em;
+    color: var(--accent);
+    opacity: 0.85;
+  }
+  .dj-divider::before,
+  .dj-divider::after {
+    content: '';
+    height: 1px;
+    flex: 1;
+    background: currentColor;
+    opacity: 0.28;
+  }
+  .dj-divider span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    max-width: 80%;
+  }
+  .dj-chip {
+    font-size: 10px;
+    font-weight: 750;
+    letter-spacing: 0.06em;
+    padding: 1px 6px;
+    border-radius: 99px;
+    color: var(--accent);
+    border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
   }
 </style>

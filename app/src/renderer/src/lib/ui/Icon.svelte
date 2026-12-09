@@ -31,7 +31,10 @@
     check: "M5 12.5 10 17 19 7",
     wave: 'M3 12h2l2-6 3 12 3-9 2 5 2-2h4',
     image: 'M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 16l5-5 4 4 2.5-2.5L20 17M15 8.5h.01',
-    beat: 'M6 18v-6M10 18V6M14 18v-9M18 18v-4'
+    beat: 'M6 18v-6M10 18V6M14 18v-9M18 18v-4',
+    dj: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM18.5 5.5l1.5 1.5-4.5 5.5',
+    playRing: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM10 8.8l6 3.2-6 3.2V8.8z',
+    changeGenre: 'M4 13l6-6h5l5 5-6 6H9L4 13zM14.5 9.5h.01M6 4l2.5 2.5L6 9M10 4l2.5 2.5L10 9'
   } as const
 
   export type IconName = keyof typeof PATHS

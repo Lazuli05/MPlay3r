@@ -304,6 +304,15 @@
 :root[data-theme='tuner'] .key { width: 50px; height: 38px; }
 :root[data-theme='tuner'] .key-play { width: 72px; height: 44px; }
 :root[data-theme='tuner'] .key-shuffle { margin-left: 10px; width: 42px; color: var(--ink-2); }
+:root[data-theme='tuner'] .key-dj { margin-right: 10px; width: 42px; color: var(--ink-2); }
+:root[data-theme='tuner'] .dj-pill {
+  border-radius: var(--r-key);
+  background: var(--plate);
+  box-shadow: var(--plate-shadow);
+}
+:root[data-theme='tuner'] .dj-act {
+  border-radius: 6px;
+}
 
 :root[data-theme='tuner'] .knob { --knob-size: 66px; --knob-inset: 11px; }
 :root[data-theme='tuner'] .knob-ring {

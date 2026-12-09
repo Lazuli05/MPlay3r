@@ -2,9 +2,11 @@
   import { player } from '../../state/player.svelte'
   import { settings } from '../../state/settings.svelte'
   import Icon from '../../ui/Icon.svelte'
+  import DjButton from './DjButton.svelte'
 </script>
 
 <div class="transport">
+  <DjButton />
   <button class="key key-prev" onclick={() => player.previous()} aria-label="Previous" title="Previous">
     <Icon name="previous" size={18} />
   </button>

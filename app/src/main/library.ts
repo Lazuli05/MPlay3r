@@ -158,6 +158,11 @@ export class Library extends EventEmitter {
     return this.tracks.find((t) => t.id === id)
   }
 
+  /** Raw file size in bytes (used to keep music.db in step with index.json). */
+  fileSize(path: string): number {
+    return this.indexed.get(path)?.size ?? 0
+  }
+
   private changed(): void {
     this.emit('changed', this.snapshot())
   }
@@ -360,7 +365,7 @@ async function readTrack(path: string, size: number, mtime: number): Promise<Ind
       trackNo: common.trackNumber ?? null,
       discNo: common.discNumber ?? null,
       year: common.year ?? null,
-      genre: common.genres?.[0] ?? null,
+      genre: common.genres?.length ? common.genres.join('; ') : null,
       duration: format.duration ?? 0
     }
   } catch {

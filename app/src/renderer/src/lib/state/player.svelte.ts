@@ -54,6 +54,25 @@ class Player {
   private resumeAt: { path: string; secs: number } | null = null
   private kickAvg = 0
   private snareAvg = 0
+  private queueReplacedListeners = new Set<() => void>()
+  private manualNavListeners = new Set<() => void>()
+
+  /** Original queue tracks in given order (read-only view for DJ seeding). */
+  get queueSource(): readonly string[] {
+    return this.source
+  }
+
+  /** Fires whenever the user replaces the queue (playPaths); DJ uses this to end its session. */
+  onQueueReplaced(listener: () => void): () => void {
+    this.queueReplacedListeners.add(listener)
+    return () => this.queueReplacedListeners.delete(listener)
+  }
+
+  /** Fires when the user explicitly skips/jumps tracks via controls. */
+  onManualNavigate(listener: () => void): () => void {
+    this.manualNavListeners.add(listener)
+    return () => this.manualNavListeners.delete(listener)
+  }
 
   start(): void {
     void bridge.info().then((i) => (this.info = i))
@@ -161,7 +180,7 @@ class Player {
    * Replaces the queue and plays from `start`. With shuffle on (and
    * `allowShuffle`), the start track plays first and the rest are mixed.
    */
-  playPaths(paths: string[], start = 0, allowShuffle = true): void {
+  playPaths(paths: string[], start = 0, allowShuffle = true, notifyReplace = true): void {
     if (paths.length === 0) return
     let order = paths
     let at = Math.max(0, Math.min(start, paths.length - 1))
@@ -173,6 +192,31 @@ class Player {
     this.queue = order
     bridge.setQueue(order, at)
     bridge.play()
+    if (notifyReplace) this.queueReplacedListeners.forEach((l) => l())
+  }
+
+  /** Replaces everything after the current track without interrupting playback. */
+  replaceUpcoming(paths: string[]): void {
+    const i = this.status.index
+    if (i < 0 || !this.hasTrack) {
+      if (paths.length > 0) this.playPaths(paths, 0, false, false)
+      return
+    }
+    const head = this.queue.slice(0, i + 1)
+    this.queue = [...head, ...paths]
+    this.source = [...head, ...paths]
+    bridge.setUpcoming(paths)
+  }
+
+  /** Removes matching upcoming tracks after the current one, leaving everything else intact. */
+  removeUpcoming(predicate: (path: string) => boolean): void {
+    const i = this.status.index
+    if (i < 0 || i >= this.queue.length - 1) return
+    const head = this.queue.slice(0, i + 1)
+    const rest = this.queue.slice(i + 1).filter((p) => !predicate(p))
+    this.queue = [...head, ...rest]
+    this.source = this.source.filter((p) => head.includes(p) || !predicate(p))
+    bridge.setUpcoming(rest)
   }
 
   /** Puts tracks straight after the current one. */
@@ -200,10 +244,19 @@ class Player {
   }
 
   toggle(): void { bridge.toggle() }
-  next(): void { bridge.next() }
-  previous(): void { bridge.previous() }
+  next(): void {
+    this.manualNavListeners.forEach((l) => l())
+    bridge.next()
+  }
+  previous(): void {
+    this.manualNavListeners.forEach((l) => l())
+    bridge.previous()
+  }
   seek(secs: number): void { bridge.seek(secs) }
-  jump(i: number): void { bridge.jump(i) }
+  jump(i: number): void {
+    this.manualNavListeners.forEach((l) => l())
+    bridge.jump(i)
+  }
 
   setVolume(v: number): void {
     const clamped = Math.max(0, Math.min(1, v))

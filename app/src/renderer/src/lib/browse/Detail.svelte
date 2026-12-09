@@ -61,7 +61,7 @@
   }
 
   function headerMenu(e: MouseEvent): void {
-    const items: MenuItem[] = queueItems(paths, title, playlist?.id)
+    const items: MenuItem[] = queueItems(paths, title, playlist?.id, album ? 'album' : 'playlist')
     if (playlist) {
       items.push(
         { label: 'Rename', action: startRename },

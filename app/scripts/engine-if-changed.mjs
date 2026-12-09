@@ -1,13 +1,13 @@
-// Rebuilds the Rust engine only when its sources are newer than the built
-// .node file, so app-only builds skip the slow optimised Rust link.
+// Rebuilds each Rust native crate (engine/, dj/) only when its sources are
+// newer than the built .node file, so app-only builds skip slow Rust links.
 // Run: node scripts/engine-if-changed.mjs
 
 import { execSync } from 'node:child_process'
-import { readdirSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const engine = fileURLToPath(new URL('../../engine/', import.meta.url))
+const CRATES = ['engine', 'dj']
 
 function newest(dir) {
   let t = 0
@@ -18,19 +18,26 @@ function newest(dir) {
   return t
 }
 
-const built = readdirSync(engine)
-  .filter((f) => f.endsWith('.node'))
-  .map((f) => statSync(join(engine, f)).mtimeMs)
-const builtAt = built.length ? Math.max(...built) : 0
-const sourcesAt = Math.max(
-  newest(join(engine, 'src')),
-  statSync(join(engine, 'Cargo.toml')).mtimeMs,
-  statSync(join(engine, 'Cargo.lock')).mtimeMs
-)
+for (const name of CRATES) {
+  const dir = fileURLToPath(new URL(`../../${name}/`, import.meta.url))
+  if (!existsSync(join(dir, 'Cargo.toml'))) continue
 
-if (sourcesAt > builtAt) {
-  console.log('engine sources changed: rebuilding the engine')
-  execSync('npm run build', { cwd: engine, stdio: 'inherit' })
-} else {
-  console.log('engine unchanged: skipping its build')
+  const built = readdirSync(dir)
+    .filter((f) => f.endsWith('.node'))
+    .map((f) => statSync(join(dir, f)).mtimeMs)
+  const builtAt = built.length ? Math.max(...built) : 0
+
+  const lockFile = join(dir, 'Cargo.lock')
+  const sourcesAt = Math.max(
+    newest(join(dir, 'src')),
+    statSync(join(dir, 'Cargo.toml')).mtimeMs,
+    existsSync(lockFile) ? statSync(lockFile).mtimeMs : 0
+  )
+
+  if (sourcesAt > builtAt) {
+    console.log(`${name} sources changed: rebuilding ${name}`)
+    execSync('npm run build', { cwd: dir, stdio: 'inherit' })
+  } else {
+    console.log(`${name} unchanged: skipping its build`)
+  }
 }

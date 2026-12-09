@@ -11,12 +11,14 @@
   import Menu from './lib/browse/Menu.svelte'
   import { library } from './lib/state/library.svelte'
   import { browse } from './lib/state/browse.svelte'
+  import { dj } from './lib/state/dj.svelte'
   import Settings from './views/Settings.svelte'
   import { installMarquee } from './lib/ui/marquee'
 
   onMount(() => {
     player.start()
     library.start()
+    dj.start()
     // Clipped text scrolls while hovered.
     return installMarquee()
   })
@@ -114,9 +116,28 @@
     {/if}
   </main>
   <Menu />
+  {#if dj.notice}
+    <div class="dj-toast surface" role="status" aria-live="polite">{dj.notice}</div>
+  {/if}
 </div>
 
 <style>
+  .dj-toast {
+    position: fixed;
+    left: 50%;
+    bottom: 126px;
+    translate: -50% 0;
+    z-index: 60;
+    padding: 8px 16px;
+    border-radius: 99px;
+    font-size: 13px;
+    font-weight: 600;
+    pointer-events: none;
+    white-space: nowrap;
+    max-width: calc(100vw - 48px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .shell {
     position: relative;
     height: 100%;

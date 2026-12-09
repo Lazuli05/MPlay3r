@@ -5,6 +5,7 @@
 import { SPECTRUM_BANDS, type EngineInfo, type EngineStatus } from '@shared/engine'
 import type { LyricLine, TrackMeta } from '@shared/meta'
 import type { LibAlbum, LibrarySnapshot, LibTrack, PlayStat, Playlist, ScanProgress } from '@shared/library'
+import type { DjRequest, DjResult, DjStatus } from '@shared/dj'
 import type { Bridge } from './bridge'
 
 // ---- deterministic fake library ----
@@ -22,6 +23,14 @@ const WORDS_A = ['Chrome', 'Salt', 'Paper', 'Velvet', 'Silver', 'Hollow', 'Elect
 const WORDS_B = ['Weather', 'Static', 'Orbitals', 'Signals', 'Gardens', 'Tides', 'Machines', 'Hours', 'Rooms', 'Lights', 'Rivers', 'Echoes', 'Postcards', 'Engines']
 const SONG_A = ['Night Drive', 'Low Tide', 'Paper', 'Neon', 'Static', 'Glass', 'Slow', 'Golden', 'Hollow', 'Northern', 'Satellite', 'Silver', 'Midnight', 'Open']
 const SONG_B = ['Protocol', 'Signal', 'Satellites', 'Heart', 'Lines', 'Rain', 'Motion', 'Hour', 'Light', 'Roads', 'Window', 'Season', 'Fever', 'Sky']
+const DEMO_GENRES = [
+  'shoegaze; dream pop; alternative rock',
+  'post-punk; indie rock',
+  'ambient; electronic; downtempo',
+  'synthwave; electronic; retrowave',
+  'alternative metal; grunge; shoegaze',
+  'trip hop; downtempo; ambient'
+]
 const PALETTES: Array<[string, string, string]> = [
   ['#ff6a3d', '#9b2fff', '#14102b'], ['#19d3c5', '#1257ff', '#06142b'], ['#ffd23f', '#ff3f8e', '#2a0b25'],
   ['#9cff6b', '#00a3a3', '#061a1a'], ['#ff9bd2', '#6b5bff', '#140b2e'], ['#ffb547', '#d62f2f', '#1f0a0a'],
@@ -74,7 +83,7 @@ function buildLibrary(): { albums: DemoAlbum[]; tracks: LibTrack[]; covers: Map<
         path: `demo://${idx}`,
         title: `${SONG_A[Math.floor(r() * SONG_A.length)]} ${SONG_B[Math.floor(r() * SONG_B.length)]}`,
         artist, album: title, albumArtist: artist, trackNo: k + 1, discNo: 1,
-        year: 2008 + Math.floor(r() * 18), genre: null, duration: d, albumId: id,
+        year: 2008 + Math.floor(r() * 18), genre: DEMO_GENRES[i % DEMO_GENRES.length], duration: d, albumId: id,
         mtime: now - Math.floor(r() * 400) * 86400000
       }
       tracks.push(t)
@@ -128,7 +137,63 @@ export function createDemoBridge(): Bridge {
   const spectrumListeners = new Set<(b: Float32Array) => void>()
   const playsListeners = new Set<(p: Record<string, PlayStat>) => void>()
   const playlistListeners = new Set<(p: Playlist[]) => void>()
+  const djStatusListeners = new Set<(s: DjStatus) => void>()
   const bands = new Float32Array(SPECTRUM_BANDS)
+
+  // Fake DJ analysis progress that counts up smoothly in browser preview.
+  let djAnalysed = Math.floor(lib.tracks.length * 0.65)
+  let djPaused = false
+  let djRunning = true
+  const djStatus = (): DjStatus => ({
+    available: true,
+    analysed: djAnalysed,
+    total: lib.tracks.length,
+    failed: 0,
+    running: djRunning && djAnalysed < lib.tracks.length,
+    paused: djPaused,
+    current: djRunning && !djPaused && djAnalysed < lib.tracks.length ? lib.tracks[djAnalysed]?.path ?? null : null,
+    failedFiles: []
+  })
+  const emitDjStatus = (): void => {
+    const st = djStatus()
+    djStatusListeners.forEach((l) => l(st))
+  }
+  setInterval(() => {
+    if (!djRunning || djPaused || djAnalysed >= lib.tracks.length) return
+    djAnalysed = Math.min(lib.tracks.length, djAnalysed + 3)
+    if (djAnalysed >= lib.tracks.length) djRunning = false
+    emitDjStatus()
+  }, 500)
+
+  const demoPick = (req: DjRequest, newGenreLabel?: string): Promise<DjResult> =>
+    new Promise((resolve) => {
+      setTimeout(() => {
+        const exclude = new Set([...req.exclude, ...req.seed.paths])
+        const pool = lib.tracks.filter((t) => !exclude.has(t.path))
+        const shuffledPool = [...pool].sort(() => Math.random() - 0.5)
+        const chosen = shuffledPool.slice(0, Math.max(0, req.count))
+        const seed = newGenreLabel && chosen[0]
+          ? { kind: 'genre' as const, paths: [chosen[0].path], label: newGenreLabel }
+          : req.seed
+        const reasonsPool = [
+          ['Same tag: shoegaze', 'Similar sound & texture'],
+          ['Related tag scene', 'Very similar sound & energy'],
+          ['Shared tags: ambient, electronic', 'Similar era (2018)'],
+          ['Same tag: post-punk', 'Similar sound & texture']
+        ]
+        resolve({
+          mode: djAnalysed / Math.max(1, lib.tracks.length) >= 0.2 ? 'full' : 'tags',
+          seed,
+          picks: chosen.map((t, idx) => ({
+            path: t.path,
+            score: 0.85 - idx * 0.04,
+            reasons: newGenreLabel && idx === 0
+              ? [`Switched to ${newGenreLabel}`, 'Matched current energy & sound']
+              : reasonsPool[(Number(t.id.slice(1)) + idx) % reasonsPool.length]
+          }))
+        })
+      }, 150)
+    })
 
   const current = (): LibTrack | undefined => byPath.get(queue[index] ?? '')
 
@@ -264,6 +329,29 @@ export function createDemoBridge(): Bridge {
         emitPlaylists()
       },
       remove: async (id) => { playlists = playlists.filter((p) => p.id !== id); emitPlaylists() }
+    },
+    dj: {
+      recommend: (req) => demoPick(req),
+      changeGenre: (req) => {
+        const labels = ['Shoegaze', 'Post-Punk', 'Ambient', 'Synthwave', 'Trip Hop', 'Alternative Metal']
+        const next = labels[Math.floor(Math.random() * labels.length)]
+        return demoPick(req, next)
+      },
+      randomSeed: async () => {
+        const t = lib.tracks[Math.floor(Math.random() * lib.tracks.length)]
+        return t?.path ?? null
+      },
+      recordPlay: () => {},
+      status: async () => djStatus(),
+      analyse: async (force = false) => {
+        if (force) djAnalysed = 0
+        djPaused = false
+        djRunning = djAnalysed < lib.tracks.length
+        emitDjStatus()
+      },
+      pauseAnalysis: () => { djPaused = true; emitDjStatus() },
+      resumeAnalysis: () => { djPaused = false; emitDjStatus() },
+      onStatus: (l) => (djStatusListeners.add(l), () => djStatusListeners.delete(l))
     }
   }
 }

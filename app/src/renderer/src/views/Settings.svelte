@@ -5,11 +5,32 @@
   import { theme } from '../lib/themes/theme.svelte'
   import { VISUALIZERS, VIZ_ORDER } from '../lib/modules/viz/visualizers'
   import { bridge } from '../lib/engine/bridge'
+  import { dj } from '../lib/state/dj.svelte'
   import { library } from '../lib/state/library.svelte'
+  import type { DjGenreMode, DjNoRepeatHours } from '@shared/dj'
   import Icon from '../lib/ui/Icon.svelte'
   import Page from './Page.svelte'
 
   const scanned = $derived(library.snap.scannedAt ? new Date(library.snap.scannedAt).toLocaleString() : null)
+  const djPct = $derived(dj.status && dj.status.total > 0 ? Math.min(100, Math.round((dj.status.analysed / dj.status.total) * 100)) : 0)
+  let showFailed = $state(false)
+
+  const NO_REPEAT_OPTIONS: Array<{ hours: DjNoRepeatHours; label: string }> = [
+    { hours: 1, label: '1 h' },
+    { hours: 6, label: '6 h' },
+    { hours: 24, label: '24 h' },
+    { hours: 72, label: '3 days' }
+  ]
+  const GENRE_OPTIONS: Array<{ mode: DjGenreMode; label: string }> = [
+    { mode: 'loose', label: 'Loose' },
+    { mode: 'normal', label: 'Normal' },
+    { mode: 'strict', label: 'Strict' }
+  ]
+
+  function confirmReanalyse(): void {
+    if (!confirm('Re-analyse the entire library? This clears cached audio features and runs in the background.')) return
+    void dj.reanalyse(true)
+  }
 
   function useThemeDefaults(): void {
     settings.visualizer = null
@@ -171,6 +192,79 @@
         <dt>Mode</dt><dd>{out ? (out.exclusive ? 'Exclusive (bit-perfect)' : 'Shared') : '—'}</dd>
       </dl>
     </section>
+
+    <section class="surface panel">
+      <h2>DJ</h2>
+      {#if dj.status && !dj.status.available}
+        <p class="muted">DJ analysis isn't installed in this build; picks use tags only.</p>
+      {:else if dj.status}
+        <p class="muted small">
+          Analysed {dj.status.analysed.toLocaleString()} of {dj.status.total.toLocaleString()} songs
+          {#if dj.status.running}
+            · {dj.status.paused ? 'Paused' : 'Analysing…'}
+          {/if}
+        </p>
+        <div class="dj-progress" role="progressbar" aria-valuenow={djPct} aria-valuemin={0} aria-valuemax={100}>
+          <div class="dj-progress-fill" style:width="{djPct}%"></div>
+        </div>
+        <div class="choice-row">
+          {#if dj.status.running}
+            <button class="pill" onclick={() => (dj.status?.paused ? dj.resumeAnalysis() : dj.pauseAnalysis())}>
+              <Icon name={dj.status.paused ? 'play' : 'pause'} size={14} />
+              {dj.status.paused ? 'Resume' : 'Pause'}
+            </button>
+          {/if}
+          <button class="pill" onclick={confirmReanalyse} disabled={dj.status.total === 0}>
+            <Icon name="refresh" size={14} /> Re-analyse library
+          </button>
+        </div>
+        {#if dj.status.failed > 0}
+          <div class="dj-failed-row">
+            <span class="muted small">{dj.status.failed} file{dj.status.failed === 1 ? '' : 's'} couldn't be analysed</span>
+            <button class="link-button" onclick={() => (showFailed = !showFailed)}>{showFailed ? 'Hide' : 'Show'}</button>
+          </div>
+          {#if showFailed}
+            <ul class="dj-failed-list">
+              {#each dj.status.failedFiles as f (f.path)}
+                <li>
+                  <span class="dj-failed-path" title={f.path}>{f.path}</span>
+                  <span class="muted small">{f.error}</span>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        {/if}
+      {/if}
+
+      <h3>Variety</h3>
+      <label class="slider">
+        <span>Focused ↔ Adventurous</span>
+        <input type="range" min="0" max="1" step="0.05" bind:value={settings.djVariety} />
+        <output>{Math.round(settings.djVariety * 100)}%</output>
+      </label>
+
+      <h3>Don't repeat songs played in the last</h3>
+      <div class="choice-row">
+        {#each NO_REPEAT_OPTIONS as opt (opt.hours)}
+          <button
+            class="pill"
+            class:on={settings.djNoRepeatHours === opt.hours}
+            onclick={() => (settings.djNoRepeatHours = opt.hours)}
+          >{opt.label}</button>
+        {/each}
+      </div>
+
+      <h3>Stick to the genre</h3>
+      <div class="choice-row">
+        {#each GENRE_OPTIONS as opt (opt.mode)}
+          <button
+            class="pill"
+            class:on={settings.djGenre === opt.mode}
+            onclick={() => (settings.djGenre = opt.mode)}
+          >{opt.label}</button>
+        {/each}
+      </div>
+    </section>
   </div>
 </Page>
 
@@ -196,5 +290,49 @@
   .swatch::-webkit-color-swatch {
     border: none;
     border-radius: 7px;
+  }
+  .dj-progress {
+    height: 5px;
+    border-radius: 99px;
+    background: rgba(255, 255, 255, 0.14);
+    overflow: hidden;
+  }
+  .dj-progress-fill {
+    height: 100%;
+    border-radius: inherit;
+    background: var(--accent);
+    transition: width 0.25s ease;
+  }
+  .dj-failed-row {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+  }
+  .dj-failed-row .link-button {
+    margin-top: 0;
+    font-size: 12px;
+  }
+  .dj-failed-list {
+    list-style: none;
+    margin: 0;
+    padding: 8px 10px;
+    max-height: 160px;
+    overflow-y: auto;
+    border-radius: 10px;
+    background: rgba(0, 0, 0, 0.22);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .dj-failed-list li {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .dj-failed-path {
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 </style>

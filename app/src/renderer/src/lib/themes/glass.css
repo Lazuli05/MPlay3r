@@ -300,7 +300,14 @@
     radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.7), transparent 60%),
     linear-gradient(135deg, rgb(var(--album-accent) / 0.8), rgb(var(--album-accent) / 0.35)); }
 :root[data-theme='glass'] .key-shuffle { margin-left: 6px; width: 36px; height: 36px; color: var(--ink-2); }
+:root[data-theme='glass'] .key-dj { margin-right: 6px; width: 36px; height: 36px; color: var(--ink-2); }
 :root[data-theme='glass'] .key-toggle.on { color: var(--accent); box-shadow: var(--glass-shadow), 0 0 16px rgb(var(--album-accent) / 0.5); }
+:root[data-theme='glass'] .dj-pill {
+  background: var(--glass-fill-strong);
+  backdrop-filter: blur(var(--glass-blur, 30px)) saturate(140%) brightness(1.06);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-shadow);
+}
 
 :root[data-theme='glass'] .knob { --knob-size: 56px; --knob-inset: 7px; }
 :root[data-theme='glass'] .knob-ring {

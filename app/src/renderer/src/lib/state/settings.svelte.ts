@@ -1,6 +1,8 @@
 // User preferences, saved in localStorage. Anything a theme only suggests
 // (visualizer style, beat meter style) is null here until the user picks.
 
+import type { DjGenreMode, DjNoRepeatHours } from '@shared/dj'
+
 export type VizVariant = 'bars' | 'trail'
 export type BeatVariant = 'glow' | 'segments'
 export type BeatPlace = 'bar' | 'above' | 'centre'
@@ -49,6 +51,14 @@ interface Saved {
   albumColors: boolean
   /** A fixed background colour (#rrggbb) instead of the album art; empty for the album. */
   bgColor: string
+  /** DJ armed toggle. */
+  dj: boolean
+  /** DJ variety 0..1 (focused <-> adventurous). */
+  djVariety: number
+  /** DJ no-repeat window in hours. */
+  djNoRepeatHours: DjNoRepeatHours
+  /** DJ genre strictness. */
+  djGenre: DjGenreMode
 }
 
 const KEY = 'muq.settings.v1'
@@ -82,7 +92,11 @@ export const DEFAULTS: Saved = {
   npLyricsH: 1,
   npOrder: ['queue', 'cover', 'lyrics'],
   albumColors: true,
-  bgColor: ''
+  bgColor: '',
+  dj: false,
+  djVariety: 0.35,
+  djNoRepeatHours: 6,
+  djGenre: 'normal'
 }
 
 function load(): Saved {
@@ -124,6 +138,10 @@ class Settings {
   npOrder = $state(DEFAULTS.npOrder)
   albumColors = $state(DEFAULTS.albumColors)
   bgColor = $state(DEFAULTS.bgColor)
+  dj = $state(DEFAULTS.dj)
+  djVariety = $state(DEFAULTS.djVariety)
+  djNoRepeatHours = $state<DjNoRepeatHours>(DEFAULTS.djNoRepeatHours)
+  djGenre = $state<DjGenreMode>(DEFAULTS.djGenre)
   /** Not saved: the app always opens on Now Playing. */
   view = $state<ViewId>('now-playing')
 
@@ -160,7 +178,11 @@ class Settings {
           npLyricsH: this.npLyricsH,
           npOrder: this.npOrder,
           albumColors: this.albumColors,
-          bgColor: this.bgColor
+          bgColor: this.bgColor,
+          dj: this.dj,
+          djVariety: this.djVariety,
+          djNoRepeatHours: this.djNoRepeatHours,
+          djGenre: this.djGenre
         }
         localStorage.setItem(KEY, JSON.stringify(data))
       })

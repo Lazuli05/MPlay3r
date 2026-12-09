@@ -3,6 +3,7 @@
 
 import { normalise, type LibAlbum, type Playlist } from '@shared/library'
 import { library } from './library.svelte'
+import { search } from '../browse/search'
 
 export type BrowseTab = 'albums' | 'playlists' | 'all'
 export type SortKey = 'last' | 'most' | 'added' | 'album' | 'artist'
@@ -53,6 +54,8 @@ class Browse {
   detail = $state<Detail>(null)
   /** Set when an artist stack is opened in Artist sort. */
   artist = $state<string | null>(null)
+  /** The search to go back to after opening an artist from its results. */
+  searchReturn = $state<string | null>(null)
   panelOpen = $state(false)
   panelWidth = $state(360)
   cardSize = $state(168)
@@ -94,6 +97,23 @@ class Browse {
   open(detail: Detail): void {
     this.detail = detail
   }
+
+  /** Shows one artist's albums; from search results, Back returns to the search. */
+  openArtist(name: string): void {
+    this.searchReturn = this.query.trim() ? this.query : null
+    this.query = ''
+    this.detail = null
+    this.artist = name
+  }
+
+  closeArtist(): void {
+    this.artist = null
+    if (this.searchReturn) this.query = this.searchReturn
+    this.searchReturn = null
+  }
+
+  /** Songs, albums and artists matching the search box. */
+  results = $derived(search(this.query, library.snap.tracks, library.snap.albums, library.albumById, library.plays))
 
   /** The cards for the current tab, search and sort. */
   items = $derived.by((): Item[] => {

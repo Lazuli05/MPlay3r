@@ -29,7 +29,7 @@
       case 'artist':
         return {
           title: item.name,
-          sub: `${item.albums.length} albums`,
+          sub: `${item.albums.length} album${item.albums.length === 1 ? '' : 's'}`,
           ids: item.albums.map((a) => a.id),
           live: item.albums.some((a) => a.id === playingAlbum)
         }
@@ -39,7 +39,7 @@
   function open(): void {
     if (item.kind === 'album') browse.open({ kind: 'album', id: item.album.id })
     else if (item.kind === 'playlist') browse.open({ kind: 'playlist', id: item.playlist.id })
-    else browse.artist = item.name
+    else browse.openArtist(item.name)
   }
 
   function play(): void {
