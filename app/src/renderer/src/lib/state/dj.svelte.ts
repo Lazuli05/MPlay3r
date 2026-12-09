@@ -302,7 +302,8 @@ class Dj {
         count,
         options: this.options()
       }
-      const res = await bridge.dj.recommend(req)
+      // Plain copies: live $state proxies can't be cloned across IPC.
+      const res = await bridge.dj.recommend($state.snapshot(req))
       if (gen !== this.sessionGen || !settings.dj) return
 
       this.maybeShowTagsNotice(res.mode)
@@ -428,7 +429,7 @@ class Dj {
         count: LOOKAHEAD,
         options: this.options()
       }
-      const res = await bridge.dj.changeGenre(req)
+      const res = await bridge.dj.changeGenre($state.snapshot(req))
       if (gen !== this.sessionGen || !settings.dj) return
 
       this.maybeShowTagsNotice(res.mode)
