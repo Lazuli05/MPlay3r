@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { library } from '../../state/library.svelte'
   import { player } from '../../state/player.svelte'
   import { settings } from '../../state/settings.svelte'
   import Icon from '../../ui/Icon.svelte'
@@ -13,7 +14,7 @@
   <button
     class="key key-play"
     class:playing={player.playing}
-    onclick={() => (player.hasTrack ? player.toggle() : player.open())}
+    onclick={() => (player.hasTrack ? player.toggle() : library.playRandomSong())}
     aria-label={player.playing ? 'Pause' : 'Play'}
     title={player.playing ? 'Pause (Space)' : 'Play (Space)'}
   >

@@ -110,6 +110,12 @@ class Library {
     if (list.length) this.playAlbum(list[Math.floor(Math.random() * list.length)])
   }
 
+  /** Plays one random song from the library (Play with nothing loaded). */
+  playRandomSong(): void {
+    const list = this.snap.tracks
+    if (list.length) player.playPaths([list[Math.floor(Math.random() * list.length)].path], 0, false)
+  }
+
   playRandomPlaylist(): void {
     const list = this.playlists.filter((p) => this.playlistTracks(p).length > 0)
     if (list.length) this.playPlaylist(list[Math.floor(Math.random() * list.length)])

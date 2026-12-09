@@ -90,7 +90,8 @@
     if (target?.closest('input, textarea, select, [contenteditable], [role="slider"]')) return
     if (e.code === 'Space') {
       e.preventDefault()
-      player.toggle()
+      if (player.hasTrack) player.toggle()
+      else library.playRandomSong()
     } else if (e.key === 'ArrowRight' && e.ctrlKey) player.next()
     else if (e.key === 'ArrowLeft' && e.ctrlKey) player.previous()
     else if (e.key === 'ArrowRight') player.seek(player.status.positionSecs + 5)

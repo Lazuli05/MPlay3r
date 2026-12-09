@@ -39,6 +39,8 @@ interface Saved {
   coverTilt: boolean
   /** How many bars the Bars visualizer draws. */
   vizBars: number
+  /** Frames of history the line visualizer's trail keeps (longer fades slower). */
+  vizTrail: number
   /** Now Playing part sizes, as multipliers dragged from each part's corner. */
   npCover: number
   npQueueW: number
@@ -85,6 +87,7 @@ export const DEFAULTS: Saved = {
   backdropBlur: 90,
   coverTilt: true,
   vizBars: 40,
+  vizTrail: 30,
   npCover: 1,
   npQueueW: 1,
   npQueueH: 1,
@@ -130,6 +133,7 @@ class Settings {
   backdropBlur = $state(DEFAULTS.backdropBlur)
   coverTilt = $state(DEFAULTS.coverTilt)
   vizBars = $state(DEFAULTS.vizBars)
+  vizTrail = $state(DEFAULTS.vizTrail)
   npCover = $state(DEFAULTS.npCover)
   npQueueW = $state(DEFAULTS.npQueueW)
   npQueueH = $state(DEFAULTS.npQueueH)
@@ -171,6 +175,7 @@ class Settings {
           backdropBlur: this.backdropBlur,
           coverTilt: this.coverTilt,
           vizBars: this.vizBars,
+          vizTrail: this.vizTrail,
           npCover: this.npCover,
           npQueueW: this.npQueueW,
           npQueueH: this.npQueueH,

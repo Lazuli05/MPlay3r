@@ -132,6 +132,12 @@
           <input type="range" min="12" max="96" step="2" bind:value={settings.vizBars} />
           <output>{settings.vizBars}</output>
         </label>
+      {:else if theme.visualizer === 'trail'}
+        <label class="slider">
+          <span>Trail length</span>
+          <input type="range" min="6" max="90" step="2" bind:value={settings.vizTrail} />
+          <output>{(settings.vizTrail / 60).toFixed(1)} s</output>
+        </label>
       {/if}
 
       <h3>Beat meter</h3>

@@ -39,9 +39,6 @@ const bars: Visualizer = {
   }
 }
 
-/** Frames of history the trail keeps; older ones are drawn fainter. */
-const TRAIL_FRAMES = 14
-
 const trail: Visualizer = {
   name: 'Line with trail',
   draw(ctx, w, h, bands, c, state) {
@@ -50,7 +47,8 @@ const trail: Visualizer = {
     ctx.clearRect(0, 0, w, h)
     const history = (state.history ??= []) as Float32Array[]
     history.push(bands.slice())
-    if (history.length > TRAIL_FRAMES) history.shift()
+    // Settings > Trail length: how many recent frames are kept; older ones are fainter.
+    while (history.length > settings.vizTrail) history.shift()
 
     const grad = ctx.createLinearGradient(0, 0, w, 0)
     grad.addColorStop(0, c.a)
