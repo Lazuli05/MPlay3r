@@ -143,6 +143,20 @@
               spellcheck="false"
               onkeydown={(e) => e.key === 'Escape' && (browse.query = '')}
             />
+            {#if browse.query}
+              <button
+                class="search-clear"
+                onclick={(e) => {
+                  e.preventDefault()
+                  browse.query = ''
+                  searchEl?.focus()
+                }}
+                aria-label="Clear search"
+                title="Clear search"
+              >
+                <Icon name="close" size={12} />
+              </button>
+            {/if}
           </label>
           <div class="head-tools">
           <!-- Album size: smaller shows more at once, larger shows the covers big. -->
@@ -257,9 +271,34 @@
     border: none;
     outline: none;
   }
+  /* Our own round clear button replaces the browser's tiny one. */
   .search input::-webkit-search-cancel-button {
-    filter: invert(1);
-    opacity: 0.6;
+    display: none;
+  }
+  .search-clear {
+    position: relative;
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    margin: -4px -6px -4px 0;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--ink) 16%, transparent);
+    color: var(--ink);
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+  /* A bigger invisible target around the circle. */
+  .search-clear::before {
+    content: '';
+    position: absolute;
+    inset: -7px;
+  }
+  .search-clear:hover {
+    background: color-mix(in srgb, var(--ink) 28%, transparent);
   }
   /* The size slider and sort button sit at the right end of the bar. */
   /* Slides left out of the side player's way while it pops out (--panel-peek-head). */
