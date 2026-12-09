@@ -1,0 +1,246 @@
+// Everything the modules read about playback: engine status, the current
+// track's tags, album colours, spectrum and beat levels.
+
+import { SPECTRUM_BANDS, type EngineInfo, type EngineStatus } from '@shared/engine'
+import type { TrackMeta } from '@shared/meta'
+import { bridge } from '../engine/bridge'
+import { NEUTRAL, paletteFromImage, type Palette } from './palette'
+import { settings } from './settings.svelte'
+
+/** Where the last session left off, saved when the app closes. */
+const SESSION_KEY = 'muq.session.v1'
+interface Session {
+  queue: string[]
+  source: string[]
+  index: number
+  positionSecs: number
+}
+
+const IDLE: EngineStatus = {
+  state: 'stopped', index: -1, path: null, positionSecs: 0, durationSecs: 0,
+  volume: 1, format: null, output: null, error: null
+}
+
+class Player {
+  info = $state<EngineInfo | null>(null)
+  status = $state<EngineStatus>(IDLE)
+  meta = $state<TrackMeta | null>(null)
+  palette = $state<Palette>(NEUTRAL)
+  queue = $state<string[]>([])
+  /** Spectrum bands 0..1, updated ~60 times a second while playing. Not reactive on purpose: canvases read it each frame. */
+  bands: Float32Array = new Float32Array(SPECTRUM_BANDS)
+  /** Beat levels 0..1, decaying after each hit. Not reactive; read per frame. */
+  kick = 0
+  snare = 0
+
+  playing = $derived(this.status.state === 'playing')
+  hasTrack = $derived(this.status.path !== null)
+  /** The audio format, e.g. "FLAC · 24-bit / 96 kHz · Exclusive". */
+  quality = $derived.by(() => {
+    const fmt = this.status.format
+    if (!fmt) return ''
+    const parts = [fmt.codec.toUpperCase()]
+    const khz = fmt.sampleRate / 1000
+    const rate = `${Number.isInteger(khz) ? khz : khz.toFixed(1)} kHz`
+    parts.push(fmt.bitsPerSample ? `${fmt.bitsPerSample}-bit / ${rate}` : rate)
+    if (this.status.output?.exclusive) parts.push('Exclusive')
+    return parts.join(' · ')
+  })
+
+  /** The queue in the order it was given, for turning shuffle back off. */
+  private source: string[] = []
+  private metaFor: string | null = null
+  /** A saved position to seek to once the restored track has loaded. */
+  private resumeAt: { path: string; secs: number } | null = null
+  private kickAvg = 0
+  private snareAvg = 0
+
+  start(): void {
+    void bridge.info().then((i) => (this.info = i))
+    bridge.setVolume(settings.volume)
+    bridge.onStatus((s) => {
+      this.status = s
+      if (this.resumeAt && s.path === this.resumeAt.path && s.durationSecs > 0) {
+        bridge.seek(this.resumeAt.secs)
+        this.resumeAt = null
+      }
+      if (s.path !== this.metaFor) void this.loadMeta(s.path)
+    })
+    bridge.onSpectrum((b) => {
+      this.bands = b
+      this.detectBeat(b)
+    })
+    // Saved as the window closes; localStorage writes are synchronous, so it
+    // lands before the page goes away.
+    addEventListener('pagehide', () => this.saveSession())
+    if (this.restoreSession()) return
+    if (bridge.demo) {
+      bridge.setQueue([], 0)
+      void bridge.openAudio().then((paths) => {
+        this.queue = paths
+        this.source = [...paths]
+      })
+    }
+  }
+
+  private saveSession(): void {
+    const i = this.status.index
+    if (i < 0 || this.queue.length === 0) {
+      localStorage.removeItem(SESSION_KEY)
+      return
+    }
+    const session: Session = {
+      queue: this.queue,
+      source: this.source,
+      index: i,
+      positionSecs: this.status.positionSecs
+    }
+    try {
+      localStorage.setItem(SESSION_KEY, JSON.stringify(session))
+    } catch {
+      // Storage full or unavailable: start fresh next time.
+    }
+  }
+
+  /** Opens the last session's queue on its track, paused where it stopped. */
+  private restoreSession(): boolean {
+    let session: Session
+    try {
+      session = JSON.parse(localStorage.getItem(SESSION_KEY) ?? 'null') as Session
+    } catch {
+      return false
+    }
+    if (!session || !Array.isArray(session.queue) || session.queue.length === 0) return false
+    const at = Math.max(0, Math.min(session.index, session.queue.length - 1))
+    this.queue = session.queue
+    this.source = Array.isArray(session.source) ? session.source : [...session.queue]
+    bridge.pause()
+    bridge.setQueue(session.queue, at)
+    if (session.positionSecs > 1) this.resumeAt = { path: session.queue[at], secs: session.positionSecs }
+    return true
+  }
+
+  private async loadMeta(path: string | null): Promise<void> {
+    this.metaFor = path
+    if (!path) {
+      this.meta = null
+      this.palette = NEUTRAL
+      return
+    }
+    const meta = await bridge.meta(path)
+    if (this.metaFor !== path) return
+    this.meta = meta
+    this.palette = await paletteFromImage(meta.cover)
+  }
+
+  /** Onset detection: a band is "hit" when it jumps above its running average. */
+  private detectBeat(b: Float32Array): void {
+    const n = b.length
+    const avg = (from: number, to: number): number => {
+      let s = 0
+      const a = Math.floor(from * n), z = Math.max(a + 1, Math.floor(to * n))
+      for (let i = a; i < z; i++) s += b[i]
+      return s / (z - a)
+    }
+    const low = avg(0, 0.1)
+    const mid = avg(0.38, 0.62)
+    this.kickAvg += (low - this.kickAvg) * 0.08
+    this.snareAvg += (mid - this.snareAvg) * 0.08
+    const kickHit = Math.max(0, (low - this.kickAvg) * 6)
+    const snareHit = Math.max(0, (mid - this.snareAvg) * 7)
+    this.kick = Math.min(1, Math.max(this.kick * 0.86, kickHit))
+    this.snare = Math.min(1, Math.max(this.snare * 0.86, snareHit))
+  }
+
+  async open(): Promise<void> {
+    const picked = await bridge.openAudio()
+    if (picked.length > 0) this.playPaths(picked, 0)
+  }
+
+  /**
+   * Replaces the queue and plays from `start`. With shuffle on (and
+   * `allowShuffle`), the start track plays first and the rest are mixed.
+   */
+  playPaths(paths: string[], start = 0, allowShuffle = true): void {
+    if (paths.length === 0) return
+    let order = paths
+    let at = Math.max(0, Math.min(start, paths.length - 1))
+    if (settings.shuffle && allowShuffle) {
+      order = [paths[at], ...shuffled(paths.filter((_, i) => i !== at))]
+      at = 0
+    }
+    this.source = [...paths]
+    this.queue = order
+    bridge.setQueue(order, at)
+    bridge.play()
+  }
+
+  /** Puts tracks straight after the current one. */
+  playNext(paths: string[]): void {
+    this.insertUpcoming(paths, true)
+  }
+
+  /** Adds tracks to the end of the queue. */
+  enqueue(paths: string[]): void {
+    this.insertUpcoming(paths, false)
+  }
+
+  private insertUpcoming(paths: string[], first: boolean): void {
+    if (paths.length === 0) return
+    const i = this.status.index
+    if (i < 0 || !this.hasTrack) {
+      this.playPaths(paths, 0)
+      return
+    }
+    const rest = this.queue.slice(i + 1)
+    const upcoming = first ? [...paths, ...rest] : [...rest, ...paths]
+    this.queue = [...this.queue.slice(0, i + 1), ...upcoming]
+    this.source = [...this.source, ...paths]
+    bridge.setUpcoming(upcoming)
+  }
+
+  toggle(): void { bridge.toggle() }
+  next(): void { bridge.next() }
+  previous(): void { bridge.previous() }
+  seek(secs: number): void { bridge.seek(secs) }
+  jump(i: number): void { bridge.jump(i) }
+
+  setVolume(v: number): void {
+    const clamped = Math.max(0, Math.min(1, v))
+    settings.volume = clamped
+    bridge.setVolume(clamped)
+  }
+
+  toggleShuffle(): void {
+    settings.shuffle = !settings.shuffle
+    // Reorder what's left after the current track, keeping it playing.
+    // Turning shuffle off puts the rest back in the order it was given.
+    const i = this.status.index
+    if (i < 0 || i >= this.queue.length - 1) return
+    const head = this.queue.slice(0, i + 1)
+    const played = new Set(head)
+    const rest = settings.shuffle
+      ? shuffled(this.queue.slice(i + 1))
+      : this.source.filter((p) => !played.has(p))
+    this.queue = [...head, ...rest]
+    bridge.setUpcoming(rest)
+  }
+}
+
+function shuffled<T>(list: T[]): T[] {
+  const a = [...list]
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[a[i], a[j]] = [a[j], a[i]]
+  }
+  return a
+}
+
+export const player = new Player()
+
+export function clock(secs: number): string {
+  if (!Number.isFinite(secs) || secs < 0) secs = 0
+  const m = Math.floor(secs / 60)
+  const s = Math.floor(secs % 60)
+  return `${m}:${s.toString().padStart(2, '0')}`
+}

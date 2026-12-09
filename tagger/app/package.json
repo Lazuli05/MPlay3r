@@ -1,0 +1,73 @@
+{
+  "name": "muq-tagger",
+  "version": "1.0.0",
+  "description": "High-usability Electron + Rust audio tagger for MuQ DJ",
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "check": "svelte-check --tsconfig ./tsconfig.json && tsc -p tsconfig.node.json --noEmit",
+    "build:engine": "npm --prefix ../engine run build",
+    "dist": "npm run build:engine && electron-vite build && electron-builder",
+    "dist:fast": "npm run build:engine && electron-vite build && electron-builder --dir"
+  },
+  "type": "commonjs",
+  "devDependencies": {
+    "@fontsource-variable/manrope": "^5.3.2",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@tsconfig/svelte": "^5.0.9",
+    "@types/node": "^26.6.11",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "svelte": "^5.60.2",
+    "svelte-check": "^4.7.9",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.1"
+  },
+  "productName": "MuQ Tagger",
+  "private": true,
+  "build": {
+    "appId": "app.muq.tagger",
+    "productName": "MuQ Tagger",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "out/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../engine",
+        "to": "engine",
+        "filter": [
+          "index.js",
+          "*.node"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "portable": {
+      "artifactName": "MuQ-Tagger-${version}-portable.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Audio"
+    }
+  }
+}

@@ -1,0 +1,135 @@
+//! The device stream. The audio callback only copies samples out of a
+//! lock-free ring buffer, applies volume, and feeds the visualizer scope;
+//! all decoding happens on the engine thread.
+
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{FromSample, SampleFormat, SizedSample, StreamConfig};
+use rtrb::{Consumer, Producer, RingBuffer};
+
+use crate::shared::{DeviceFormat, Shared};
+
+pub struct Output {
+    /// Kept alive for as long as audio should play; dropping it closes the device.
+    pub stream: cpal::Stream,
+    pub producer: Producer<f32>,
+    pub format: DeviceFormat,
+}
+
+/// Seconds of audio buffered between the decoder and the device.
+const BUFFER_SECS: f32 = 0.5;
+
+pub fn open(shared: Arc<Shared>) -> Result<Output, String> {
+    let host = cpal::default_host();
+    let device = host
+        .default_output_device()
+        .ok_or_else(|| "No audio output device found".to_string())?;
+    let name = device.name().unwrap_or_else(|_| "Unknown device".into());
+    let supported = device
+        .default_output_config()
+        .map_err(|e| format!("Could not read the output device's format: {e}"))?;
+    let sample_format = supported.sample_format();
+    let config: StreamConfig = supported.config();
+    let rate = config.sample_rate.0;
+    let channels = config.channels as usize;
+
+    let frames = (rate as f32 * BUFFER_SECS) as usize;
+    let (producer, consumer) = RingBuffer::<f32>::new(frames * channels);
+
+    let stream = match sample_format {
+        SampleFormat::F32 => build::<f32>(&device, &config, consumer, shared.clone()),
+        SampleFormat::F64 => build::<f64>(&device, &config, consumer, shared.clone()),
+        SampleFormat::I16 => build::<i16>(&device, &config, consumer, shared.clone()),
+        SampleFormat::I32 => build::<i32>(&device, &config, consumer, shared.clone()),
+        SampleFormat::U16 => build::<u16>(&device, &config, consumer, shared.clone()),
+        other => return Err(format!("Output sample format {other} is not supported yet")),
+    }?;
+    stream
+        .play()
+        .map_err(|e| format!("Could not start the output stream: {e}"))?;
+
+    Ok(Output {
+        stream,
+        producer,
+        format: DeviceFormat {
+            device: name,
+            sample_rate: rate,
+            channels: channels as u32,
+            sample_format: sample_format.to_string(),
+            exclusive: false,
+        },
+    })
+}
+
+fn build<T>(
+    device: &cpal::Device,
+    config: &StreamConfig,
+    mut consumer: Consumer<f32>,
+    shared: Arc<Shared>,
+) -> Result<cpal::Stream, String>
+where
+    T: SizedSample + FromSample<f32>,
+{
+    let channels = config.channels as usize;
+    let err_shared = shared.clone();
+    // Current gain, eased towards the target so volume changes don't click.
+    let mut gain = f32::from_bits(shared.gain.load(Ordering::Relaxed));
+
+    device
+        .build_output_stream(
+            config,
+            move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
+                if shared.flush_req.load(Ordering::Acquire) {
+                    let n = consumer.slots();
+                    if let Ok(chunk) = consumer.read_chunk(n) {
+                        chunk.commit_all();
+                    }
+                    shared
+                        .played_frames
+                        .fetch_add((n / channels) as u64, Ordering::AcqRel);
+                    shared.flush_req.store(false, Ordering::Release);
+                }
+
+                if shared.paused.load(Ordering::Relaxed) {
+                    data.fill(T::EQUILIBRIUM);
+                    return;
+                }
+
+                let target = f32::from_bits(shared.gain.load(Ordering::Relaxed));
+                let avail = (consumer.slots().min(data.len()) / channels) * channels;
+                let mut written = 0;
+                if avail > 0 {
+                    if let Ok(chunk) = consumer.read_chunk(avail) {
+                        let mut scope = shared.scope.try_lock();
+                        let (a, b) = chunk.as_slices();
+                        let mut mono = 0.0f32;
+                        for (i, &s) in a.iter().chain(b.iter()).enumerate() {
+                            let ch = i % channels;
+                            if ch == 0 {
+                                gain += (target - gain) * 0.002;
+                            }
+                            data[i] = T::from_sample((s * gain).clamp(-1.0, 1.0));
+                            mono += s;
+                            if ch == channels - 1 {
+                                if let Some(scope) = scope.as_mut() {
+                                    scope.push(mono / channels as f32);
+                                }
+                                mono = 0.0;
+                            }
+                        }
+                        chunk.commit_all();
+                        written = avail;
+                    }
+                }
+                data[written..].fill(T::EQUILIBRIUM);
+                shared
+                    .played_frames
+                    .fetch_add((written / channels) as u64, Ordering::AcqRel);
+            },
+            move |err| err_shared.set_error(format!("Audio output error: {err}")),
+            None,
+        )
+        .map_err(|e| format!("Could not open the output stream: {e}"))
+}

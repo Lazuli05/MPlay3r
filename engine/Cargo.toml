@@ -1,0 +1,31 @@
+[package]
+name = "muq-engine"
+version = "0.1.0"
+edition = "2021"
+description = "Gapless audio engine for MPlay3r, loaded by Electron through napi-rs"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+napi = { version = "3", default-features = false, features = ["napi6"] }
+napi-derive = "3"
+# Decoding. "all" = FLAC, ALAC, MP3, AAC, Vorbis, WAV, AIFF, MP4/M4A, MKV, Ogg.
+symphonia = { version = "0.5", features = ["all"] }
+# Audio output (WASAPI shared on Windows, ALSA/PipeWire on Linux).
+cpal = "0.15"
+# High-quality resampling, only used when the source rate differs from the device.
+rubato = "0.15"
+# Lock-free ring buffer between the decoder thread and the audio callback.
+rtrb = "0.3"
+rustfft = "6"
+crossbeam-channel = "0.5"
+parking_lot = "0.12"
+
+[build-dependencies]
+napi-build = "2"
+
+[profile.release]
+lto = true
+codegen-units = 1

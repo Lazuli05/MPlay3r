@@ -1,0 +1,118 @@
+<script lang="ts">
+  import { fade } from 'svelte/transition'
+  import { player } from '../state/player.svelte'
+  import { settings } from '../state/settings.svelte'
+  import Icon from '../ui/Icon.svelte'
+  import { tilt } from '../ui/tilt'
+
+  /** Show a faint mirror image under the cover (Now Playing only). */
+  let { reflect = false }: { reflect?: boolean } = $props()
+  const mirrored = $derived(reflect && settings.reflection > 0)
+
+  const src = $derived(player.meta?.cover ?? null)
+  const alt = $derived(player.meta ? `${player.meta.album ?? player.meta.title} cover` : '')
+</script>
+
+<div class="m-cover">
+  <div class="cover-stack">
+  <div class="cover-frame" use:tilt={5}>
+    {#if !player.hasTrack}
+      <!-- Nothing playing: the cover is the way into the library. -->
+      <button class="cover-empty" onclick={() => (settings.view = 'albums')}>
+        <Icon name="albums" size={38} />
+        <span>Go to library</span>
+      </button>
+    {:else}
+      {#key src}
+        <div class="cover-layer" transition:fade={{ duration: 450 }}>
+          {#if src}
+            <img {src} {alt} draggable="false" />
+          {:else}
+            <div class="cover-placeholder"><Icon name="note" size={64} /></div>
+          {/if}
+        </div>
+      {/key}
+    {/if}
+  </div>
+  {#if mirrored}
+    <!-- The cover, upside down and fading out, as if standing on glass. -->
+    <div class="cover-reflection" aria-hidden="true">
+      {#key src}
+        <div class="reflection-layer" transition:fade={{ duration: 450 }}>
+          {#if src && player.hasTrack}<img {src} alt="" draggable="false" />{/if}
+        </div>
+      {/key}
+    </div>
+  {/if}
+  </div>
+</div>
+
+<style>
+  .m-cover {
+    width: 100%;
+    height: 100%;
+    container-type: size;
+    display: grid;
+    place-items: center;
+  }
+  .cover-stack {
+    position: relative;
+    width: min(100cqw, 100cqh);
+    display: flex;
+    flex-direction: column;
+  }
+  /* The reflection lies flat in front of the cover, like the cover standing on
+     a glossy table: mirrored, tipped back in perspective so it widens toward
+     you, and fading out. It takes no room in the layout. */
+  .cover-reflection {
+    position: absolute;
+    top: calc(100% + 10px);
+    left: 0;
+    right: 0;
+    aspect-ratio: 1;
+    display: grid;
+    pointer-events: none;
+    /* Tipping it back thins it out, so it gets a little more strength. */
+    opacity: min(1, calc(var(--reflection, 0.25) * 1.7));
+    transform-origin: 50% 0;
+    transform: perspective(700px) rotateX(48deg);
+    mask-image: linear-gradient(180deg, #000, rgba(0, 0, 0, 0.5) 30%, transparent 80%);
+    overflow: hidden;
+  }
+  .reflection-layer {
+    grid-area: 1 / 1;
+  }
+  .cover-reflection img {
+    transform: scaleY(-1);
+    filter: blur(2px) saturate(1.2);
+  }
+  .cover-frame {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1;
+    overflow: hidden;
+    display: grid;
+  }
+  .cover-layer {
+    grid-area: 1 / 1;
+    width: 100%;
+    height: 100%;
+  }
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    user-select: none;
+  }
+  .cover-placeholder,
+  .cover-empty {
+    grid-area: 1 / 1;
+    width: 100%;
+    height: 100%;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 10px;
+  }
+</style>

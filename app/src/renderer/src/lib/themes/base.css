@@ -1,0 +1,308 @@
+/* Shared structure. Colours, materials and type live in the theme files. */
+
+:root {
+  /* Text sizes: small details and normal text. Lyrics and the song title
+     have their own sizes in each theme. */
+  --fs-small: 12px;
+  --fs-body: 15px;
+  color-scheme: dark;
+  --ink: #fff;
+  --ink-2: rgba(255, 255, 255, 0.7);
+  --ink-3: rgba(255, 255, 255, 0.45);
+  --accent: #7cc4ff;
+  --album-accent: 124 196 255;
+  --album-base: 24 30 44;
+  --sidebar-space: 112px;
+  --ease-out: cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  height: 100%;
+}
+
+body {
+  font-family: var(--font-body, system-ui, sans-serif);
+  font-size: 14px;
+  color: var(--ink);
+  background: #000;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  user-select: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* No focus rings: Space and Tab shouldn't light up buttons. */
+:focus-visible {
+  outline: none;
+}
+
+h1, h2, h3 {
+  margin: 0;
+  font-family: var(--font-display);
+}
+
+.muted { color: var(--ink-2); }
+.warn { color: #ff8a8a; }
+
+/* ---- Pages ---- */
+
+/* The scroll area reaches past its grid cell so the soft shadows of cards
+   and pills fade out inside it instead of being cut off in a straight line.
+   (No fading mask: masking a scroller breaks the glass blur inside it.) */
+.page {
+  --bleed: 28px;
+  height: calc(100% + var(--bleed) * 2);
+  margin: calc(var(--bleed) * -1);
+  padding: var(--bleed) var(--bleed) calc(var(--bleed) + 12px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  user-select: text;
+}
+/* Page contents keep their full height (a long album would otherwise squash
+   to the page height and run under the console instead of scrolling). */
+.page > * {
+  flex-shrink: 0;
+}
+
+.page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.panel {
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.panel h3 { margin-top: 8px; }
+.panel p { margin: 0; }
+
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 18px;
+  align-items: start;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.link-button {
+  align-self: flex-start;
+  margin-top: 6px;
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.toggle input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+
+.theme-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+}
+.theme-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 10px 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.theme-swatch {
+  height: 74px;
+  display: block;
+}
+.theme-name { font-weight: 700; font-family: var(--font-display); }
+.theme-desc { font-size: 12px; color: var(--ink-2); line-height: 1.35; }
+
+.theme-card-glass .theme-swatch {
+  border-radius: 12px;
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.08) 55%),
+    radial-gradient(circle at 20% 20%, #ff8a5c, transparent 60%),
+    radial-gradient(circle at 80% 80%, #7a5cff, transparent 60%),
+    #2a2540;
+}
+.theme-card-tuner .theme-swatch {
+  clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0 calc(100% - 8px), 0 8px);
+  background:
+    linear-gradient(90deg, transparent 10%, #5fdcff 50%, transparent 90%) bottom 10px left 0 / 100% 2px no-repeat,
+    linear-gradient(180deg, #2f363f, #151a1f 60%, #1b2027);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: 80px 1fr;
+  gap: 6px 12px;
+  margin: 0;
+}
+.facts dt { color: var(--ink-2); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+
+.queue {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.queue-row {
+  display: flex;
+  gap: 14px;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  cursor: pointer;
+}
+.queue-no {
+  width: 2em;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.queue-row.current { color: var(--accent); font-weight: 700; }
+
+/* Thin scrollbars that suit both themes. */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--ink) 22%, transparent);
+  border: 3px solid transparent;
+  background-clip: padding-box;
+  border-radius: 10px;
+}
+::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--ink) 38%, transparent); }
+::-webkit-scrollbar-corner { background: transparent; }
+
+.small { font-size: 12px; }
+.icon-pill { padding: 6px 8px; }
+
+.folders {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.folders li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.folder-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+/* ---- Album wall and track lists (structure; themes add the look) ---- */
+
+.card-title {
+  font-weight: 700;
+  font-family: var(--font-display);
+}
+.card-sub {
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.card-play {
+  width: 44px;
+  height: 44px;
+}
+.menu-item:hover:not(:disabled) { background: rgba(255, 255, 255, 0.1); }
+.menu-item.danger { color: #ff8a8a; }
+.track-row:hover { background: rgba(255, 255, 255, 0.06); }
+
+/* A labelled range: name, slider, value. */
+.slider {
+  display: grid;
+  grid-template-columns: minmax(120px, 0.9fr) minmax(0, 1.4fr) 56px;
+  align-items: center;
+  gap: 12px;
+}
+.slider input {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.slider output {
+  text-align: right;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+
+/* Pages run the full height, under the console, which floats over them;
+   the last row can still scroll clear of it. */
+.layout:not(.view-now-playing) > .slot-page {
+  grid-row: 1 / -1 !important;
+  grid-column: 1 / -1 !important;
+}
+.layout:not(.view-now-playing) > .slot-console {
+  /* Same width as the bar on Now Playing (Liquid Glass spans the whole row). */
+  margin-inline: clamp(0px, 3%, 56px);
+  /* Gets shorter on the right to make room for the side player while it pops
+     out over the page. */
+  margin-right: calc(clamp(0px, 3%, 56px) + var(--panel-peek, 0px));
+  transition: margin-right 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
+  position: relative;
+  z-index: 10;
+}
+.layout:not(.view-now-playing):has(> .slot-console) .page {
+  padding-bottom: 180px;
+}

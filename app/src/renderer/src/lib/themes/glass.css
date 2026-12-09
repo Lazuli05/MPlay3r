@@ -1,0 +1,431 @@
+/* Liquid Glass: frosted, light-catching panels over the blurred cover. */
+
+:root[data-theme='glass'] {
+  --ink: #fff;
+  --ink-2: rgba(255, 255, 255, 0.74);
+  --ink-3: rgba(255, 255, 255, 0.46);
+  --accent: rgb(var(--album-accent));
+  --sidebar-space: 118px;
+  --sidebar-margin: 16px;
+
+  --glass-fill: linear-gradient(135deg, rgba(255, 255, 255, calc(0.2 * var(--glass-tint, 1))) 0%, rgba(255, 255, 255, calc(0.07 * var(--glass-tint, 1))) 45%, rgba(255, 255, 255, calc(0.1 * var(--glass-tint, 1))) 100%);
+  --glass-fill-strong: linear-gradient(135deg, rgba(255, 255, 255, calc(0.34 * var(--glass-tint, 1))) 0%, rgba(255, 255, 255, calc(0.14 * var(--glass-tint, 1))) 50%, rgba(255, 255, 255, calc(0.2 * var(--glass-tint, 1))) 100%);
+  --glass-edge: rgba(255, 255, 255, 0.24);
+  --glass-shadow:
+    0 22px 60px rgba(0, 0, 0, 0.3),
+    0 2px 6px rgba(0, 0, 0, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.1),
+    inset 1px 0 0 rgba(255, 255, 255, 0.12),
+    inset -1px 0 0 rgba(255, 255, 255, 0.06);
+
+  --viz-a: rgb(var(--album-accent) / 0.75);
+  --viz-b: #ffffff;
+  --viz-glow: rgb(var(--album-accent) / 0.65);
+}
+
+/* Light album colours: dark text so it stays readable. */
+:root[data-theme='glass'][data-tone='light'] {
+  --ink: #14121a;
+  --ink-2: rgba(20, 18, 26, 0.74);
+  --ink-3: rgba(20, 18, 26, 0.5);
+  --lyric: 20, 18, 26;
+  color: var(--ink);
+}
+:root[data-theme='glass'] { --lyric: 255, 255, 255; }
+:root[data-theme='glass'][data-tone='light'] :is(.m-info .title, .lyrics-line.current) { text-shadow: 0 1px 14px rgba(255, 255, 255, 0.45); }
+
+/* ---- The material ---- */
+
+:root[data-theme='glass'] :is(.sidebar-pill, .m-console, .surface, .key, .pill, .theme-card, .knob-body, .m-info .quality, .panel-tabs .quality, .m-console .quality) {
+  position: relative;
+  isolation: isolate;
+  background: var(--glass-fill);
+  backdrop-filter: blur(var(--glass-blur, 30px)) saturate(135%) brightness(1.04);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-shadow);
+}
+/* Specular highlight: light caught along the top-left edge. */
+:root[data-theme='glass'] :is(.sidebar-pill, .m-console, .surface, .key, .theme-card)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: -1;
+  background:
+    radial-gradient(120% 70% at 18% -10%, rgba(255, 255, 255, 0.38), transparent 55%),
+    radial-gradient(80% 50% at 100% 120%, rgb(var(--album-accent) / 0.18), transparent 60%);
+  mix-blend-mode: screen;
+}
+
+/* ---- Backdrop ---- */
+
+:root[data-theme='glass'] .backdrop {
+  background:
+    radial-gradient(70% 60% at 25% 20%, rgb(var(--album-accent) / 0.55), transparent 70%),
+    radial-gradient(80% 70% at 85% 90%, rgb(var(--album-base) / 0.9), transparent 70%),
+    rgb(var(--album-base));
+  transition: background 1.2s ease;
+}
+:root[data-theme='glass'] .backdrop-art {
+  filter: blur(var(--backdrop-blur, 90px)) saturate(1.8) brightness(0.85);
+  scale: 1.45;
+  opacity: 0.9;
+}
+:root[data-theme='glass'] .backdrop-tint {
+  background:
+    radial-gradient(130% 100% at 50% 35%, transparent 30%, rgba(0, 0, 0, 0.5)),
+    linear-gradient(180deg, rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.35));
+}
+:root[data-theme='glass'] .backdrop-detail {
+  /* Fine grain so the blur never bands. */
+  opacity: 0.05;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* ---- Sidebar ---- */
+
+:root[data-theme='glass'] .sidebar-pill {
+  border-radius: 30px;
+  padding: 8px;
+  gap: 4px;
+}
+:root[data-theme='glass'] .sidebar-items { gap: 6px; }
+:root[data-theme='glass'] .nav-item {
+  width: 78px;
+  height: 70px;
+  border-radius: 22px;
+  gap: 5px;
+  color: var(--ink-2);
+  transition: background 0.25s ease, color 0.25s ease, scale 0.25s var(--ease-out);
+}
+:root[data-theme='glass'] .nav-item:hover { color: var(--ink); background: rgba(255, 255, 255, 0.1); }
+:root[data-theme='glass'] .nav-item:active { scale: 0.95; }
+:root[data-theme='glass'] .nav-item.active {
+  color: var(--ink);
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.12));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 6px 18px rgba(0, 0, 0, 0.18);
+}
+:root[data-theme='glass'] .nav-item.active .icon { color: var(--accent); filter: drop-shadow(0 0 6px rgb(var(--album-accent) / 0.6)); }
+:root[data-theme='glass'] .nav-label { font-size: 11px; font-weight: 650; letter-spacing: 0.01em; }
+:root[data-theme='glass'] .sidebar-edge {
+  width: 22px;
+  border-radius: 18px;
+  color: var(--ink-2);
+  transition: color 0.2s ease, background 0.2s ease;
+}
+:root[data-theme='glass'] .sidebar-edge:hover { color: var(--ink); background: rgba(255, 255, 255, 0.12); }
+
+/* ---- Now Playing ---- */
+
+/* Queue, cover and lyrics are as tall as the band (the cover's size) unless
+   the user dragged one taller or shorter (--np-* multipliers). */
+:root[data-theme='glass'] .view-now-playing :is(.slot-queue, .slot-cover, .slot-lyrics) {
+  align-self: center;
+  position: relative;
+}
+:root[data-theme='glass'] .view-now-playing .slot-cover { height: min(100%, var(--np-cover-size, 100%)); }
+:root[data-theme='glass'] .view-now-playing .slot-queue { height: min(100%, calc(var(--band-h, var(--band, 100%)) * var(--np-queue-h, 1))); }
+:root[data-theme='glass'] .view-now-playing .slot-lyrics { height: min(100%, calc(var(--band-h, var(--band, 100%)) * var(--np-lyrics-h, 1))); }
+/* Wide: each part spans the whole row and is centred on its line (the
+   --np-at-* fraction of the width), kept inside the stage. */
+:root[data-theme='glass'] .view-now-playing:not(.narrow) :is(.slot-queue, .slot-cover, .slot-lyrics, .slot-beat) {
+  grid-column: 1 / -1 !important;
+  justify-self: start;
+}
+:root[data-theme='glass'] .view-now-playing:not(.narrow) .slot-queue {
+  width: var(--np-queue-size);
+  margin-left: clamp(0px, var(--np-x-queue), calc(100% - var(--np-queue-size)));
+}
+:root[data-theme='glass'] .view-now-playing:not(.narrow) .slot-cover {
+  width: var(--np-cover-size);
+  margin-left: clamp(0px, var(--np-x-cover), calc(100% - var(--np-cover-size)));
+}
+:root[data-theme='glass'] .view-now-playing:not(.narrow) .slot-lyrics {
+  width: var(--np-lyrics-size);
+  margin-left: clamp(0px, var(--np-x-lyrics), calc(100% - var(--np-lyrics-size)));
+}
+/* Beat meter above the visualizer: never wider than the cover, capped, and
+   centred under the cover or on the stage. */
+:root[data-theme='glass'] .view-now-playing .slot-beat {
+  --beat-w: min(var(--np-cover-size), 520px, 100%);
+  width: var(--beat-w);
+  justify-self: center;
+}
+:root[data-theme='glass'] .view-now-playing:not(.narrow) .slot-beat {
+  justify-self: start;
+  margin-left: calc(var(--np-beat-mid, 50%) - var(--beat-w) / 2);
+}
+:root[data-theme='glass'] .view-now-playing .slot-beat { align-items: center; }
+:root[data-theme='glass'] .view-now-playing .slot-beat .beat-segments { height: 22px; gap: 4px; }
+:root[data-theme='glass'] .view-now-playing .slot-beat .beat-half + .beat-half { margin-left: 14px; }
+/* The visualizer ends a little inside the bar's ends. */
+:root[data-theme='glass'] .view-now-playing:not(.narrow) .slot-visualizer { margin-inline: calc(clamp(0px, 3%, 56px) + 28px); }
+/* The console keeps the same width whatever the parts above it do. */
+:root[data-theme='glass'] .view-now-playing:not(.narrow) .slot-console { margin-inline: clamp(0px, 3%, 56px); }
+/* The visualizer sits close to the console, over the cover's reflection. */
+:root[data-theme='glass'] .view-now-playing .slot-visualizer { margin-bottom: -10px; position: relative; z-index: 1; }
+
+/* ---- Cover ---- */
+
+:root[data-theme='glass'] .cover-frame {
+  border-radius: 26px;
+  box-shadow: 0 40px 90px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.2);
+}
+:root[data-theme='glass'] .cover-reflection { border-radius: 26px; }
+:root[data-theme='glass'] .cover-frame::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.22), transparent 38%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+:root[data-theme='glass'] .cover-empty,
+:root[data-theme='glass'] .cover-placeholder {
+  background: var(--glass-fill);
+  backdrop-filter: blur(var(--glass-blur, 30px));
+  color: var(--ink-2);
+  font-weight: 700;
+  cursor: pointer;
+}
+:root[data-theme='glass'] .cover-empty:hover { color: var(--ink); }
+
+/* ---- Song info ---- */
+
+:root[data-theme='glass'] .m-info { gap: 2px; padding-bottom: 6px; }
+:root[data-theme='glass'] .m-info .title {
+  font-family: var(--font-display);
+  font-size: clamp(20px, 2.3vw, 32px);
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  line-height: 1.15;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.3);
+}
+:root[data-theme='glass'] .m-info :is(.album, .artist) {
+  font-size: var(--fs-body);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+:root[data-theme='glass'] :is(.m-info, .panel-tabs, .m-console) .quality {
+  align-self: flex-start;
+  margin-top: 10px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  font-size: var(--fs-small);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--ink-2);
+}
+
+/* ---- Lyrics ---- */
+
+:root[data-theme='glass'] .m-lyrics {
+  font-family: var(--font-display);
+  font-size: clamp(17px, 1.7vw, 24px);
+  font-weight: 800;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+:root[data-theme='glass'] .lyrics-line { color: rgba(var(--lyric), 0.45); }
+:root[data-theme='glass'] .lyrics-line.past { color: rgba(var(--lyric), 0.32); }
+:root[data-theme='glass'] .lyrics-line:hover { color: rgba(var(--lyric), 0.75); filter: none; }
+:root[data-theme='glass'] .lyrics-line.current {
+  color: rgb(var(--lyric));
+  text-shadow: 0 0 24px rgb(var(--album-accent) / 0.55);
+}
+:root[data-theme='glass'] .lyrics-line.gap { color: rgba(var(--lyric), 0.22); }
+:root[data-theme='glass'] :is(.lyrics-plain, .lyrics-none) { color: var(--ink-2); font-size: 0.8em; }
+
+/* ---- Console ---- */
+
+:root[data-theme='glass'] .m-console { border-radius: 40px; }
+:root[data-theme='glass'] .narrow .m-console,
+:root[data-theme='glass'] .m-console:has(.narrow) { border-radius: 30px; }
+:root[data-theme='glass'] .console-art {
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3), inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+  color: var(--ink-2);
+}
+
+:root[data-theme='glass'] .progress { font-size: var(--fs-small); font-weight: 650; color: var(--ink-2); }
+:root[data-theme='glass'] .progress-track {
+  height: 6px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.2);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.2);
+  transition: height 0.15s ease;
+}
+:root[data-theme='glass'] .progress-track:hover,
+:root[data-theme='glass'] .dragging .progress-track { height: 9px; }
+:root[data-theme='glass'] .progress-fill {
+  border-radius: inherit;
+  background: linear-gradient(90deg, rgb(var(--album-accent) / 0.85), #fff);
+  box-shadow: 0 0 12px rgb(var(--album-accent) / 0.6);
+}
+:root[data-theme='glass'] .progress-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  scale: 0;
+  transition: scale 0.15s var(--ease-out);
+}
+:root[data-theme='glass'] .progress-track:hover .progress-thumb,
+:root[data-theme='glass'] .dragging .progress-thumb { scale: 1; }
+
+:root[data-theme='glass'] .transport { gap: 10px; }
+:root[data-theme='glass'] .key {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  color: var(--ink);
+  transition: scale 0.2s var(--ease-out), background 0.2s ease, color 0.2s ease;
+}
+:root[data-theme='glass'] .key:hover { background: var(--glass-fill-strong); }
+:root[data-theme='glass'] .key:active { scale: 0.92; }
+:root[data-theme='glass'] .key-play {
+  width: 58px;
+  height: 58px;
+  background:
+    radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.6), transparent 60%),
+    linear-gradient(135deg, rgb(var(--album-accent) / 0.65), rgb(var(--album-accent) / 0.25));
+  box-shadow: var(--glass-shadow), 0 0 26px rgb(var(--album-accent) / 0.35);
+}
+:root[data-theme='glass'] .key-play:hover { background:
+    radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.7), transparent 60%),
+    linear-gradient(135deg, rgb(var(--album-accent) / 0.8), rgb(var(--album-accent) / 0.35)); }
+:root[data-theme='glass'] .key-shuffle { margin-left: 6px; width: 36px; height: 36px; color: var(--ink-2); }
+:root[data-theme='glass'] .key-toggle.on { color: var(--accent); box-shadow: var(--glass-shadow), 0 0 16px rgb(var(--album-accent) / 0.5); }
+
+:root[data-theme='glass'] .knob { --knob-size: 56px; --knob-inset: 7px; }
+:root[data-theme='glass'] .knob-ring {
+  background: conic-gradient(from -135deg, var(--accent) calc(var(--v) * 270deg), rgba(255, 255, 255, 0.18) 0 270deg, transparent 0);
+  mask: radial-gradient(circle, transparent calc(50% - 4px), #000 calc(50% - 3.5px));
+  filter: drop-shadow(0 0 4px rgb(var(--album-accent) / 0.6));
+}
+:root[data-theme='glass'] .knob-body { border-radius: 50%; }
+:root[data-theme='glass'] .knob-mark {
+  width: 4px;
+  height: 11px;
+  border-radius: 4px;
+  background: #fff;
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.8);
+}
+:root[data-theme='glass'] .knob-tick { display: none; }
+
+:root[data-theme='glass'] .beat-glow {
+  height: 6px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.2);
+  overflow: visible;
+}
+:root[data-theme='glass'] .beat-fill {
+  height: 100%;
+  width: calc(var(--level, 0) * 100%);
+  border-radius: inherit;
+  background: linear-gradient(90deg, rgb(var(--album-accent) / 0.4), #fff);
+  box-shadow: 0 0 calc(4px + var(--level, 0) * 18px) rgb(var(--album-accent) / 0.8);
+}
+:root[data-theme='glass'] .beat-left .beat-fill { background: linear-gradient(270deg, rgb(var(--album-accent) / 0.4), #fff); }
+/* Segments, if chosen with this theme. */
+:root[data-theme='glass'] .beat-segments { height: 16px; gap: 3px; }
+:root[data-theme='glass'] .beat-seg {
+  flex: 1;
+  height: calc(35% + 65% * (var(--i) + 1) / var(--n));
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.12);
+  position: relative;
+}
+:root[data-theme='glass'] .beat-seg::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: #fff;
+  box-shadow: 0 0 8px rgb(var(--album-accent) / 0.8);
+  opacity: clamp(0, calc(var(--level, 0) * var(--n) - var(--i)), 1);
+}
+
+/* ---- Pages ---- */
+
+:root[data-theme='glass'] .page-head h1 { font-size: 34px; font-weight: 800; letter-spacing: -0.02em; }
+:root[data-theme='glass'] .panel { border-radius: 26px; }
+:root[data-theme='glass'] .panel h2 { font-size: 18px; font-weight: 800; }
+:root[data-theme='glass'] .panel h3 { font-size: 13px; font-weight: 700; color: var(--ink-2); }
+:root[data-theme='glass'] .pill { border-radius: 99px; font-weight: 650; font-size: 13px; }
+:root[data-theme='glass'] .pill:hover { background: var(--glass-fill-strong); }
+:root[data-theme='glass'] .pill.on {
+  background: rgba(255, 255, 255, 0.88);
+  color: #15121c;
+  border-color: #fff;
+}
+:root[data-theme='glass'] .theme-card { border-radius: 20px; transition: scale 0.2s var(--ease-out); }
+:root[data-theme='glass'] .theme-card:hover { scale: 1.02; }
+:root[data-theme='glass'] .theme-card.selected { border-color: #fff; box-shadow: var(--glass-shadow), 0 0 0 2px rgb(var(--album-accent) / 0.9); }
+:root[data-theme='glass'] .queue-row { border-radius: 12px; }
+:root[data-theme='glass'] .queue-row:hover { background: rgba(255, 255, 255, 0.1); }
+
+/* ---- Album browser ---- */
+
+:root[data-theme='glass'] .card-art .cover,
+:root[data-theme='glass'] .special-art,
+:root[data-theme='glass'] .detail-art .cover {
+  border-radius: 16px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+:root[data-theme='glass'] .detail-art .cover { border-radius: 22px; }
+:root[data-theme='glass'] .cover-none { background: rgba(255, 255, 255, 0.08); color: var(--ink-3); }
+:root[data-theme='glass'] .card-main .cover { transition: scale 0.25s var(--ease-out), box-shadow 0.25s ease; }
+:root[data-theme='glass'] .card:hover .card-main .cover { scale: 1.025; box-shadow: 0 20px 44px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.24); }
+:root[data-theme='glass'] .card.live .card-main .cover { box-shadow: 0 14px 36px rgba(0, 0, 0, 0.35), 0 0 0 2px rgb(var(--album-accent)); }
+:root[data-theme='glass'] .card.live .card-title { color: var(--accent); }
+:root[data-theme='glass'] .stack-layer .cover { border-radius: 16px; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4), inset 0 0 0 1px rgba(255, 255, 255, 0.16); }
+:root[data-theme='glass'] .card-play {
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+  color: #15121c;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+}
+:root[data-theme='glass'] .card-play:hover { scale: 1.08; }
+:root[data-theme='glass'] .special-art {
+  background: var(--glass-fill);
+  backdrop-filter: blur(var(--glass-blur, 30px)) saturate(135%);
+  border: 1px dashed rgba(255, 255, 255, 0.35);
+  color: var(--ink-2);
+  transition: color 0.2s ease, background 0.2s ease;
+}
+:root[data-theme='glass'] .special:hover:not(:disabled) .special-art { background: var(--glass-fill-strong); color: var(--ink); }
+:root[data-theme='glass'] .artist-head h1 { font-size: 30px; font-weight: 800; letter-spacing: -0.02em; }
+:root[data-theme='glass'] .detail-kind { font-weight: 700; }
+:root[data-theme='glass'] .detail-title { font-weight: 800; letter-spacing: -0.025em; }
+:root[data-theme='glass'] .detail-meta { color: var(--ink-2); font-weight: 600; }
+:root[data-theme='glass'] .track-row { border-radius: 12px; }
+:root[data-theme='glass'] .track-row:hover { background: rgba(255, 255, 255, 0.09); }
+:root[data-theme='glass'] .track-more { border-radius: 50%; }
+/* Menus float over album covers of any colour: smoked glass, always dark,
+   so their white text reads over the brightest art. */
+:root[data-theme='glass'] .menu {
+  border-radius: 18px;
+  color: #fff;
+  background: linear-gradient(135deg, rgba(28, 26, 38, 0.78), rgba(18, 16, 26, 0.7));
+  backdrop-filter: blur(28px) saturate(150%);
+}
+:root[data-theme='glass'] .menu-item:hover:not(:disabled) { background: rgba(255, 255, 255, 0.14); }
+:root[data-theme='glass'] .menu-item { border-radius: 10px; font-weight: 600; }
+:root[data-theme='glass'] .player-panel { border-radius: 32px; }
+:root[data-theme='glass'] .player-panel .m-console { border-radius: 26px; }
+:root[data-theme='glass'] .player-panel .m-info .title { font-size: 20px; }
+/* In the side player the format sits right-aligned just under the cover. */
+:root[data-theme='glass'] .player-panel .cover-frame { border-radius: 20px; }
+:root[data-theme='glass'] .dice-face {
+  background: linear-gradient(140deg, rgba(255, 255, 255, 0.95), rgba(225, 232, 245, 0.85));
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.9), inset 0 -6px 14px rgba(0, 0, 0, 0.12);
+}
+:root[data-theme='glass'] .dice-pip { background: #17151f; box-shadow: inset 0 2px 2px rgba(0, 0, 0, 0.5); }
+:root[data-theme='glass'] .special:hover .dice-pip { background: rgb(var(--album-accent)); }

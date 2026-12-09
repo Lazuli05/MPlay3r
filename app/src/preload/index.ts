@@ -1,0 +1,61 @@
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import type { EngineCommand, EngineCommands, EngineInfo, EngineStatus } from '@shared/engine'
+import type { TrackMeta } from '@shared/meta'
+import type { LibrarySnapshot, PlayStat, Playlist, ScanProgress } from '@shared/library'
+
+function command<K extends EngineCommand>(name: K) {
+  return (...args: Parameters<EngineCommands[K]>): Promise<void> =>
+    ipcRenderer.invoke('engine:command', name, args)
+}
+
+function subscribe<T>(channel: string, listener: (value: T) => void): () => void {
+  const handler = (_event: IpcRendererEvent, value: T): void => listener(value)
+  ipcRenderer.on(channel, handler)
+  return () => ipcRenderer.removeListener(channel, handler)
+}
+
+const api = {
+  engine: {
+    info: (): Promise<EngineInfo> => ipcRenderer.invoke('engine:info'),
+    status: (): Promise<EngineStatus> => ipcRenderer.invoke('engine:status'),
+    onStatus: (listener: (status: EngineStatus) => void) => subscribe('engine:status', listener),
+    onSpectrum: (listener: (bands: Float32Array) => void) => subscribe('engine:spectrum', listener),
+    setQueue: command('setQueue'),
+    setUpcoming: command('setUpcoming'),
+    play: command('play'),
+    pause: command('pause'),
+    toggle: command('toggle'),
+    stop: command('stop'),
+    next: command('next'),
+    previous: command('previous'),
+    jump: command('jump'),
+    seek: command('seek'),
+    setVolume: command('setVolume')
+  },
+  library: {
+    meta: (path: string): Promise<TrackMeta> => ipcRenderer.invoke('library:meta', path),
+    get: (): Promise<LibrarySnapshot> => ipcRenderer.invoke('library:get'),
+    progress: (): Promise<ScanProgress> => ipcRenderer.invoke('library:progress'),
+    addFolder: (): Promise<boolean> => ipcRenderer.invoke('library:add-folder'),
+    removeFolder: (folder: string): Promise<void> => ipcRenderer.invoke('library:remove-folder', folder),
+    rescan: (): Promise<void> => ipcRenderer.invoke('library:rescan'),
+    onChanged: (listener: (snap: LibrarySnapshot) => void) => subscribe('library:changed', listener),
+    onProgress: (listener: (p: ScanProgress) => void) => subscribe('library:progress', listener),
+    onPlays: (listener: (plays: Record<string, PlayStat>) => void) => subscribe('library:plays', listener),
+    onPlaylists: (listener: (lists: Playlist[]) => void) => subscribe('library:playlists', listener)
+  },
+  playlists: {
+    create: (name: string, paths: string[] = []): Promise<Playlist> => ipcRenderer.invoke('playlists:create', name, paths),
+    rename: (id: string, name: string): Promise<void> => ipcRenderer.invoke('playlists:rename', id, name),
+    setPaths: (id: string, paths: string[]): Promise<void> => ipcRenderer.invoke('playlists:set-paths', id, paths),
+    add: (id: string, paths: string[]): Promise<void> => ipcRenderer.invoke('playlists:add', id, paths),
+    remove: (id: string): Promise<void> => ipcRenderer.invoke('playlists:delete', id)
+  },
+  dialogs: {
+    openAudio: (): Promise<string[]> => ipcRenderer.invoke('dialog:open-audio')
+  }
+}
+
+export type MuqApi = typeof api
+
+contextBridge.exposeInMainWorld('muq', api)

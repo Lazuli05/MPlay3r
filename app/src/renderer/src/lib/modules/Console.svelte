@@ -1,0 +1,175 @@
+<script lang="ts">
+  // The control bar. Its inner arrangement comes from the theme too.
+  import { player } from '../state/player.svelte'
+  import { settings } from '../state/settings.svelte'
+  import { theme } from '../themes/theme.svelte'
+  import type { ResponsiveGrid } from '../themes/types'
+  import Layout from '../ui/Layout.svelte'
+  import Icon from '../ui/Icon.svelte'
+  import Progress from './console/Progress.svelte'
+  import Transport from './console/Transport.svelte'
+  import VolumeKnob from './console/VolumeKnob.svelte'
+  import BeatMeter from './console/BeatMeter.svelte'
+  import { library } from '../state/library.svelte'
+  import { browse } from '../state/browse.svelte'
+
+  /** Another arrangement than the theme's main console (the side panel uses this). */
+  let { grid }: { grid?: ResponsiveGrid } = $props()
+
+  const cover = $derived(player.meta?.cover ?? null)
+
+  /** On Now Playing the cover opens its album; elsewhere it opens Now Playing. */
+  function artClick(): void {
+    if (settings.view !== 'now-playing') {
+      settings.view = 'now-playing'
+      return
+    }
+    const albumId = player.status.path ? library.trackByPath.get(player.status.path)?.albumId : undefined
+    settings.view = 'albums'
+    // After the page has opened (opening it clears any open album).
+    if (albumId) setTimeout(() => browse.open({ kind: 'album', id: albumId }))
+  }
+  /** Meters in the bar (they can show above the visualizer instead). */
+  const showBeat = $derived(settings.showBeat && settings.beatPlace === 'bar')
+</script>
+
+{#snippet art()}
+  <button
+    class="console-art"
+    onclick={artClick}
+    aria-label={settings.view === 'now-playing' ? 'Open the album' : 'Show Now Playing'}
+    title={player.meta ? `${player.meta.title}${player.meta.artist ? ' — ' + player.meta.artist : ''}` : 'Now Playing'}
+  >
+    {#if cover}<img src={cover} alt="" draggable="false" />{:else}<Icon name="note" size={24} />{/if}
+  </button>
+{/snippet}
+{#snippet progress()}<Progress />{/snippet}
+{#snippet transport()}<Transport />{/snippet}
+{#snippet volume()}<VolumeKnob />{/snippet}
+{#snippet beatL()}<BeatMeter side="left" />{/snippet}
+{#snippet beatR()}<BeatMeter side="right" />{/snippet}
+{#snippet beatBoth()}<BeatMeter side="both" />{/snippet}
+{#snippet info()}
+  <div class="console-info">
+    {#if player.meta}
+      <div class="ci-title" title={player.meta.title}>{player.meta.title}</div>
+      {#if player.meta.artist}<div class="ci-line" title={player.meta.artist}>{player.meta.artist}</div>{/if}
+      {#if player.meta.album}<div class="ci-line ci-album" title={player.meta.album}>{player.meta.album}</div>{/if}
+    {:else}
+      <div class="ci-title">Nothing playing</div>
+    {/if}
+  </div>
+{/snippet}
+
+<!-- Grouped sides, so the middle (time bar and buttons) stays centred. -->
+{#snippet left()}
+  <div class="c-side c-left">
+    <div class="c-art">{@render art()}</div>
+    {@render info()}
+  </div>
+{/snippet}
+{#snippet right()}
+  <div class="c-side c-right">
+    <div class="c-vol">
+      {@render volume()}
+      {#if player.quality}<span class="quality">{player.quality}</span>{/if}
+    </div>
+  </div>
+{/snippet}
+
+<div class="m-console">
+  <Layout
+    grid={grid ?? theme.def.layouts.console}
+    slots={{
+      art,
+      info,
+      left,
+      right,
+      progress,
+      transport,
+      volume,
+      'beat-l': showBeat && settings.beatKick ? beatL : undefined,
+      'beat-r': showBeat && settings.beatSnare ? beatR : undefined,
+      beat: showBeat ? beatBoth : undefined
+    }}
+  />
+</div>
+
+<style>
+  .m-console {
+    width: 100%;
+    align-self: end;
+  }
+  .console-art {
+    padding: 0;
+    width: 100%;
+    aspect-ratio: 1;
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    align-self: center;
+  }
+  .c-side {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    min-width: 0;
+    height: 100%;
+  }
+  .c-art {
+    flex: 0 0 76px;
+    display: flex;
+  }
+  .c-right {
+    justify-content: flex-end;
+  }
+  /* The knob with the audio format under it. */
+  .c-vol {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+  .c-vol > :global(.quality) {
+    margin: 0 !important;
+    white-space: nowrap;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .console-info {
+    min-width: 0;
+    align-self: center;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    line-height: 1.25;
+  }
+  .console-info > div {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ci-title {
+    font-weight: 700;
+    font-size: var(--fs-body);
+    color: var(--ink);
+  }
+  .ci-line {
+    font-size: var(--fs-body);
+    color: var(--ink-2);
+  }
+  .ci-album {
+    color: var(--ink-3);
+  }
+  .console-art img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+</style>
