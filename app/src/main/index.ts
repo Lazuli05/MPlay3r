@@ -23,7 +23,9 @@ else carryOverOldData()
 function carryOverOldData(): void {
   const data = app.getPath('userData')
   const old = join(app.getPath('appData'), 'MuQ Player')
-  if (existsSync(data) || !existsSync(old)) return
+  // Electron makes the data folder itself before this runs, so look for the
+  // library inside it rather than for the folder.
+  if (existsSync(join(data, 'library')) || !existsSync(old)) return
   try {
     cpSync(old, data, { recursive: true })
   } catch (err) {
