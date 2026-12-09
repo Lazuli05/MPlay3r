@@ -4,15 +4,18 @@
   import { fade } from 'svelte/transition'
   import { player } from '../state/player.svelte'
   import { settings } from '../state/settings.svelte'
+  import { decoded } from '../ui/decoded.svelte'
 
   // A chosen background colour shows instead of the cover.
-  const cover = $derived(settings.bgColor ? null : (player.meta?.cover ?? null))
+  // It changes once the next cover has loaded, so the fade never shows a blank.
+  const next = decoded(() => (settings.bgColor ? null : (player.meta?.cover ?? null)))
+  const cover = $derived(next.current)
 </script>
 
 <div class="backdrop" aria-hidden="true">
   {#key cover}
     {#if cover}
-      <img class="backdrop-art" src={cover} alt="" transition:fade={{ duration: 900 }} />
+      <img class="backdrop-art" src={cover} alt="" transition:fade={{ duration: 600 }} />
     {/if}
   {/key}
   <div class="backdrop-tint"></div>

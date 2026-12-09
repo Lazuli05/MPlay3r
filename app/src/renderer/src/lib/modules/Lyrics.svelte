@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fade } from 'svelte/transition'
   import { player } from '../state/player.svelte'
 
   let scroller = $state<HTMLDivElement>()
@@ -50,6 +51,9 @@
   onscroll={(e) => (atTop = e.currentTarget.scrollTop < 4)}
   onwheel={() => (userScrolledAt = performance.now())}
 >
+  <!-- A new song's lyrics fade in quickly after the old ones fade out. -->
+  {#key player.meta?.path}
+  <div class="lyrics-body" in:fade={{ duration: 200, delay: 130 }} out:fade={{ duration: 130 }}>
   {#if synced}
     <!-- No space above: the lyrics start at the top and only scroll once the
          current line reaches the middle. -->
@@ -69,6 +73,8 @@
   {:else}
     <div class="lyrics-none">{player.hasTrack ? 'No lyrics for this song' : ''}</div>
   {/if}
+  </div>
+  {/key}
 </div>
 
 <style>
@@ -76,6 +82,8 @@
      right of every line so the enlarged current line still fits. */
   .m-lyrics {
     height: 100%;
+    /* Sizes below are measured against this box (the lyrics sit in a wrapper). */
+    container-type: size;
     padding-inline: 28px;
     margin-inline: -28px;
     overflow-y: auto;
@@ -88,7 +96,7 @@
   }
   .m-lyrics::-webkit-scrollbar { display: none; }
   /* Half the box below, so the last lines can still reach the middle. */
-  .lyrics-pad { height: 50%; }
+  .lyrics-pad { height: 50cqh; }
   .lyrics-line {
     display: block;
     width: 100%;
@@ -108,7 +116,7 @@
     padding: 12% 0;
   }
   .lyrics-none {
-    height: 100%;
+    height: 100cqh;
     display: grid;
     place-items: center;
   }

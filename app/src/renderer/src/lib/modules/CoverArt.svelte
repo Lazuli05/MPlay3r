@@ -9,7 +9,11 @@
   let { reflect = false }: { reflect?: boolean } = $props()
   const mirrored = $derived(reflect && settings.reflection > 0)
 
-  const src = $derived(player.meta?.cover ?? null)
+  import { decoded } from '../ui/decoded.svelte'
+
+  // Swaps only once the next cover has loaded, then cross-fades quickly.
+  const next = decoded(() => player.meta?.cover ?? null)
+  const src = $derived(next.current)
   const alt = $derived(player.meta ? `${player.meta.album ?? player.meta.title} cover` : '')
 </script>
 
@@ -24,7 +28,7 @@
       </button>
     {:else}
       {#key src}
-        <div class="cover-layer" transition:fade={{ duration: 450 }}>
+        <div class="cover-layer" transition:fade={{ duration: 300 }}>
           {#if src}
             <img {src} {alt} draggable="false" />
           {:else}
@@ -38,7 +42,7 @@
     <!-- The cover, upside down and fading out, as if standing on glass. -->
     <div class="cover-reflection" aria-hidden="true">
       {#key src}
-        <div class="reflection-layer" transition:fade={{ duration: 450 }}>
+        <div class="reflection-layer" transition:fade={{ duration: 300 }}>
           {#if src && player.hasTrack}<img {src} alt="" draggable="false" />{/if}
         </div>
       {/key}
@@ -79,8 +83,11 @@
     mask-image: linear-gradient(180deg, #000, rgba(0, 0, 0, 0.5) 30%, transparent 80%);
     overflow: hidden;
   }
+  /* Layers are pinned to the frame, so a cover that isn't square (or two
+     overlapping mid-fade) can never stretch it. */
   .reflection-layer {
-    grid-area: 1 / 1;
+    position: absolute;
+    inset: 0;
   }
   .cover-reflection img {
     transform: scaleY(-1);
@@ -94,9 +101,8 @@
     display: grid;
   }
   .cover-layer {
-    grid-area: 1 / 1;
-    width: 100%;
-    height: 100%;
+    position: absolute;
+    inset: 0;
   }
   img {
     width: 100%;

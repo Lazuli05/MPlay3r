@@ -8,6 +8,8 @@
   import { queueItems } from '../browse/trackMenu'
   import Icon from '../ui/Icon.svelte'
   import Cover from '../browse/Cover.svelte'
+  import { flip } from 'svelte/animate'
+  import { fade, slide } from 'svelte/transition'
 
   /** Compact: in the side player, under a tab that already says what it is. */
   let { compact = false }: { compact?: boolean } = $props()
@@ -36,6 +38,21 @@
   )
   const firstDjIndex = $derived(rows.find((r) => r.isDj && r.i > index)?.i ?? -1)
   const remaining = $derived(Math.max(0, player.queue.length - index - 1))
+
+  // Skipping or adding songs animates: a finished song slides away and the
+  // rest glide up. A whole new queue (another album) swaps at once instead,
+  // so dozens of rows don't all move together.
+  let calm = true
+  let lastQueue: string[] = []
+  $effect.pre(() => {
+    const q = player.queue
+    calm = q === lastQueue || (q.length >= lastQueue.length && lastQueue.every((p, k) => q[k] === p))
+    lastQueue = q
+  })
+  const rowIn = (node: Element) => (calm ? fade(node, { duration: 220 }) : { duration: 0 })
+  const rowOut = (node: Element) => (calm ? slide(node, { duration: 240 }) : { duration: 0 })
+  const rowMove = (node: Element, move: { from: DOMRect; to: DOMRect }) =>
+    flip(node, move, { duration: calm ? 260 : 0 })
 
   function rowMenu(e: MouseEvent, path: string, title: string): void {
     openMenu(e, queueItems([path], title, undefined, 'track'))
@@ -66,6 +83,7 @@
   {:else}
     <div class="q-list" bind:this={scroller}>
       {#each rows as r (r.i + ':' + r.path)}
+        <div class="q-item" in:rowIn out:rowOut animate:rowMove>
         {#if r.i === firstDjIndex && dj.seed}
           <div class="dj-divider" aria-label="DJ picks from {dj.seed.label}">
             <span>DJ · from {dj.seed.label}</span>
@@ -92,6 +110,7 @@
             <span class="q-time">{r.duration ? clock(r.duration) : ''}</span>
           </span>
         </button>
+        </div>
       {/each}
     </div>
   {/if}
@@ -163,6 +182,11 @@
     /* Rows fade in and out at both ends instead of being cut off. */
     mask-image: linear-gradient(180deg, transparent, #000 22px, #000 calc(100% - 30px), transparent);
     padding: 14px 0 22px;
+  }
+  .q-item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
   }
   .q-row {
     display: grid;
