@@ -68,12 +68,13 @@
     const cells = fixed ? [fixed] : player.palette.backdrop
     const seen = cells
       ? judgeBackdrop(cells, fixed ? 1 : GRID, winSize.w, winSize.h)
-      : { darkText: false, accentAgainst: luminance([20, 24, 36]), mean: [20, 24, 36] }
+      : { darkText: false, ink: [255, 255, 255], accentAgainst: luminance([20, 24, 36]), mean: [20, 24, 36] }
     root.style.setProperty('--album-bg', seen.mean.map(Math.round).join(' '))
     root.dataset.tone = seen.darkText ? 'light' : 'dark'
+    root.style.setProperty('--ink-rgb', seen.ink.join(' '))
     // The accent, shifted lighter or darker (same hue) to stay readable as text.
-    root.style.setProperty('--album-accent-text', readable(accent, seen.accentAgainst, 4.5).join(' '))
-    // And each element that sits straight on the backdrop, from the part behind it.
+    root.style.setProperty('--album-accent-text', readable(accent, seen.accentAgainst, 3, seen.darkText).join(' '))
+    // And each section that sits straight on the backdrop, from the part behind it.
     setToneSource(cells ? { cells, grid: fixed ? 1 : GRID, accent } : null)
   })
 

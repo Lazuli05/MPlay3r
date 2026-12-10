@@ -28,11 +28,12 @@ export function prefersDarkText(bgLum: number): boolean {
 /**
  * The colour, made lighter (on dark backgrounds) or darker (on light ones)
  * with its hue kept, until it reaches `min` contrast against the background.
+ * `darker` says which way (to match the text it sits with); by default the
+ * way that can reach more contrast.
  */
-export function readable(c: number[], bgLum: number, min: number): Rgb {
+export function readable(c: number[], bgLum: number, min: number, darker = prefersDarkText(bgLum)): Rgb {
   if (contrast(luminance(c), bgLum) >= min) return [c[0], c[1], c[2]]
   const [h, s, l] = toHsl(c)
-  const darker = prefersDarkText(bgLum)
   let best: Rgb = [c[0], c[1], c[2]]
   for (let i = 1; i <= 40; i++) {
     const nl = darker ? l * (1 - i / 40) : l + (1 - l) * (i / 40)
@@ -71,12 +72,25 @@ function toRgb(h: number, s: number, l: number): Rgb {
   return [Math.round(f(h + 1 / 3) * 255), Math.round(f(h) * 255), Math.round(f(h - 1 / 3) * 255)]
 }
 
-/** What a text colour needs from the background behind one element. */
+/** What a text colour needs from the background behind one area. */
 export interface Judgement {
-  /** Dark text reads better than white over most of the area. */
+  /** The text is dark (the area is light). */
   darkText: boolean
+  /** The text colour: white, or a grey just dark enough to read. */
+  ink: Rgb
   /** The background luminance an accent must stand out against. */
   accentAgainst: number
+}
+
+/** Below this contrast white text gives way to dark text. */
+const MIN = 3
+/** Dark text is only as dark as it needs to be to reach this. */
+const TARGET = 4.5
+
+/** The grey (0..255) with this luminance. */
+function grey(lum: number): number {
+  const v = lum <= 0.0031308 ? 12.92 * lum : 1.055 * lum ** (1 / 2.4) - 0.055
+  return Math.round(Math.min(1, Math.max(0, v)) * 255)
 }
 
 /**
@@ -104,26 +118,36 @@ export function backdropSampler(cells: number[][], grid: number, w: number, h: n
   }
 }
 
-/** Luminance of the theme's dark text colour (#14121a). */
-const DARK_INK = luminance([20, 18, 26])
-
-/** Picks the text colour that reads best across a set of background luminances. */
+/**
+ * One text colour for a whole area, from the background luminances across it.
+ * Text is white while white reads well enough on all but the lightest few
+ * spots; past that it turns a grey that is only as dark as the darker spots
+ * need, so a light area gets mid-grey text and only a mid-tone one gets
+ * near-black.
+ */
 export function judge(lums: number[]): Judgement {
-  // Contrast past 7:1 doesn't read any better, so cap it; log so a few very
-  // poor spots weigh more than many very good ones.
-  const score = (ink: number): number => lums.reduce((s, l) => s + Math.log(Math.min(7, contrast(l, ink))), 0)
-  const darkText = score(DARK_INK) > score(1)
   const sorted = [...lums].sort((a, b) => a - b)
-  // White text struggles on the lightest spots, dark text on the darkest.
-  const at = darkText ? 0.15 : 0.85
-  return { darkText, accentAgainst: sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * at))] }
+  const at = (p: number): number => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))]
+  const light = at(0.85) // the lightest spots, which light text struggles on
+  const dark = at(0.15) // the darkest, which dark text struggles on
+  if (contrast(1, light) >= MIN || contrast(1, light) >= contrast(0, dark)) {
+    return { darkText: false, ink: [255, 255, 255], accentAgainst: light }
+  }
+  const v = grey(Math.max(0, (dark + 0.05) / TARGET - 0.05))
+  return { darkText: true, ink: [v, v, v], accentAgainst: dark }
 }
 
-/** Samples a window rectangle on a small grid and judges it. */
-export function judgeRect(sample: (px: number, py: number) => number, r: { left: number; top: number; width: number; height: number }): Judgement {
+type Rect = { left: number; top: number; width: number; height: number }
+
+/** Samples window rectangles (a section's parts) on a grid and judges them as one. */
+export function judgeRects(sample: (px: number, py: number) => number, rects: Rect[]): Judgement {
   const lums: number[] = []
-  const nx = 5, ny = 3
-  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) lums.push(sample(r.left + (r.width * (i + 0.5)) / nx, r.top + (r.height * (j + 0.5)) / ny))
+  for (const r of rects) {
+    // About one sample per 40px, at least 4 each way.
+    const nx = Math.max(4, Math.min(16, Math.round(r.width / 40)))
+    const ny = Math.max(4, Math.min(16, Math.round(r.height / 40)))
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) lums.push(sample(r.left + (r.width * (i + 0.5)) / nx, r.top + (r.height * (j + 0.5)) / ny))
+  }
   return judge(lums)
 }
 

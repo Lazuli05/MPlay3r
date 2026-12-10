@@ -1,24 +1,28 @@
-// Per-element contrast for the glass theme: each element that sits straight
-// on the blurred cover gets light or dark text, and an accent shade, picked
-// from the part of the backdrop right behind it. Rechecked whenever the cover
-// or window changes, something scrolls, or elements come and go, at most
-// once a frame.
+// Section tones for the glass theme: each section of the screen gets one text
+// colour (white, or a grey just dark enough) and one accent shade, judged from
+// the backdrop behind the whole section, so everything in it matches. Rechecked
+// whenever the cover or window changes, something scrolls, or parts come and
+// go, at most once a frame.
 
-import { backdropSampler, judgeRect, readable } from './contrast'
+import { backdropSampler, judgeRects, readable } from './contrast'
 
-/** Elements judged on their own. Nested ones override their container. */
-const SELECTOR = [
-  '.layout > .slot:not(.slot-transport):not(.slot-cover)',
-  '.q-head',
-  '.q-row',
-  '.dj-divider',
-  '.lyrics-line',
-  '.page-head',
-  '.card'
-].join(', ')
+/**
+ * The sections. All parts matched by one entry share a colour; a later entry
+ * nested inside an earlier one (the page header inside a page) has its own.
+ */
+const SECTIONS = [
+  // Now Playing: queue, lyrics, beats and visualizer together.
+  '.view-now-playing > :is(.slot-queue, .slot-lyrics, .slot-beat, .slot-visualizer)',
+  // The control bar.
+  '.layout > .slot-console',
+  // A page (the album grid and the rest)...
+  '.layout > .slot-page',
+  // ...and its header with the top controls.
+  '.page-head'
+]
 
-/** Elements on their own glass panels keep the page-wide tone. */
-const ON_GLASS = '.m-console, .surface, .sidebar-pill, .menu, .modal'
+/** Accents need less contrast than body text: they are bold and large. */
+const ACCENT_MIN = 3
 
 interface Source {
   cells: number[][]
@@ -28,8 +32,10 @@ interface Source {
 
 let source: Source | null = null
 let queued = 0
+/** Everything given a tone last time, to clear what is gone. */
+let toned = new Set<HTMLElement>()
 
-/** Sets what the backdrop looks like (null clears per-element tones) and rechecks. */
+/** Sets what the backdrop looks like (null clears section tones) and rechecks. */
 export function setToneSource(next: Source | null): void {
   source = next
   schedule()
@@ -41,33 +47,48 @@ export function schedule(): void {
 
 function apply(): void {
   queued = 0
-  const els = document.querySelectorAll<HTMLElement>(SELECTOR)
-  if (!source || document.documentElement.dataset.theme !== 'glass') {
-    els.forEach(clear)
-    return
-  }
-  const sample = backdropSampler(source.cells, source.grid, innerWidth, innerHeight)
-  for (const el of els) {
-    if (el.closest(ON_GLASS)) {
-      clear(el)
-      continue
+  const now = new Set<HTMLElement>()
+  if (source && document.documentElement.dataset.theme === 'glass') {
+    const sample = backdropSampler(source.cells, source.grid, innerWidth, innerHeight)
+    for (const sel of SECTIONS) {
+      const parts = [...document.querySelectorAll<HTMLElement>(sel)]
+      const rects = parts
+        .map((el) => visible(el.getBoundingClientRect()))
+        .filter((r): r is DOMRect => r !== null)
+      if (!rects.length) continue
+      const j = judgeRects(sample, rects)
+      const ink = j.ink.join(' ')
+      const accent = readable(source.accent, j.accentAgainst, ACCENT_MIN, j.darkText).join(' ')
+      for (const el of parts) {
+        set(el, j.darkText ? 'light' : 'dark', ink, accent)
+        now.add(el)
+      }
     }
-    const r = el.getBoundingClientRect()
-    if (!r.width || !r.height || r.bottom < 0 || r.top > innerHeight) continue
-    const j = judgeRect(sample, r)
-    const tone = j.darkText ? 'light' : 'dark'
-    if (el.dataset.tone !== tone) el.dataset.tone = tone
-    const accent = readable(source.accent, j.accentAgainst, 4.5).join(' ')
-    if (el.style.getPropertyValue('--album-accent-text') !== accent) el.style.setProperty('--album-accent-text', accent)
   }
+  for (const el of toned) if (!now.has(el)) clear(el)
+  toned = now
+}
+
+/** The part of a rectangle inside the window, or null if none of it is. */
+function visible(r: DOMRect): DOMRect | null {
+  const left = Math.max(0, r.left), right = Math.min(innerWidth, r.right)
+  const top = Math.max(0, r.top), bottom = Math.min(innerHeight, r.bottom)
+  return right - left > 1 && bottom - top > 1 ? new DOMRect(left, top, right - left, bottom - top) : null
+}
+
+function set(el: HTMLElement, tone: string, ink: string, accent: string): void {
+  if (el.dataset.tone !== tone) el.dataset.tone = tone
+  if (el.style.getPropertyValue('--ink-rgb') !== ink) el.style.setProperty('--ink-rgb', ink)
+  if (el.style.getPropertyValue('--album-accent-text') !== accent) el.style.setProperty('--album-accent-text', accent)
 }
 
 function clear(el: HTMLElement): void {
   if (el.dataset.tone) delete el.dataset.tone
+  el.style.removeProperty('--ink-rgb')
   el.style.removeProperty('--album-accent-text')
 }
 
-/** Starts watching for changes that move elements over a different part of the backdrop. */
+/** Starts watching for changes that move sections over a different part of the backdrop. */
 export function installTones(): () => void {
   const onChange = (): void => schedule()
   addEventListener('resize', onChange)
