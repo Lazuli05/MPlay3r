@@ -1,6 +1,6 @@
 {
   "name": "mplay3r",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Audiophile music player: Electron UI with a Rust audio engine",
   "main": "./out/main/index.js",
   "scripts": {
