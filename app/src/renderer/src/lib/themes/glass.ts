@@ -37,7 +37,11 @@ function player(p: PlayerParts): ResponsiveGrid {
   const FLOOR = 'min(120px, 22cqw)'
   // The natural band: what fits at the parts' normal widths. Heights follow it,
   // so they track the window but never how wide anything has been dragged.
-  const pairs = order.slice(1).map((m, i) => `(${term(order[i])} + ${term(m)})`)
+  // With three parts it must fit the widest pair side by side on their
+  // spacing. That is the two widest parts, whichever are neighbours, so
+  // reordering the parts never resizes anything.
+  const widest = order.map((m) => SHARE[m]).sort((x, y) => y - x)
+  const pairs = n > 2 ? [`(${widest[0]} + ${widest[1]})`] : []
   const band =
     n === 2
       ? `min(62cqh, calc((100cqw - ${SIDE_ROOM}) / (${term(order[0])} + ${term(order[1])})))`
