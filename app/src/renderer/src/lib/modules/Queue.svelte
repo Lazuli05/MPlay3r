@@ -235,8 +235,9 @@
     gap: 6px;
   }
   .q-time {
+    /* Same shade as the artist line: one secondary colour. */
     font-size: var(--fs-small);
-    opacity: 0.55;
+    opacity: 0.65;
     font-variant-numeric: tabular-nums;
   }
   .dj-divider {

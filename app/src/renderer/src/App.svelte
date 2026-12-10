@@ -14,9 +14,10 @@
   import { dj } from './lib/state/dj.svelte'
   import Settings from './views/Settings.svelte'
   import { installMarquee } from './lib/ui/marquee'
-  import { judgeBackdrop, luminance, readable } from './lib/state/contrast'
+  import { accentFor, judgeBackdrop, luminance, type Rgb } from './lib/state/contrast'
   import { GRID } from './lib/state/palette'
   import { installTones, setToneSource } from './lib/state/tones'
+  import { tweenVar } from './lib/ui/tweenVar'
 
   $effect(() => installTones())
 
@@ -61,19 +62,20 @@
       : settings.albumColors
         ? player.palette
         : { accent: [120, 165, 255], base: [22, 30, 50] }
-    root.style.setProperty('--album-accent', accent.join(' '))
-    root.style.setProperty('--album-base', base.join(' '))
+    // Colours fade to the new album's, in step with the cover crossfade.
+    tweenVar(root, '--album-accent', accent)
+    tweenVar(root, '--album-base', base)
     // The blurred cover shows behind everything unless a fixed colour replaces
     // it (even with album colours off), so judge readability against it as drawn.
     const cells = fixed ? [fixed] : player.palette.backdrop
     const seen = cells
       ? judgeBackdrop(cells, fixed ? 1 : GRID, winSize.w, winSize.h)
-      : { darkText: false, ink: [255, 255, 255], accentAgainst: luminance([20, 24, 36]), mean: [20, 24, 36] }
-    root.style.setProperty('--album-bg', seen.mean.map(Math.round).join(' '))
+      : { darkText: false, ink: [255, 255, 255] as Rgb, accentAgainst: luminance([20, 24, 36]), mean: [20, 24, 36] }
+    tweenVar(root, '--album-bg', seen.mean)
     root.dataset.tone = seen.darkText ? 'light' : 'dark'
-    root.style.setProperty('--ink-rgb', seen.ink.join(' '))
+    tweenVar(root, '--ink-rgb', seen.ink)
     // The accent, shifted lighter or darker (same hue) to stay readable as text.
-    root.style.setProperty('--album-accent-text', readable(accent, seen.accentAgainst, 3, seen.darkText).join(' '))
+    tweenVar(root, '--album-accent-text', accentFor(accent, seen))
     // And each section that sits straight on the backdrop, from the part behind it.
     setToneSource(cells ? { cells, grid: fixed ? 1 : GRID, accent } : null)
   })

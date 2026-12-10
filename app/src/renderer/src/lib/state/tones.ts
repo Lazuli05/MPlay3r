@@ -4,7 +4,8 @@
 // whenever the cover or window changes, something scrolls, or parts come and
 // go, at most once a frame.
 
-import { backdropSampler, judgeRects, readable } from './contrast'
+import { accentFor, backdropSampler, judgeRects, type Rgb } from './contrast'
+import { clearVar, tweenVar } from '../ui/tweenVar'
 
 /**
  * The sections. All parts matched by one entry share a colour; a later entry
@@ -20,9 +21,6 @@ const SECTIONS = [
   // ...and its header with the top controls.
   '.page-head'
 ]
-
-/** Accents need less contrast than body text: they are bold and large. */
-const ACCENT_MIN = 3
 
 interface Source {
   cells: number[][]
@@ -57,8 +55,8 @@ function apply(): void {
         .filter((r): r is DOMRect => r !== null)
       if (!rects.length) continue
       const j = judgeRects(sample, rects)
-      const ink = j.ink.join(' ')
-      const accent = readable(source.accent, j.accentAgainst, ACCENT_MIN, j.darkText).join(' ')
+      const ink = j.ink
+      const accent = accentFor(source.accent, j)
       for (const el of parts) {
         set(el, j.darkText ? 'light' : 'dark', ink, accent)
         now.add(el)
@@ -76,16 +74,17 @@ function visible(r: DOMRect): DOMRect | null {
   return right - left > 1 && bottom - top > 1 ? new DOMRect(left, top, right - left, bottom - top) : null
 }
 
-function set(el: HTMLElement, tone: string, ink: string, accent: string): void {
+function set(el: HTMLElement, tone: string, ink: Rgb, accent: Rgb): void {
   if (el.dataset.tone !== tone) el.dataset.tone = tone
-  if (el.style.getPropertyValue('--ink-rgb') !== ink) el.style.setProperty('--ink-rgb', ink)
-  if (el.style.getPropertyValue('--album-accent-text') !== accent) el.style.setProperty('--album-accent-text', accent)
+  // Fades, so a new album (or a section moving over another part) changes smoothly.
+  tweenVar(el, '--ink-rgb', ink)
+  tweenVar(el, '--album-accent-text', accent)
 }
 
 function clear(el: HTMLElement): void {
   if (el.dataset.tone) delete el.dataset.tone
-  el.style.removeProperty('--ink-rgb')
-  el.style.removeProperty('--album-accent-text')
+  clearVar(el, '--ink-rgb')
+  clearVar(el, '--album-accent-text')
 }
 
 /** Starts watching for changes that move sections over a different part of the backdrop. */

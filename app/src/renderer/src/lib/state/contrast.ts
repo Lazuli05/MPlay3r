@@ -82,10 +82,9 @@ export interface Judgement {
   accentAgainst: number
 }
 
-/** Below this contrast white text gives way to dark text. */
+/** Text reaches this contrast against the area's typical brightness: white
+ *  while white can, else a grey only as dark as it needs to be. */
 const MIN = 3
-/** Dark text is only as dark as it needs to be to reach this. */
-const TARGET = 4.5
 
 /** The grey (0..255) with this luminance. */
 function grey(lum: number): number {
@@ -119,22 +118,29 @@ export function backdropSampler(cells: number[][], grid: number, w: number, h: n
 }
 
 /**
- * One text colour for a whole area, from the background luminances across it.
- * Text is white while white reads well enough on all but the lightest few
- * spots; past that it turns a grey that is only as dark as the darker spots
- * need, so a light area gets mid-grey text and only a mid-tone one gets
- * near-black.
+ * One text colour for a whole area, from the background luminances across it
+ * (judged against the median, so a few odd spots don't push it to extremes).
+ * White while white reaches MIN; past that a grey only as dark as it needs to
+ * be, so it stays close to the background's own tone.
  */
 export function judge(lums: number[]): Judgement {
   const sorted = [...lums].sort((a, b) => a - b)
-  const at = (p: number): number => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))]
-  const light = at(0.85) // the lightest spots, which light text struggles on
-  const dark = at(0.15) // the darkest, which dark text struggles on
-  if (contrast(1, light) >= MIN || contrast(1, light) >= contrast(0, dark)) {
-    return { darkText: false, ink: [255, 255, 255], accentAgainst: light }
+  const bg = sorted[Math.floor(sorted.length / 2)]
+  if (contrast(1, bg) >= MIN || contrast(1, bg) >= contrast(0, bg)) {
+    return { darkText: false, ink: [255, 255, 255], accentAgainst: bg }
   }
-  const v = grey(Math.max(0, (dark + 0.05) / TARGET - 0.05))
-  return { darkText: true, ink: [v, v, v], accentAgainst: dark }
+  const v = grey(Math.max(0, (bg + 0.05) / MIN - 0.05))
+  return { darkText: true, ink: [v, v, v], accentAgainst: bg }
+}
+
+/**
+ * The accent for an area: the album's accent shifted the same way as the
+ * text until it reads, or just the text colour when the accent has hardly any
+ * colour (a grey accent would only be a second, clashing grey).
+ */
+export function accentFor(accent: number[], j: Judgement): Rgb {
+  if (Math.max(...accent) - Math.min(...accent) < 36) return j.ink
+  return readable(accent, j.accentAgainst, MIN, j.darkText)
 }
 
 type Rect = { left: number; top: number; width: number; height: number }
