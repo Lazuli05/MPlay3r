@@ -1,6 +1,7 @@
 // What the album browser is showing: tab, search, sort, an open album or
 // playlist, and the side player panel. Tab, sort and panel are remembered.
 
+import { untrack } from 'svelte'
 import { normalise, type LibAlbum, type Playlist } from '@shared/library'
 import { library } from './library.svelte'
 import { search } from '../browse/search'
@@ -75,7 +76,9 @@ class Browse {
     $effect.root(() => {
       $effect(() => {
         // Before plays have loaded, keep following them even on the page.
-        if (!this.live && this.sortStats.size > 0 && Object.keys(library.plays).length > 0) return
+        // Untrack sortStats so reading its size never re-triggers this effect
+        // when the library is empty or has no plays yet.
+        if (!this.live && untrack(() => this.sortStats.size) > 0 && Object.keys(library.plays).length > 0) return
         const m = new Map<string, { count: number; last: number }>()
         for (const [id, s] of library.albumStats) m.set('a:' + id, s)
         for (const p of library.playlists) m.set('p:' + p.id, library.playlistStats(p))

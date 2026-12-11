@@ -45,7 +45,7 @@
 
 /* ---- The material ---- */
 
-:root[data-theme='glass'] :is(.sidebar-pill, .m-console, .surface, .key, .pill, .theme-card, .knob-body, .m-info .quality, .panel-tabs .quality, .m-console .quality) {
+:root[data-theme='glass'] :is(.sidebar-pill, .m-console, .surface, .key, .pill, .knob-body, .m-info .quality, .panel-tabs .quality, .m-console .quality) {
   position: relative;
   isolation: isolate;
   background: var(--glass-fill);
@@ -54,7 +54,7 @@
   box-shadow: var(--glass-shadow);
 }
 /* Specular highlight: light caught along the top-left edge. */
-:root[data-theme='glass'] :is(.sidebar-pill, .m-console, .surface, .key, .theme-card)::before {
+:root[data-theme='glass'] :is(.sidebar-pill, .m-console, .surface, .key)::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -133,11 +133,41 @@
   align-self: center;
   position: relative;
 }
-:root[data-theme='glass'] .view-now-playing .slot-cover { height: min(100%, var(--np-cover-size, 100%)); }
+:root[data-theme='glass'] .view-now-playing:not(.narrow) .slot-cover { height: min(100%, var(--np-cover-size, 100%)); }
 /* Lists are never shorter than 45% of the window: in a narrow window the band
    is small but there is height to spare, and a list needs it more than a cover. */
-:root[data-theme='glass'] .view-now-playing .slot-queue { height: min(100%, calc(max(var(--band-h, var(--band, 100%)), 45cqh) * var(--np-queue-h, 1))); }
-:root[data-theme='glass'] .view-now-playing .slot-lyrics { height: min(100%, calc(max(var(--band-h, var(--band, 100%)), 45cqh) * var(--np-lyrics-h, 1))); }
+:root[data-theme='glass'] .view-now-playing:not(.narrow) .slot-queue { height: min(100%, calc(max(var(--band-h, var(--band, 100%)), 45cqh) * var(--np-queue-h, 1))); }
+:root[data-theme='glass'] .view-now-playing:not(.narrow) .slot-lyrics { height: min(100%, calc(max(var(--band-h, var(--band, 100%)), 45cqh) * var(--np-lyrics-h, 1))); }
+/* Narrow: vertically stacked with the album cover on top, lists below at full
+   readable width (inset slightly to stay clear of the floating edge arrows). */
+:root[data-theme='glass'] .view-now-playing.narrow :is(.slot-cover, .slot-queue, .slot-lyrics) {
+  height: 100%;
+  justify-self: center;
+}
+:root[data-theme='glass'] .view-now-playing.narrow .slot-cover {
+  width: min(calc(100% - 32px), 100%);
+}
+:root[data-theme='glass'] .view-now-playing.narrow :is(.slot-queue, .slot-lyrics) {
+  width: min(calc(100% - 32px), 560px);
+  align-self: stretch;
+}
+:root[data-theme='glass'] .view-now-playing.narrow .slot-beat {
+  --beat-w: min(320px, calc(100% - 32px));
+}
+:root[data-theme='glass'] .view-now-playing.narrow .cover-reflection,
+:root[data-theme='glass'] .view-now-playing.narrow .np-resize {
+  display: none;
+}
+:root[data-theme='glass'] .view-now-playing.narrow .m-lyrics {
+  padding-inline: 16px;
+  margin-inline: -16px;
+}
+:root[data-theme='glass'] .view-now-playing.narrow .slot-console .c-art {
+  display: none;
+}
+:root[data-theme='glass'] .view-now-playing.narrow .slot-console .c-left {
+  padding-left: 6px;
+}
 /* Wide: each part spans the whole row and is centred on its line (the
    --np-at-* fraction of the width), kept inside the stage. */
 :root[data-theme='glass'] .view-now-playing:not(.narrow) :is(.slot-queue, .slot-cover, .slot-lyrics, .slot-beat) {
@@ -336,6 +366,7 @@
    narrowest window (about 340px of bar) to full size (about 1250px), on a
    straight line, so resizing is smooth and nothing jumps or overlaps. */
 :root[data-theme='glass'] .slot-console > .m-console {
+  container-name: console;
   container-type: inline-size;
   border-radius: clamp(22px, 1.2cqw + 18px, 40px);
   --bar-pad-y: clamp(8px, 0.3cqw + 7px, 12px);
@@ -367,6 +398,16 @@
 }
 :root[data-theme='glass'] .slot-console .c-side { gap: clamp(6px, 1.2cqw + 2px, 16px); }
 :root[data-theme='glass'] .slot-console .c-art { flex-basis: clamp(36px, 4.5cqw + 20px, 76px); }
+/* Below the narrow cutoff (~760px window = ~684px control pill), drop the
+   thumbnail so the song title and artist keep room across every view. */
+@container console (max-width: 684px) {
+  :root[data-theme='glass'] .slot-console .c-art {
+    display: none;
+  }
+  :root[data-theme='glass'] .slot-console .c-left {
+    padding-left: 6px;
+  }
+}
 /* The meters give way first: as their columns narrow they fade out, fully
    gone below about 24px (opacity follows the column's width). */
 :root[data-theme='glass'] .slot-console :is(.slot-beat-l, .slot-beat-r) {
@@ -438,9 +479,6 @@
   color: #15121c;
   border-color: #fff;
 }
-:root[data-theme='glass'] .theme-card { border-radius: 20px; transition: scale 0.2s var(--ease-out); }
-:root[data-theme='glass'] .theme-card:hover { scale: 1.02; }
-:root[data-theme='glass'] .theme-card.selected { border-color: #fff; box-shadow: var(--glass-shadow), 0 0 0 2px rgb(var(--album-accent) / 0.9); }
 :root[data-theme='glass'] .queue-row { border-radius: 12px; }
 :root[data-theme='glass'] .queue-row:hover { background: rgba(255, 255, 255, 0.1); }
 

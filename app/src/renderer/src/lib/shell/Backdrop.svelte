@@ -1,6 +1,5 @@
 <script lang="ts">
-  // Behind everything. Themes decide what shows: glass uses the blurred
-  // cover, tuner hides it and paints its own faceplate.
+  // Behind everything: blurred cover art (or a fixed solid colour from Settings).
   import { fade } from 'svelte/transition'
   import { player } from '../state/player.svelte'
   import { settings } from '../state/settings.svelte'

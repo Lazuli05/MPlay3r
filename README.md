@@ -17,17 +17,12 @@
 - **Now Playing** with cover, queue, synced lyrics, a visualizer and a kick/snare beat meter. Each part can be shown, hidden or resized, and the layout adapts to any window size.
 - **DJ mode.** When the queue runs out, it keeps playing songs from your library that sound like what you were listening to. It matches on tags (genre, artist, year) and on the audio itself (tempo, key, loudness, timbre).
 - **Your library, browsed by album or playlist**, with search across albums, artists and songs.
-- **Two themes:** Liquid Glass and Tuner, a darker hardware-style faceplate.
 - **Android app** laid out for phones. Swipe between Library, Now Playing and Settings, and between lyrics, queue and visualizer under the cover. It plays music on the phone and from library servers, with the DJ and spectrum included.
 - **Library servers.** [mplay3r-server](server/README.md) shares a music folder from a Raspberry Pi or another computer, and the desktop and phone apps play from it alongside your own music.
 
 | Albums | Album page |
 |---|---|
 | ![Album grid](docs/screenshots/albums.jpg) | ![Album page](docs/screenshots/album.jpg) |
-
-**Tuner theme**
-
-![Tuner theme](docs/screenshots/tuner.jpg)
 
 ## Install
 

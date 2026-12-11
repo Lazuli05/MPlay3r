@@ -71,15 +71,15 @@
 {#snippet beatR()}<BeatMeter side="right" />{/snippet}
 {#snippet beatBoth()}<BeatMeter side="both" />{/snippet}
 {#snippet info()}
-  <div class="console-info">
+  <button type="button" class="console-info" onclick={artClick} aria-label={artLabel}>
     {#if player.meta}
-      <div class="ci-title" title={player.meta.title}>{player.meta.title}</div>
-      {#if player.meta.artist}<div class="ci-line" title={player.meta.artist}>{player.meta.artist}</div>{/if}
-      {#if player.meta.album}<div class="ci-line ci-album" title={player.meta.album}>{player.meta.album}</div>{/if}
+      <span class="ci-title" title={player.meta.title}>{player.meta.title}</span>
+      {#if player.meta.artist}<span class="ci-line" title={player.meta.artist}>{player.meta.artist}</span>{/if}
+      {#if player.meta.album}<span class="ci-line ci-album" title={player.meta.album}>{player.meta.album}</span>{/if}
     {:else}
-      <div class="ci-title">Nothing playing</div>
+      <span class="ci-title">Nothing playing</span>
     {/if}
-  </div>
+  </button>
 {/snippet}
 
 <!-- Grouped sides, so the middle (time bar and buttons) stays centred. -->
@@ -165,14 +165,19 @@
     text-overflow: ellipsis;
   }
   .console-info {
+    flex: 1 1 auto;
     min-width: 0;
     align-self: center;
     display: flex;
     flex-direction: column;
     gap: 2px;
     line-height: 1.25;
+    text-align: left;
+    cursor: pointer;
   }
-  .console-info > div {
+  .console-info > span {
+    display: block;
+    max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

@@ -3,7 +3,7 @@
   // shows while the mouse is over the part. Dragging resizes the part (the
   // cover stays square and centred; the queue and lyrics change width and
   // height). Double-click puts it back to its normal size.
-  import { tick } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import { settings } from '../state/settings.svelte'
 
   let { part }: { part: 'cover' | 'queue' | 'lyrics' } = $props()
@@ -25,7 +25,7 @@
     const place = (): void => {
       const p = s.getBoundingClientRect()
       const t = target(s).getBoundingClientRect()
-      const left = start ? corner.left : part !== 'cover' && t.left + t.width / 2 > window.innerWidth / 2
+      const left = untrack(() => (start ? corner.left : part !== 'cover' && t.left + t.width / 2 > window.innerWidth / 2))
       corner = { side: left ? t.left - p.left - 6 : p.right - t.right - 6, bottom: p.bottom - t.bottom - 6, left }
     }
     const ro = new ResizeObserver(place)

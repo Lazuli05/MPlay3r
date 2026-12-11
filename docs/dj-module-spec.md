@@ -491,7 +491,7 @@ Wire them into the request in the main process (pass them in `DjRequest` as an `
 
 ## 7. UI
 
-Follow the existing look: Svelte 5 runes, the theme CSS variables, and the `key key-toggle` classes the shuffle button uses, so both themes (Liquid Glass and Tuner) style it without extra work. Check it in **both** themes, wide and narrow (< 1000 px) control bars.
+Follow the existing look: Svelte 5 runes, the theme CSS variables, and the `key key-toggle` classes the shuffle button uses, so Liquid Glass styles it without extra work. Check it across wide and narrow (< 1000 px) control bars.
 
 ### 7.1 DJ button (`DjButton.svelte`)
 

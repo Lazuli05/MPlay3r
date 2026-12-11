@@ -156,7 +156,7 @@
 
   /** Mouse moved over the card by (dx, dy) px: turn with it. */
   export function push(dx: number, dy: number): void {
-    if (reduced) return
+    if (reduced || !Number.isFinite(dx) || !Number.isFinite(dy)) return
     // Dragging right carries the front face right (a turn about y); dragging
     // down carries it down (a negative turn about x).
     const clamp = (v: number): number => Math.max(-MAX, Math.min(MAX, v))

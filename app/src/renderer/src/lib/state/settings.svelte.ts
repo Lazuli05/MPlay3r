@@ -108,7 +108,10 @@ export const DEFAULTS: Saved = {
 function load(): Saved {
   try {
     const raw = localStorage.getItem(KEY)
-    return raw ? { ...DEFAULTS, ...(JSON.parse(raw) as Partial<Saved>) } : { ...DEFAULTS }
+    const parsed = raw ? { ...DEFAULTS, ...(JSON.parse(raw) as Partial<Saved>) } : { ...DEFAULTS }
+    // Normalize any retired theme id (e.g. previously saved 'tuner') to Liquid Glass.
+    parsed.theme = DEFAULTS.theme
+    return parsed
   } catch {
     return { ...DEFAULTS }
   }

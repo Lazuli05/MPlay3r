@@ -4,7 +4,6 @@
   import { player } from '../lib/state/player.svelte'
   import Layout from '../lib/ui/Layout.svelte'
   import CoverArt from '../lib/modules/CoverArt.svelte'
-  import SongInfo from '../lib/modules/SongInfo.svelte'
   import Lyrics from '../lib/modules/Lyrics.svelte'
   import Visualizer from '../lib/modules/Visualizer.svelte'
   import Console from '../lib/modules/Console.svelte'
@@ -76,8 +75,6 @@
 <svelte:window onpointerdown={down} onpointermove={move} onpointerup={up} />
 
 {#snippet cover()}{#if phone}<CoverArt />{:else}<CoverArt reflect /><Resizer part="cover" />{/if}{/snippet}
-<!-- Liquid Glass shows the song in the console; Tuner still uses this. -->
-{#snippet info()}<SongInfo />{/snippet}
 {#snippet lyrics()}<Lyrics />{#if !phone}<Resizer part="lyrics" />{/if}{/snippet}
 {#snippet visualizer()}<Visualizer />{/snippet}
 {#snippet console()}<Console />{/snippet}
@@ -98,7 +95,7 @@
 <Layout
   class="view view-now-playing{phone ? ' np-phone' : ''}"
   grid={theme.playerGrid}
-  slots={{ queue, cover, info, lyrics, visualizer, console, beat, strip }}
+  slots={{ queue, cover, lyrics, visualizer, console, beat, strip }}
 />
 
 <style>

@@ -29,10 +29,11 @@
 
   const sortLabel = $derived(SORTS.find((s) => s.id === browse.sort)?.label ?? '')
   const randomLabel = $derived(browse.tab === 'albums' ? 'Random album' : browse.tab === 'playlists' ? 'Random playlist' : 'Surprise me')
+  const playablePlaylists = $derived(library.playlists.filter((p) => library.playlistTracks(p).length > 0))
   const canRandom = $derived(
     browse.tab === 'albums' ? library.snap.albums.length > 0
-      : browse.tab === 'playlists' ? library.playlists.length > 0
-        : library.snap.albums.length + library.playlists.length > 0
+      : browse.tab === 'playlists' ? playablePlaylists.length > 0
+        : library.snap.albums.length + playablePlaylists.length > 0
   )
   const empty = $derived(library.loaded && library.snap.folders.length === 0)
 
@@ -48,11 +49,13 @@
   }
 
   function random(): void {
+    if (!canRandom) return
     if (browse.tab === 'albums') library.playRandomAlbum()
     else if (browse.tab === 'playlists') library.playRandomPlaylist()
     else {
       const albums = library.snap.albums.length
-      const lists = library.playlists.length
+      const lists = playablePlaylists.length
+      if (albums + lists === 0) return
       if (Math.random() * (albums + lists) < albums) library.playRandomAlbum()
       else library.playRandomPlaylist()
     }
@@ -387,7 +390,7 @@
     min-width: 0;
   }
   .special-art {
-    container-type: size;
+    container-type: inline-size;
     aspect-ratio: 1;
     display: grid;
     place-items: center;

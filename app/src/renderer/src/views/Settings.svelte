@@ -1,7 +1,6 @@
 <script lang="ts">
   import { player } from '../lib/state/player.svelte'
   import { settings, DEFAULTS } from '../lib/state/settings.svelte'
-  import { THEMES } from '../lib/themes'
   import { theme } from '../lib/themes/theme.svelte'
   import { VISUALIZERS, VIZ_ORDER } from '../lib/modules/viz/visualizers'
   import { bridge } from '../lib/engine/bridge'
@@ -65,24 +64,6 @@
     <div class="settings-grid">
       <div class="settings-col">
         <section class="surface panel">
-          <h2>Theme</h2>
-          <div class="theme-cards">
-            {#each THEMES as t (t.id)}
-              <button
-                class="theme-card theme-card-{t.id}"
-                class:selected={settings.theme === t.id}
-                aria-pressed={settings.theme === t.id}
-                onclick={() => (settings.theme = t.id)}
-              >
-                <span class="theme-swatch" aria-hidden="true"></span>
-                <span class="theme-name">{t.name}</span>
-                <span class="theme-desc">{t.description}</span>
-              </button>
-            {/each}
-          </div>
-        </section>
-
-        <section class="surface panel">
           <h2>Appearance</h2>
           {#if !phone}
             <label class="slider">
@@ -91,18 +72,16 @@
               <output>{settings.reflection === 0 ? 'Off' : Math.round((settings.reflection / 0.6) * 100) + '%'}</output>
             </label>
           {/if}
-          {#if settings.theme === 'glass'}
-            <label class="slider">
-              <span>Glass opacity</span>
-              <input type="range" min="0" max="2.5" step="0.05" bind:value={settings.glassTint} />
-              <output>{Math.round(settings.glassTint * 100)}%</output>
-            </label>
-            <label class="slider">
-              <span>Glass frost</span>
-              <input type="range" min="0" max="60" step="1" bind:value={settings.glassBlur} />
-              <output>{settings.glassBlur === 0 ? 'Clear' : settings.glassBlur + ' px'}</output>
-            </label>
-          {/if}
+          <label class="slider">
+            <span>Glass opacity</span>
+            <input type="range" min="0" max="2.5" step="0.05" bind:value={settings.glassTint} />
+            <output>{Math.round(settings.glassTint * 100)}%</output>
+          </label>
+          <label class="slider">
+            <span>Glass frost</span>
+            <input type="range" min="0" max="60" step="1" bind:value={settings.glassBlur} />
+            <output>{settings.glassBlur === 0 ? 'Clear' : settings.glassBlur + ' px'}</output>
+          </label>
           <label class="slider">
             <span>Background blur</span>
             <input type="range" min="20" max="160" step="2" bind:value={settings.backdropBlur} />
@@ -166,7 +145,7 @@
           {/if}
 
           <button class="link-button" onclick={useThemeDefaults} disabled={settings.visualizer === null}>
-            Use the theme's own visualizer
+            Use default visualizer
           </button>
         </section>
       </div>

@@ -142,15 +142,48 @@ function player(p: PlayerParts): ResponsiveGrid {
   wideAreas.push(all(p.visualizer ? 'visualizer' : '.'), all('console'))
   wideRows.push(VIZ_ROW, 'auto')
 
-  return {
-    wide: g({
-      columns: cols.map(() => 'minmax(0, 1fr)').join(' '),
-      rows: wideRows.join(' '),
-      areas: wideAreas,
-      gap: '14px 0',
-      vars
-    })
+  const wide = g({
+    columns: cols.map(() => 'minmax(0, 1fr)').join(' '),
+    rows: wideRows.join(' '),
+    areas: wideAreas,
+    gap: '14px 0',
+    vars
+  })
+
+  if (n < 2) return { wide }
+
+  // Below the cutoff width, stack vertically with the album cover on top and
+  // the lists below it so every part keeps readable width.
+  const stacked = [
+    ...(p.cover ? ['cover'] : []),
+    ...order.filter((m) => m !== 'cover')
+  ]
+  const narrowAreas = [...stacked]
+  const narrowRows: string[] = stacked.map((m) =>
+    m === 'cover'
+      ? (n > 2 ? 'clamp(84px, 26cqh, 260px)' : 'clamp(100px, 34cqh, 320px)')
+      : 'minmax(0, 1fr)'
+  )
+  if (p.beat) {
+    narrowAreas.push('beat')
+    narrowRows.push(BEAT_ROW)
   }
+  if (p.visualizer) {
+    narrowAreas.push('visualizer')
+    narrowRows.push(VIZ_ROW)
+  }
+  narrowAreas.push('console')
+  narrowRows.push('auto')
+
+  const narrow = g({
+    columns: 'minmax(0, 1fr)',
+    rows: narrowRows.join(' '),
+    areas: narrowAreas,
+    gap: '12px 0',
+    padding: '14px var(--edge-x) 12px'
+  })
+
+  return { wide, narrow, breakpoint: 760 }
 }
 
 export const glass: ThemeDef = {

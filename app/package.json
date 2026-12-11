@@ -1,6 +1,6 @@
 {
   "name": "mplay3r",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Audiophile music player: Electron UI with a Rust audio engine",
   "main": "./out/main/index.js",
   "scripts": {
@@ -24,8 +24,6 @@
   "devDependencies": {
     "@capacitor/core": "^9.1.1",
     "@fontsource-variable/manrope": "^5.3.2",
-    "@fontsource-variable/oxanium": "^5.3.1",
-    "@fontsource/chakra-petch": "^5.3.1",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@tsconfig/svelte": "^5.0.9",
     "@types/node": "^26.6.11",
