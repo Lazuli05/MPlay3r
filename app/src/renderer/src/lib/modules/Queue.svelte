@@ -98,6 +98,13 @@
           oncontextmenu={(e) => rowMenu(e, r.path, r.title)}
           title={r.tooltip}
         >
+          {#if r.i === index}
+            <span class="q-now" aria-hidden="true">
+              <svg viewBox="0 0 8 16" width="8" height="16">
+                <path d="M2 3l4 5-4 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </span>
+          {/if}
           <span class="q-art">
             <Cover ids={r.albumId ? [r.albumId] : []} size={160} />
           </span>
@@ -129,7 +136,7 @@
     align-items: baseline;
     gap: 10px;
     flex-wrap: wrap;
-    padding: 0 6px;
+    padding: 0 6px 0 20px;
   }
   .q-title {
     font-family: var(--font-display);
@@ -163,7 +170,7 @@
   }
   .q-empty {
     margin: 0;
-    padding: 0 6px;
+    padding: 0 6px 0 20px;
     opacity: 0.6;
   }
   /* The scrollbar only shows while the mouse is over the queue. */
@@ -195,13 +202,25 @@
     gap: 2px;
   }
   .q-row {
+    position: relative;
     display: grid;
     grid-template-columns: 38px minmax(0, 1fr) auto;
     align-items: center;
     gap: 10px;
-    padding: 6px;
+    padding: 6px 6px 6px 20px;
     text-align: left;
     cursor: pointer;
+  }
+  .q-now {
+    position: absolute;
+    left: 4px;
+    top: 50%;
+    translate: 0 -50%;
+    display: grid;
+    place-items: center;
+    color: var(--ink, #fff);
+    opacity: 0.72;
+    pointer-events: none;
   }
   .q-row.played {
     opacity: 0.45;
@@ -220,10 +239,6 @@
   }
   .q-name {
     font-size: var(--fs-body);
-  }
-  /* The song playing now stands out. */
-  .q-row.current .q-name {
-    font-weight: 800;
   }
   .q-name,
   .q-artist {
@@ -250,7 +265,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 8px 6px 4px;
+    padding: 8px 6px 4px 20px;
     font-size: 11px;
     font-weight: 650;
     letter-spacing: 0.04em;

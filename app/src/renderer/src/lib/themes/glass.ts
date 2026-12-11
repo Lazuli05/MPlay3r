@@ -9,7 +9,7 @@ function g(spec: Omit<GridSpec, 'gap' | 'padding'> & Partial<GridSpec>): GridSpe
 }
 
 /** Width of each side-by-side part, as a share of the band (the cover's size). */
-const SHARE: Record<string, number> = { queue: 0.74, cover: 1, lyrics: 0.9 }
+const SHARE: Record<string, number> = { queue: 0.8, cover: 1, lyrics: 0.9 }
 /** Size multipliers the user sets by dragging each part's corner (CSS variables). */
 const WIDTH_VAR: Record<string, string> = { queue: 'var(--np-queue-w, 1)', cover: 'var(--np-cover, 1)', lyrics: 'var(--np-lyrics-w, 1)' }
 const VIZ_ROW = 'clamp(36px, 10cqh, 110px)'
@@ -37,17 +37,15 @@ function player(p: PlayerParts): ResponsiveGrid {
   const FLOOR = 'min(120px, 22cqw)'
   // The natural band: what fits at the parts' normal widths and inside row 1's
   // real height (even on short windows where the bottom rows take a larger share).
-  // With three parts it must fit the widest pair side by side on their
-  // spacing. That is the two widest parts, whichever are neighbours, so
-  // reordering the parts never resizes anything.
-  const widest = order.map((m) => SHARE[m]).sort((x, y) => y - x)
-  const pairs = n > 2 ? [`(${widest[0]} + ${widest[1]})`] : []
+  // With three parts, divide the usable stage width by the sum of their shares
+  // so the cover grows generously on large windows instead of staying cramped.
+  const totalShare = order.map(term).join(' + ')
   const rowH = 'min(62cqh, max(72px, 100cqh - 210px))'
   const band =
     n === 2
       ? `min(${rowH}, calc((100cqw - ${SIDE_ROOM}) / (${term(order[0])} + ${term(order[1])})))`
       : n > 2
-        ? `min(${rowH}, calc((${(200 / (n + 1)).toFixed(3)}cqw - 56px) / max(${pairs.join(', ')})))`
+        ? `min(${rowH}, calc((100cqw - 2 * var(--edge-x) - 104px) / (${totalShare})))`
         : n === 1
           ? `min(${rowH}, calc((100cqw - 120px) / ${term(order[0])}))`
           : rowH
@@ -152,8 +150,7 @@ function player(p: PlayerParts): ResponsiveGrid {
 
   if (n < 2) return { wide }
 
-  // Below the cutoff width, stack vertically with the album cover on top and
-  // the lists below it so every part keeps readable width.
+  // Very narrow: stack all parts vertically with the album cover on top.
   const stacked = [
     ...(p.cover ? ['cover'] : []),
     ...order.filter((m) => m !== 'cover')
@@ -183,7 +180,38 @@ function player(p: PlayerParts): ResponsiveGrid {
     padding: '14px var(--edge-x) 12px'
   })
 
-  return { wide, narrow, breakpoint: 760 }
+  if (n === 3) {
+    // Half-screen / square-ish ratio (520..920px): album art top-left, queue
+    // beside it on the top-right, and lyrics spanning underneath.
+    const splitAreas = ['. cover queue .', '. lyrics lyrics .']
+    const splitRows: string[] = ['var(--split-cover)', 'minmax(0, 1fr)']
+    if (p.beat) {
+      splitAreas.push('. beat beat .')
+      splitRows.push(BEAT_ROW)
+    }
+    if (p.visualizer) {
+      splitAreas.push('visualizer visualizer visualizer visualizer')
+      splitRows.push(VIZ_ROW)
+    }
+    splitAreas.push('console console console console')
+    splitRows.push('auto')
+
+    const splitCover = 'clamp(150px, min(40cqw, 36cqh), 360px)'
+    const splitQueue = 'calc(min(100cqw - 2 * var(--edge-x) - 60px, 820px) - var(--split-cover))'
+
+    const medium = g({
+      columns: 'minmax(0, 1fr) var(--split-cover) var(--split-queue) minmax(0, 1fr)',
+      rows: splitRows.join(' '),
+      areas: splitAreas,
+      gap: '14px 20px',
+      padding: '16px var(--edge-x) 12px',
+      vars: { '--split-cover': splitCover, '--split-queue': splitQueue }
+    })
+
+    return { wide, medium, mediumBreakpoint: 960, narrow, breakpoint: 520 }
+  }
+
+  return { wide, narrow, breakpoint: p.cover && p.queue ? 560 : 640 }
 }
 
 export const glass: ThemeDef = {

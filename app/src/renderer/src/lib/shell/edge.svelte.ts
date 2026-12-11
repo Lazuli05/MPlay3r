@@ -44,6 +44,13 @@ export class EdgePeek {
     this.open = false
   }
 
+  /** Call when the pointer leaves the window or the window loses focus. */
+  leave(): void {
+    clearTimeout(this.dwell)
+    this.dwell = undefined
+    this.hideSoon()
+  }
+
   /** Call from a window pointermove while the panel isn't pinned. */
   track(e: PointerEvent): void {
     if (e.pointerType === 'touch') return

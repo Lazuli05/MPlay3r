@@ -138,16 +138,23 @@
    is small but there is height to spare, and a list needs it more than a cover. */
 :root[data-theme='glass'] .view-now-playing:not(.narrow) .slot-queue { height: min(100%, calc(max(var(--band-h, var(--band, 100%)), 45cqh) * var(--np-queue-h, 1))); }
 :root[data-theme='glass'] .view-now-playing:not(.narrow) .slot-lyrics { height: min(100%, calc(max(var(--band-h, var(--band, 100%)), 45cqh) * var(--np-lyrics-h, 1))); }
-/* Narrow: vertically stacked with the album cover on top, lists below at full
-   readable width (inset slightly to stay clear of the floating edge arrows). */
+/* Narrow (split 2-over-1 and 1-column stacked): disable wide positioning,
+   reflection overhang, corner resizers, and console art thumbnail. */
 :root[data-theme='glass'] .view-now-playing.narrow :is(.slot-cover, .slot-queue, .slot-lyrics) {
   height: 100%;
+}
+:root[data-theme='glass'] .view-now-playing.split :is(.slot-cover, .slot-queue, .slot-lyrics) {
+  width: 100%;
+  justify-self: stretch;
+  align-self: stretch;
+}
+:root[data-theme='glass'] .view-now-playing.stacked :is(.slot-cover, .slot-queue, .slot-lyrics) {
   justify-self: center;
 }
-:root[data-theme='glass'] .view-now-playing.narrow .slot-cover {
+:root[data-theme='glass'] .view-now-playing.stacked .slot-cover {
   width: min(calc(100% - 32px), 100%);
 }
-:root[data-theme='glass'] .view-now-playing.narrow :is(.slot-queue, .slot-lyrics) {
+:root[data-theme='glass'] .view-now-playing.stacked :is(.slot-queue, .slot-lyrics) {
   width: min(calc(100% - 32px), 560px);
   align-self: stretch;
 }
@@ -161,6 +168,12 @@
 :root[data-theme='glass'] .view-now-playing.narrow .m-lyrics {
   padding-inline: 16px;
   margin-inline: -16px;
+  text-align: center;
+}
+:root[data-theme='glass'] .view-now-playing.narrow .lyrics-line {
+  text-align: center;
+  padding: 0.28em 0;
+  transform-origin: center;
 }
 :root[data-theme='glass'] .view-now-playing.narrow .slot-console .c-art {
   display: none;

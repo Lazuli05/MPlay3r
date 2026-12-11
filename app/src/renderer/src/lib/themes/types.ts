@@ -19,9 +19,12 @@ export interface GridSpec {
   vars?: Record<string, string>
 }
 
-/** A grid with an optional alternative below `breakpoint` px of width. */
+/** A grid with optional narrower alternatives below given widths. */
 export interface ResponsiveGrid {
   wide: GridSpec
+  /** Optional intermediate layout below `mediumBreakpoint` (and above `breakpoint`). */
+  medium?: GridSpec
+  mediumBreakpoint?: number
   narrow?: GridSpec
   /** Width of the layout's own box (not the window) where `narrow` kicks in. Default 900. */
   breakpoint?: number

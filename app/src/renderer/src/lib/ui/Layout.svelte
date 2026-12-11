@@ -14,18 +14,26 @@
   let width = $state(0)
 
   const spec: GridSpec = $derived(
-    grid.narrow && width > 0 && width < (grid.breakpoint ?? 900) ? grid.narrow : grid.wide
+    grid.narrow && width > 0 && width < (grid.breakpoint ?? 900)
+      ? grid.narrow
+      : grid.medium && width > 0 && width < (grid.mediumBreakpoint ?? 900)
+        ? grid.medium
+        : grid.wide
   )
   const names = $derived([
     ...new Set(spec.areas.join(' ').split(/\s+/).filter((n) => n.length > 0 && n !== '.'))
   ])
   const narrow = $derived(spec !== grid.wide)
+  const split = $derived(spec === grid.medium)
+  const stacked = $derived(spec === grid.narrow)
   const vars = $derived(Object.entries(spec.vars ?? {}).map(([k, v]) => `${k}: ${v}`).join('; '))
 </script>
 
 <div
   class="layout {className}"
   class:narrow
+  class:split
+  class:stacked
   bind:clientWidth={width}
   style={vars}
   style:grid-template-columns={spec.columns}

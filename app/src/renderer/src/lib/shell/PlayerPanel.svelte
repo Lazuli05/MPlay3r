@@ -122,7 +122,12 @@
   const hasQueue = $derived(player.queue.length > 0)
 </script>
 
-<svelte:window onpointermove={(e) => !pinned && !dragging && peek.track(e)} />
+<svelte:document onmouseleave={() => !pinned && !dragging && peek.leave()} />
+<svelte:window
+  onpointermove={(e) => !pinned && !dragging && peek.track(e)}
+  onmouseout={(e) => !pinned && !dragging && !e.relatedTarget && peek.leave()}
+  onblur={() => !pinned && !dragging && peek.leave()}
+/>
 
 <EdgeHint side="right" hidden={open} />
 

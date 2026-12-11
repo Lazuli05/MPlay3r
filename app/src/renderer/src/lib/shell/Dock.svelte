@@ -35,7 +35,12 @@
   }
 </script>
 
-<svelte:window onpointermove={(e) => !isPinned && peek.track(e)} />
+<svelte:document onmouseleave={() => !isPinned && peek.leave()} />
+<svelte:window
+  onpointermove={(e) => !isPinned && peek.track(e)}
+  onmouseout={(e) => !isPinned && !e.relatedTarget && peek.leave()}
+  onblur={() => !isPinned && peek.leave()}
+/>
 
 <EdgeHint {side} hidden={open} />
 
