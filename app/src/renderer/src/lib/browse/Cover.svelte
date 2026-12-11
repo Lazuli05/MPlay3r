@@ -25,24 +25,26 @@
 {/snippet}
 
 <div class="cover {className}" class:mosaic>
-  {#if shown.length === 0}
-    {@render none(size <= 160)}
-  {:else}
-    {#each shown as id (id)}
-      {#if failed[id]}
-        {@render none(mosaic || size <= 160)}
-      {:else}
-        <img
-          src={library.coverUrl(id, mosaic ? size / 2 : size)}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          draggable="false"
-          onerror={() => (failed = { ...failed, [id]: true })}
-        />
-      {/if}
-    {/each}
-  {/if}
+  <div class="cover-inner">
+    {#if shown.length === 0}
+      {@render none(size <= 160)}
+    {:else}
+      {#each shown as id (id)}
+        {#if failed[id]}
+          {@render none(mosaic || size <= 160)}
+        {:else}
+          <img
+            src={library.coverUrl(id, mosaic ? size / 2 : size)}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            draggable="false"
+            onerror={() => (failed = { ...failed, [id]: true })}
+          />
+        {/if}
+      {/each}
+    {/if}
+  </div>
 </div>
 
 <style>
@@ -51,11 +53,19 @@
     aspect-ratio: 1;
     width: 100%;
     overflow: hidden;
-    display: grid;
   }
-  .cover.mosaic {
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: 1fr 1fr;
+  /* Isolated from flow so an image's natural aspect ratio can never resize
+     the square frame as it loads or swaps between albums. */
+  .cover-inner {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .cover.mosaic .cover-inner {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
   }
   img {
     width: 100%;

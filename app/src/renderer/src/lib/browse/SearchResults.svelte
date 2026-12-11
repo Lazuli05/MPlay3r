@@ -112,15 +112,16 @@
     border-bottom: 1px solid color-mix(in srgb, var(--ink) 16%, transparent);
   }
   .s-songs {
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
   }
   .s-song {
     display: grid;
-    grid-template-columns: 34px minmax(0, max-content) minmax(0, 1fr) auto;
+    grid-template-columns: 34px minmax(0, 1.15fr) minmax(0, 1fr) auto;
     align-items: center;
-    gap: 12px;
-    padding: 4px 8px 4px 4px;
+    gap: 4px 12px;
+    padding: 5px 8px 5px 4px;
     border: none;
     border-radius: 8px;
     background: none;
@@ -128,6 +129,28 @@
     font: inherit;
     text-align: left;
     cursor: pointer;
+  }
+  @container (max-width: 520px) {
+    .s-song {
+      grid-template-columns: 34px minmax(0, 1fr) auto;
+      grid-template-rows: auto auto;
+      row-gap: 1px;
+    }
+    .s-art {
+      grid-row: 1 / 3;
+    }
+    .s-name {
+      grid-column: 2;
+      grid-row: 1;
+    }
+    .s-meta {
+      grid-column: 2;
+      grid-row: 2;
+    }
+    .s-time {
+      grid-column: 3;
+      grid-row: 1 / 3;
+    }
   }
   .s-song:hover {
     background: color-mix(in srgb, var(--ink) 8%, transparent);
@@ -180,7 +203,7 @@
   }
   .wall {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(var(--card-min, 168px), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(var(--card-min, 168px), 100%), 1fr));
     gap: 26px 20px;
     align-content: start;
   }

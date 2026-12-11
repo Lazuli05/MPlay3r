@@ -8,8 +8,10 @@
   import Icon from '../../ui/Icon.svelte'
 
   let wrapEl = $state<HTMLDivElement>()
+  let pillEl = $state<HTMLDivElement>()
   let open = $state(false)
   let upward = $state(false)
+  let upShift = $state(0)
 
   let closeTimer: ReturnType<typeof setTimeout> | null = null
   let pressTimer: ReturnType<typeof setTimeout> | null = null
@@ -22,8 +24,18 @@
     }
     if (wrapEl) {
       const rect = wrapEl.getBoundingClientRect()
-      const needed = 128
-      upward = rect.left < needed + 16
+      const pillW = pillEl?.offsetWidth || 120
+      const pinnedLeft = document.querySelector<HTMLElement>('.sidebar.dock-left.pinned')
+      const minLeft = (pinnedLeft ? pinnedLeft.getBoundingClientRect().right : 0) + 12
+      upward = rect.left - pillW - 6 < minLeft
+      if (upward) {
+        const center = rect.left + rect.width / 2
+        const rawLeft = center - pillW / 2
+        const clamped = Math.max(minLeft, Math.min(rawLeft, window.innerWidth - pillW - 12))
+        upShift = Math.round(clamped - rawLeft)
+      } else {
+        upShift = 0
+      }
     }
     open = true
   }
@@ -82,7 +94,15 @@
   onfocusin={showPill}
   onfocusout={handleFocusOut}
 >
-  <div class="dj-pill" class:open class:upward role="toolbar" aria-label="DJ actions">
+  <div
+    class="dj-pill"
+    class:open
+    class:upward
+    bind:this={pillEl}
+    style:--up-shift="{upShift}px"
+    role="toolbar"
+    aria-label="DJ actions"
+  >
     <!-- Always shown, so the slide-out keeps the same three buttons; it only
          works once the DJ is playing its own picks. -->
     <button
@@ -172,11 +192,11 @@
     left: 50%;
     top: auto;
     bottom: calc(100% + 8px);
-    translate: -50% 6px;
+    translate: calc(-50% + var(--up-shift, 0px)) 6px;
     transform-origin: bottom center;
   }
   .dj-pill.upward.open {
-    translate: -50% 0;
+    translate: calc(-50% + var(--up-shift, 0px)) 0;
   }
 
   /* Invisible hover bridge between the DJ button and the pill so moving the

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { theme } from '../lib/themes/theme.svelte'
   import { settings } from '../lib/state/settings.svelte'
+  import { player } from '../lib/state/player.svelte'
   import Layout from '../lib/ui/Layout.svelte'
   import CoverArt from '../lib/modules/CoverArt.svelte'
   import SongInfo from '../lib/modules/SongInfo.svelte'
@@ -10,6 +11,11 @@
   import Queue from '../lib/modules/Queue.svelte'
   import BeatMeter from '../lib/modules/console/BeatMeter.svelte'
   import Resizer from '../lib/ui/Resizer.svelte'
+  import SwipeStrip from '../lib/ui/SwipeStrip.svelte'
+
+  // On the phone the same modules are arranged by the theme's phone layout:
+  // nothing to drag or resize, and lyrics, queue and visualizer share a strip.
+  const phone = theme.phone
 
   type Part = 'queue' | 'cover' | 'lyrics'
   const PARTS: Part[] = ['queue', 'cover', 'lyrics']
@@ -19,7 +25,7 @@
   let drag: { slot: HTMLElement; part: Part; x: number; y: number; moved: boolean } | null = null
 
   function down(e: PointerEvent): void {
-    if (e.button !== 0) return
+    if (phone || e.button !== 0) return
     const target = e.target as Element
     if (target.closest('.np-resize, input, [role="slider"]')) return
     const slot = target.closest<HTMLElement>('.view-now-playing:not(.narrow) > .slot')
@@ -69,19 +75,30 @@
 
 <svelte:window onpointerdown={down} onpointermove={move} onpointerup={up} />
 
-{#snippet cover()}<CoverArt reflect /><Resizer part="cover" />{/snippet}
+{#snippet cover()}{#if phone}<CoverArt />{:else}<CoverArt reflect /><Resizer part="cover" />{/if}{/snippet}
 <!-- Liquid Glass shows the song in the console; Tuner still uses this. -->
 {#snippet info()}<SongInfo />{/snippet}
-{#snippet lyrics()}<Lyrics /><Resizer part="lyrics" />{/snippet}
+{#snippet lyrics()}<Lyrics />{#if !phone}<Resizer part="lyrics" />{/if}{/snippet}
 {#snippet visualizer()}<Visualizer />{/snippet}
 {#snippet console()}<Console />{/snippet}
-{#snippet queue()}<Queue /><Resizer part="queue" />{/snippet}
+{#snippet queue()}<Queue compact={phone} />{#if !phone}<Resizer part="queue" />{/if}{/snippet}
+{#snippet strip()}
+  <SwipeStrip
+    index={settings.phonePanel}
+    onChange={(i) => (settings.phonePanel = i)}
+    panels={[
+      { id: 'lyrics', label: 'Lyrics', note: player.meta && !theme.hasLyrics ? 'none' : undefined, body: lyrics },
+      { id: 'queue', label: 'Queue', body: queue },
+      { id: 'visualizer', label: 'Visualizer', body: visualizer, lazy: true }
+    ]}
+  />
+{/snippet}
 {#snippet beat()}<BeatMeter side="both" segments={14} />{/snippet}
 
 <Layout
-  class="view view-now-playing"
+  class="view view-now-playing{phone ? ' np-phone' : ''}"
   grid={theme.playerGrid}
-  slots={{ queue, cover, info, lyrics, visualizer, console, beat }}
+  slots={{ queue, cover, info, lyrics, visualizer, console, beat, strip }}
 />
 
 <style>

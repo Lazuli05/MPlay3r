@@ -12,9 +12,10 @@
     side,
     pinned = $bindable(false),
     pinnable = true,
+    forceFloat = false,
     label,
     children
-  }: { side: 'left' | 'right'; pinned?: boolean; pinnable?: boolean; label: string; children: Snippet } = $props()
+  }: { side: 'left' | 'right'; pinned?: boolean; pinnable?: boolean; forceFloat?: boolean; label: string; children: Snippet } = $props()
 
   // svelte-ignore state_referenced_locally
   const peek = new EdgePeek(side)
@@ -23,17 +24,18 @@
     peek.el = nav
   })
 
-  const open = $derived(pinned || peek.open)
+  const isPinned = $derived(pinned && !forceFloat)
+  const open = $derived(isPinned || peek.open)
   const inward = $derived(side === 'left' ? 'chevronLeft' : 'chevronRight')
   const outward = $derived(side === 'left' ? 'chevronRight' : 'chevronLeft')
 
   function toggle(): void {
     pinned = !pinned
-    if (!pinned) peek.hideNow()
+    if (!pinned || forceFloat) peek.hideNow()
   }
 </script>
 
-<svelte:window onpointermove={(e) => !pinned && peek.track(e)} />
+<svelte:window onpointermove={(e) => !isPinned && peek.track(e)} />
 
 <EdgeHint {side} hidden={open} />
 
@@ -41,19 +43,19 @@
   bind:this={nav}
   class="sidebar dock-{side}"
   class:open
-  class:pinned
-  onmouseenter={() => !pinned && peek.show()}
-  onmouseleave={() => peek.hideSoon()}
+  class:pinned={isPinned}
+  onmouseenter={() => !isPinned && peek.show()}
+  onmouseleave={() => !isPinned && peek.hideSoon()}
   aria-label={label}
 >
   <div class="sidebar-pill">
-    {#if side === 'right' && pinnable}
+    {#if side === 'right' && pinnable && !forceFloat}
       <button class="sidebar-edge" onclick={toggle} aria-label={pinned ? `Hide ${label}` : `Keep ${label} open`} title={pinned ? 'Hide' : 'Keep open'}>
         <Icon name={pinned ? inward : outward} size={16} />
       </button>
     {/if}
     <div class="sidebar-items">{@render children()}</div>
-    {#if side === 'left' && pinnable}
+    {#if side === 'left' && pinnable && !forceFloat}
       <button class="sidebar-edge" onclick={toggle} aria-label={pinned ? `Hide ${label}` : `Keep ${label} open`} title={pinned ? 'Hide' : 'Keep open'}>
         <Icon name={pinned ? inward : outward} size={16} />
       </button>
@@ -98,6 +100,7 @@
   .sidebar-pill {
     display: flex;
     align-items: stretch;
+    max-height: calc(100vh - 16px);
     opacity: 0;
     transition: opacity 0.3s ease;
   }
@@ -107,6 +110,28 @@
   .sidebar-items {
     display: flex;
     flex-direction: column;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  .sidebar-items::-webkit-scrollbar {
+    display: none;
+  }
+  /* Compact buttons on short windows so even a 5-button dock fits at 360px height. */
+  @media (max-height: 460px) {
+    .sidebar-items {
+      gap: 3px !important;
+    }
+    .sidebar-items :global(.nav-item) {
+      height: 54px !important;
+      width: 68px !important;
+      gap: 2px !important;
+    }
+    .sidebar-items :global(.nav-item .icon) {
+      scale: 0.88;
+    }
+    .sidebar-items :global(.nav-label) {
+      font-size: 10px !important;
+    }
   }
   .sidebar-edge {
     display: grid;

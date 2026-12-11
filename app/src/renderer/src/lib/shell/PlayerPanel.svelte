@@ -35,9 +35,17 @@
   let live = $state<number | null>(null)
   const width = $derived(Math.min(maxWidth, Math.max(PANEL_MIN, live ?? browse.panelWidth)))
 
+  let winW = $state(innerWidth)
+  $effect(() => {
+    const onResize = (): void => { winW = innerWidth }
+    addEventListener('resize', onResize)
+    return () => removeEventListener('resize', onResize)
+  })
+
   // While it pops out over the page, the console at the bottom moves left
   // just far enough to clear it (base.css reads --panel-peek).
   $effect(() => {
+    const vw = winW
     const root = document.documentElement.style
     let next = 0
     if (open && !pinned) {
@@ -48,17 +56,30 @@
         const box = layout.getBoundingClientRect()
         const content = box.width - parseFloat(getComputedStyle(layout).paddingLeft) - parseFloat(getComputedStyle(layout).paddingRight)
         const right = box.right - parseFloat(getComputedStyle(layout).paddingRight) - Math.min(content * 0.03, 56)
-        next = Math.max(0, right - (window.innerWidth - width - 32))
+        next = Math.max(0, right - (vw - width - 32))
       }
     }
     root.setProperty('--panel-peek', `${next}px`)
-    // The album size slider and sort button at the top move the same way.
+    // The album size slider and sort button at the top move the same way,
+    // without ever sliding on top of the search box or tabs beside them.
     let head = 0
     const tools = open && !pinned ? document.querySelector<HTMLElement>('.head-tools') : null
     if (tools) {
       const now = parseFloat(getComputedStyle(tools).translate) || 0
-      const right = tools.getBoundingClientRect().right - now
-      head = Math.max(0, right - (window.innerWidth - width - 24))
+      const box = tools.getBoundingClientRect()
+      const right = box.right - now
+      const left = box.left - now
+      const wanted = Math.max(0, right - (vw - width - 24))
+      let room = wanted
+      const prev = tools.previousElementSibling as HTMLElement | null
+      if (prev) {
+        const pr = prev.getBoundingClientRect()
+        // Only cap when the neighbour sits on the same wrapped row.
+        if (Math.abs(pr.top - box.top) < box.height) {
+          room = Math.max(0, left - pr.right - 10)
+        }
+      }
+      head = Math.min(wanted, room)
     }
     root.setProperty('--panel-peek-head', `${head}px`)
     return () => {

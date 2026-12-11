@@ -6,15 +6,18 @@
   import { theme } from '../lib/themes/theme.svelte'
   import Layout from '../lib/ui/Layout.svelte'
   import Console from '../lib/modules/Console.svelte'
-  import { bridge } from '../lib/engine/bridge'
 
-  // The phone has its own mini player instead of the console.
-  let { id, showConsole = bridge.platform !== 'phone', children }: { id: string; showConsole?: boolean; children: Snippet } = $props()
+  let {
+    id,
+    showConsole = true,
+    scroller = $bindable<HTMLElement | undefined>(undefined),
+    children
+  }: { id: string; showConsole?: boolean; scroller?: HTMLElement; children: Snippet } = $props()
 </script>
 
 {#snippet page()}
-  <div class="page page-{id}">{@render children()}</div>
+  <div class="page page-{id}" bind:this={scroller}>{@render children()}</div>
 {/snippet}
-{#snippet console()}<Console grid={theme.def.layouts.pageConsole} />{/snippet}
+{#snippet console()}<Console grid={theme.pageConsoleGrid} />{/snippet}
 
-<Layout class="view view-{id}" grid={theme.def.layouts.page} slots={{ page, console: showConsole ? console : undefined }} />
+<Layout class="view view-{id}" grid={theme.pageGrid} slots={{ page, console: showConsole ? console : undefined }} />

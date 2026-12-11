@@ -27,8 +27,9 @@
 
   $effect(() => installTones())
 
-  // The window size, for judging how the backdrop is drawn.
+  // The window size, for judging how the backdrop is drawn and auto-floating the sidebar when narrow.
   const winSize = $state({ w: innerWidth, h: innerHeight })
+  const narrowWindow = $derived(winSize.w < 760)
   $effect(() => {
     const onResize = (): void => { winSize.w = innerWidth; winSize.h = innerHeight }
     addEventListener('resize', onResize)
@@ -43,12 +44,9 @@
     return installMarquee()
   })
 
-  // The sidebar's Albums and Playlists both open the browser on that tab.
+  // The listened order holds still while the library pages are open.
   $effect(() => {
     const v = settings.view
-    // (On the phone the library page stays as it was when swiped away from.)
-    if (!phone && (v === 'albums' || v === 'playlists')) browse.show(v)
-    // The listened order holds still while these pages are open.
     browse.live = v !== 'albums' && v !== 'playlists'
   })
 
@@ -137,9 +135,9 @@
   {/if}
 </div>
 {:else}
-<div class="shell" class:sidebar-pinned={settings.sidebarPinned && settings.view !== 'now-playing'} class:album-tint={theme.def.albumTint}>
+<div class="shell" class:sidebar-pinned={settings.sidebarPinned && settings.view !== 'now-playing' && !narrowWindow} class:album-tint={theme.def.albumTint}>
   <Backdrop />
-  <Sidebar />
+  <Sidebar forceFloat={narrowWindow} />
   {#if settings.view === 'now-playing'}<OptionsDock />{/if}
   <main class="stage">
     {#if settings.view === 'now-playing'}
@@ -161,7 +159,7 @@
   .dj-toast {
     position: fixed;
     left: 50%;
-    bottom: 126px;
+    bottom: clamp(92px, 15vh, 126px);
     translate: -50% 0;
     z-index: 60;
     padding: 8px 16px;

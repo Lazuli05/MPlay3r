@@ -63,5 +63,16 @@ export interface ThemeDef {
     pageConsole?: ResponsiveGrid
     /** The console inside the album browser's side panel (narrow, no cover). */
     panelConsole: ResponsiveGrid
+    /** The phone app's arrangements; phone.ts has the defaults for any left out. */
+    phone?: Partial<PhoneLayouts>
   }
+}
+
+/** The same modules arranged for a phone. Now Playing can also use "strip":
+ *  lyrics, queue and visualizer side by side, swiped between. */
+export interface PhoneLayouts {
+  player: (parts: PlayerParts) => ResponsiveGrid
+  console: ResponsiveGrid
+  page: ResponsiveGrid
+  pageConsole: ResponsiveGrid
 }

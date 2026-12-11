@@ -1,6 +1,6 @@
 {
   "name": "mplay3r-mobile",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "MPlay3r for Android: the app's Svelte UI in a Capacitor shell, with Media3 playback",
   "scripts": {

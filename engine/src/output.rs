@@ -2,7 +2,7 @@
 //! lock-free ring buffer, applies volume, and feeds the visualizer scope;
 //! all decoding happens on the engine thread.
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -13,9 +13,24 @@ use crate::shared::{DeviceFormat, Shared};
 
 pub struct Output {
     /// Kept alive for as long as audio should play; dropping it closes the device.
-    pub stream: cpal::Stream,
+    pub _stream: cpal::Stream,
     pub producer: Producer<f32>,
     pub format: DeviceFormat,
+    /// Set by this stream's error callback when the device disconnects or fails.
+    failed: Arc<AtomicBool>,
+}
+
+impl Output {
+    pub fn is_failed(&self) -> bool {
+        self.failed.load(Ordering::Acquire)
+    }
+}
+
+/// Name of the OS default output device right now, or `None` if there isn't one.
+pub fn default_device_name() -> Option<String> {
+    let host = cpal::default_host();
+    let device = host.default_output_device()?;
+    Some(device.name().unwrap_or_else(|_| "Unknown device".into()))
 }
 
 /// Seconds of audio buffered between the decoder and the device.
@@ -37,13 +52,14 @@ pub fn open(shared: Arc<Shared>) -> Result<Output, String> {
 
     let frames = (rate as f32 * BUFFER_SECS) as usize;
     let (producer, consumer) = RingBuffer::<f32>::new(frames * channels);
+    let failed = Arc::new(AtomicBool::new(false));
 
     let stream = match sample_format {
-        SampleFormat::F32 => build::<f32>(&device, &config, consumer, shared.clone()),
-        SampleFormat::F64 => build::<f64>(&device, &config, consumer, shared.clone()),
-        SampleFormat::I16 => build::<i16>(&device, &config, consumer, shared.clone()),
-        SampleFormat::I32 => build::<i32>(&device, &config, consumer, shared.clone()),
-        SampleFormat::U16 => build::<u16>(&device, &config, consumer, shared.clone()),
+        SampleFormat::F32 => build::<f32>(&device, &config, consumer, shared.clone(), failed.clone()),
+        SampleFormat::F64 => build::<f64>(&device, &config, consumer, shared.clone(), failed.clone()),
+        SampleFormat::I16 => build::<i16>(&device, &config, consumer, shared.clone(), failed.clone()),
+        SampleFormat::I32 => build::<i32>(&device, &config, consumer, shared.clone(), failed.clone()),
+        SampleFormat::U16 => build::<u16>(&device, &config, consumer, shared.clone(), failed.clone()),
         other => return Err(format!("Output sample format {other} is not supported yet")),
     }?;
     stream
@@ -51,7 +67,7 @@ pub fn open(shared: Arc<Shared>) -> Result<Output, String> {
         .map_err(|e| format!("Could not start the output stream: {e}"))?;
 
     Ok(Output {
-        stream,
+        _stream: stream,
         producer,
         format: DeviceFormat {
             device: name,
@@ -60,6 +76,7 @@ pub fn open(shared: Arc<Shared>) -> Result<Output, String> {
             sample_format: sample_format.to_string(),
             exclusive: false,
         },
+        failed,
     })
 }
 
@@ -68,6 +85,7 @@ fn build<T>(
     config: &StreamConfig,
     mut consumer: Consumer<f32>,
     shared: Arc<Shared>,
+    failed: Arc<AtomicBool>,
 ) -> Result<cpal::Stream, String>
 where
     T: SizedSample + FromSample<f32>,
@@ -128,7 +146,10 @@ where
                     .played_frames
                     .fetch_add((written / channels) as u64, Ordering::AcqRel);
             },
-            move |err| err_shared.set_error(format!("Audio output error: {err}")),
+            move |err| {
+                failed.store(true, Ordering::Release);
+                err_shared.set_error(format!("Audio output error: {err}"));
+            },
             None,
         )
         .map_err(|e| format!("Could not open the output stream: {e}"))

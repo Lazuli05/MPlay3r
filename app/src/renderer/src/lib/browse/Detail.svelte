@@ -3,6 +3,7 @@
   // Double-click (or Enter) plays from a track; right-click for more.
   // Playlist tracks can be dragged to reorder.
   import type { LibTrack } from '@shared/library'
+  import { bridge } from '../engine/bridge'
   import { browse } from '../state/browse.svelte'
   import { duration, library } from '../state/library.svelte'
   import { clock, player } from '../state/player.svelte'
@@ -146,6 +147,8 @@
     return parts.join(' · ')
   })
 
+  const phone = bridge.platform === 'phone'
+
   function keyRow(e: KeyboardEvent, i: number): void {
     if (e.key === 'Enter') playFrom(i)
   }
@@ -212,7 +215,8 @@
           >
             <button
               class="track-main"
-              ondblclick={() => playFrom(i)}
+              onclick={phone ? () => playFrom(i) : undefined}
+              ondblclick={phone ? undefined : () => playFrom(i)}
               onkeydown={(e) => keyRow(e, i)}
               oncontextmenu={(e) => rowMenu(e, t, i)}
             >
@@ -244,6 +248,7 @@
 
 <style>
   .detail {
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
     gap: 18px;
@@ -254,19 +259,19 @@
   }
   .detail-head {
     display: flex;
-    gap: 28px;
+    gap: clamp(14px, 3cqw, 28px);
     align-items: flex-end;
     flex-wrap: wrap;
   }
   .detail-art {
-    width: clamp(150px, 22vw, 250px);
+    width: clamp(112px, 26cqw, 250px);
     flex: none;
   }
   .detail-info {
     display: flex;
     flex-direction: column;
     gap: 6px;
-    min-width: 240px;
+    min-width: min(220px, 100%);
     flex: 1;
   }
   .detail-kind {
@@ -276,18 +281,18 @@
     opacity: 0.7;
   }
   .detail-title {
-    font-size: clamp(26px, 3.6vw, 46px);
-    line-height: 1.05;
+    font-size: clamp(22px, 4.8cqw, 46px);
+    line-height: 1.08;
     overflow-wrap: anywhere;
   }
   .detail-rename {
     font: inherit;
     font-family: var(--font-display);
-    font-size: clamp(22px, 3vw, 38px);
+    font-size: clamp(20px, 4cqw, 38px);
     font-weight: 700;
     color: inherit;
-    background: rgba(255, 255, 255, 0.08);
-    border: 1px solid rgba(255, 255, 255, 0.3);
+    background: color-mix(in srgb, var(--ink) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--ink) 32%, transparent);
     border-radius: 10px;
     padding: 4px 10px;
     width: 100%;
@@ -337,6 +342,12 @@
     text-align: left;
     cursor: default;
   }
+  .track-no {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    height: 1.25em;
+  }
   .track-no,
   .track-plays,
   .track-time {
@@ -373,9 +384,26 @@
     height: 34px;
     cursor: pointer;
     opacity: 0;
+    flex: none;
   }
-  .track-row:hover .track-more {
+  .track-row:hover .track-more,
+  .track-row:focus-within .track-more {
     opacity: 0.8;
+  }
+  @media (hover: none) {
+    .track-more {
+      opacity: 0.6;
+    }
+  }
+  @container (max-width: 480px) {
+    .track-main {
+      grid-template-columns: 2em minmax(0, 1fr) 3.4em;
+      gap: 8px;
+      padding: 9px 6px;
+    }
+    .track-plays {
+      display: none;
+    }
   }
   .eq {
     display: inline-flex;

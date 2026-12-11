@@ -3,7 +3,7 @@
   // page opens. Moving the mouse over the card turns it with the mouse; a
   // quick flick sets it spinning, and it slows down and settles on a face.
 
-  let { size = 76 }: { size?: number } = $props()
+  let { size }: { size?: number } = $props()
 
   /** Pip positions on a 3×3 grid (1-9, reading order). */
   const PIPS: Record<number, number[]> = {
@@ -171,7 +171,7 @@
   $effect(() => () => cancelAnimationFrame(frame))
 </script>
 
-<div class="dice" style:--size="{size}px" aria-hidden="true">
+<div class="dice" style:--size={size ? `${size}px` : 'clamp(38px, 44cqw, 108px)'} aria-hidden="true">
   <div class="dice-cube" style:transform={css(q)}>
     {#each [1, 2, 3, 4, 5, 6] as n (n)}
       <div class="dice-face" style:transform="{PLACE[n]} translateZ(calc(var(--size) / 2))">

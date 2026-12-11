@@ -1,16 +1,15 @@
 <script lang="ts">
   // The phone app: Albums, Now Playing and Settings side by side, swiped
-  // between (or picked from the bar at the top). Follows settings.view, so
-  // anything that opens a page on the desktop opens it here too.
+  // between (or picked from the bar at the top). Each page is the desktop
+  // view itself, laid out by the theme's phone layouts (themes/phone.ts).
+  // Follows settings.view, so anything that opens a page on the desktop
+  // opens it here too.
   import { onMount } from 'svelte'
   import { settings, type ViewId } from '../state/settings.svelte'
   import { browse } from '../state/browse.svelte'
-  import { player } from '../state/player.svelte'
-  import { library } from '../state/library.svelte'
-  import Icon from '../ui/Icon.svelte'
   import Browser from '../../views/Browser.svelte'
+  import NowPlaying from '../../views/NowPlaying.svelte'
   import Settings from '../../views/Settings.svelte'
-  import PhoneNowPlaying from './PhoneNowPlaying.svelte'
   import { pager } from './swipe'
   import './phone.css'
 
@@ -24,9 +23,6 @@
   const go = (i: number): void => {
     settings.view = PAGES[i].view
   }
-
-  const meta = $derived(player.meta)
-  const cover = $derived(meta?.cover ?? null)
 
   // Android's back gesture closes an open album, then returns to Now Playing,
   // and only then leaves the app.
@@ -65,27 +61,11 @@
   <div class="phone-pages" use:pager={{ name: 'pages', count: PAGES.length, index, onChange: go }}>
     <div class="phone-track">
       <section class="phone-page page-library" inert={index !== 0}><Browser /></section>
-      <section class="phone-page page-now" inert={index !== 1}><PhoneNowPlaying /></section>
+      <section class="phone-page page-now" inert={index !== 1}><NowPlaying /></section>
       <section class="phone-page page-settings" inert={index !== 2}><Settings /></section>
     </div>
   </div>
 
-  {#if index !== 1 && player.hasTrack}
-    <div class="mini surface">
-      <button class="mini-open" onclick={() => go(1)} aria-label="Show Now Playing">
-        <span class="mini-art">{#if cover}<img src={cover} alt="" draggable="false" />{:else}<Icon name="note" size={20} />{/if}</span>
-        <span class="mini-text">
-          <span class="mini-title">{meta?.title ?? ''}</span>
-          <span class="mini-artist">{meta?.artist ?? ''}</span>
-        </span>
-      </button>
-      <button class="mini-key" onclick={() => (player.hasTrack ? player.toggle() : library.playRandomSong())} aria-label={player.playing ? 'Pause' : 'Play'}>
-        <Icon name={player.playing ? 'pause' : 'play'} size={22} />
-      </button>
-      <button class="mini-key" onclick={() => player.next()} aria-label="Next"><Icon name="next" size={20} /></button>
-      <div class="mini-progress" style:--p={player.status.durationSecs > 0 ? player.status.positionSecs / player.status.durationSecs : 0}></div>
-    </div>
-  {/if}
 </div>
 
 <style>
@@ -149,86 +129,14 @@
     overflow: hidden;
     container-type: size;
   }
+  /* Everything inside scrolls only up and down (except horizontal sliders/knobs).
+     Without this a touch drag that starts in a scrolling list is taken by the
+     browser as a scroll and never reaches the swipe between pages. */
+  .phone-pages :global(*:not([role='slider'], input[type='range'], .knob)) {
+    touch-action: pan-y;
+  }
   /* The library and settings scroll inside (their .page), not here. */
   .phone-page :global(.page) {
     overscroll-behavior: contain;
-  }
-  .mini {
-    position: relative;
-    flex: none;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    margin: 6px 10px 8px;
-    padding: 6px 8px 6px 6px;
-    border-radius: 16px;
-    overflow: hidden;
-  }
-  .mini-open {
-    flex: 1 1 auto;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    font: inherit;
-    color: inherit;
-    background: none;
-    border: none;
-    padding: 0;
-    text-align: left;
-  }
-  .mini-art {
-    flex: none;
-    width: 42px;
-    height: 42px;
-    border-radius: 9px;
-    overflow: hidden;
-    display: grid;
-    place-items: center;
-    background: rgba(255, 255, 255, 0.08);
-  }
-  .mini-art img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
-  .mini-text {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-  }
-  .mini-title,
-  .mini-artist {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .mini-title {
-    font-weight: 600;
-    font-size: 14px;
-  }
-  .mini-artist {
-    font-size: 12px;
-    opacity: 0.7;
-  }
-  .mini-key {
-    flex: none;
-    width: 42px;
-    height: 42px;
-    display: grid;
-    place-items: center;
-    color: inherit;
-    background: none;
-    border: none;
-    border-radius: 50%;
-  }
-  .mini-progress {
-    position: absolute;
-    left: 0;
-    bottom: 0;
-    height: 2px;
-    width: calc(var(--p) * 100%);
-    background: var(--album-accent-text, currentColor);
-    opacity: 0.8;
   }
 </style>

@@ -54,7 +54,10 @@
           <span class="dot" class:online={r.online} title={r.online ? 'Connected' : 'Not reachable'}></span>
           <span class="server-text">
             <span class="server-name">{r.name}</span>
-            <span class="muted small">
+            <span
+              class="muted small"
+              title={r.online ? `${r.url} · ${r.tracks.toLocaleString()} songs` : `${r.url} · ${r.error ?? 'not reachable'}`}
+            >
               {r.url} ·
               {#if r.online}
                 {r.tracks.toLocaleString()} songs{r.scanning ? ' · scanning' : ''}
@@ -111,7 +114,7 @@
     width: 9px;
     height: 9px;
     border-radius: 50%;
-    background: rgba(255, 255, 255, 0.3);
+    background: color-mix(in srgb, var(--ink) 30%, transparent);
   }
   .dot.online {
     background: #5fd38a;
@@ -147,8 +150,8 @@
     color: inherit;
     padding: 9px 12px;
     border-radius: 10px;
-    border: 1px solid rgba(255, 255, 255, 0.22);
-    background: rgba(0, 0, 0, 0.2);
+    border: 1px solid color-mix(in srgb, var(--ink) 24%, transparent);
+    background: color-mix(in srgb, var(--ink) 8%, transparent);
   }
   .add input:focus {
     outline: none;

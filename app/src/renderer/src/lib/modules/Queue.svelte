@@ -140,13 +140,19 @@
     font-size: var(--fs-small);
     opacity: 0.65;
   }
-  /* Only shows when the mouse is over the queue. */
+  /* Only shows when the mouse is over the queue (always visible on touch). */
   .q-played {
     opacity: 0;
     transition: opacity 0.2s ease;
   }
-  .m-queue:hover .q-played {
+  .m-queue:hover .q-played,
+  .q-played:focus-visible {
     opacity: 0.75;
+  }
+  @media (hover: none) {
+    .q-played {
+      opacity: 0.75;
+    }
   }
   .q-played {
     margin-left: auto;

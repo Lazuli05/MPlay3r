@@ -1,5 +1,6 @@
 <script lang="ts">
   import { fade } from 'svelte/transition'
+  import { browse } from '../state/browse.svelte'
   import { player } from '../state/player.svelte'
   import { settings } from '../state/settings.svelte'
   import Icon from '../ui/Icon.svelte'
@@ -22,7 +23,7 @@
   <div class="cover-frame" use:tilt={5}>
     {#if !player.hasTrack}
       <!-- Nothing playing: the cover is the way into the library. -->
-      <button class="cover-empty" onclick={() => (settings.view = 'albums')}>
+      <button class="cover-empty" onclick={() => { browse.show('albums'); settings.view = 'albums' }}>
         <Icon name="albums" size={38} />
         <span>Go to library</span>
       </button>

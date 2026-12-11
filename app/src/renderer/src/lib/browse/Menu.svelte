@@ -25,15 +25,19 @@
 
 <script lang="ts">
   let el = $state<HTMLDivElement>()
-  let pos = $state({ x: 0, y: 0 })
+  let pos = $state<{ x: number; y: number } | null>(null)
 
-  // Keep the menu on screen.
+  // Keep the menu strictly inside the viewport with zero frame-1 jump.
   $effect(() => {
-    if (!menu || !el) return
+    const m = menu
+    if (!m || !el) {
+      pos = null
+      return
+    }
     const r = el.getBoundingClientRect()
     pos = {
-      x: Math.min(menu.x, window.innerWidth - r.width - 8),
-      y: Math.min(menu.y, window.innerHeight - r.height - 8)
+      x: Math.max(8, Math.min(m.x, window.innerWidth - r.width - 8)),
+      y: Math.max(8, Math.min(m.y, window.innerHeight - r.height - 8))
     }
   })
 
@@ -52,7 +56,14 @@
 
 {#if menu}
   <div class="menu-scrim" role="presentation" onpointerdown={closeMenu} oncontextmenu={(e) => { e.preventDefault(); closeMenu() }}></div>
-  <div class="menu surface" role="menu" bind:this={el} style:left="{pos.x || menu.x}px" style:top="{pos.y || menu.y}px">
+  <div
+    class="menu surface"
+    role="menu"
+    bind:this={el}
+    style:left="{pos ? pos.x : menu.x}px"
+    style:top="{pos ? pos.y : menu.y}px"
+    style:visibility={pos ? 'visible' : 'hidden'}
+  >
     {#each menu.items as item, i (i)}
       {#if item.items}
         <div class="menu-group-label">{item.label}</div>

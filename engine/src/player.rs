@@ -11,7 +11,6 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, TryRecvError};
-use rtrb::Producer;
 
 use crate::output;
 use crate::shared::{Mark, Shared};
@@ -70,10 +69,14 @@ impl Drop for Handle {
 
 /// Tracks before this point restart on "previous" instead of going back.
 const RESTART_THRESHOLD_SECS: f64 = 3.0;
+/// How often to check if the OS default audio output device changed.
+const DEVICE_POLL_INTERVAL: Duration = Duration::from_millis(400);
+/// Minimum wait between automatic stream reopens if a device keeps failing.
+const REOPEN_COOLDOWN: Duration = Duration::from_millis(250);
 
 struct Engine {
     shared: Arc<Shared>,
-    producer: Producer<f32>,
+    output: Option<output::Output>,
     out_rate: u32,
     out_channels: usize,
     queue: Vec<String>,
@@ -90,30 +93,32 @@ struct Engine {
     open_next: Option<usize>,
     /// Index to restart from when Play is pressed while stopped.
     resume_index: usize,
+    /// Track and position to restore once an output device becomes available.
+    saved_pos: Option<(usize, f64)>,
+    /// Last time we polled the OS default output device.
+    last_device_check: Instant,
+    /// Last time we attempted to reopen the output stream.
+    last_reopen: Instant,
 }
 
 fn run(rx: Receiver<Cmd>, shared: Arc<Shared>) {
-    let out = match output::open(shared.clone()) {
-        Ok(o) => o,
+    let (output, out_rate, out_channels) = match output::open(shared.clone()) {
+        Ok(o) => {
+            let rate = o.format.sample_rate;
+            let ch = o.format.channels as usize;
+            *shared.device.lock() = Some(o.format.clone());
+            (Some(o), rate, ch)
+        }
         Err(e) => {
             shared.set_error(e);
-            // No device: keep answering until shutdown so JS calls don't hang.
-            while let Ok(cmd) = rx.recv() {
-                if matches!(cmd, Cmd::Shutdown) {
-                    return;
-                }
-            }
-            return;
+            (None, 0, 0)
         }
     };
-    let output::Output { stream: _stream, producer, format } = out;
-    let out_rate = format.sample_rate;
-    let out_channels = format.channels as usize;
-    *shared.device.lock() = Some(format);
 
+    let now = Instant::now();
     let mut e = Engine {
         shared,
-        producer,
+        output,
         out_rate,
         out_channels,
         queue: Vec::new(),
@@ -124,6 +129,9 @@ fn run(rx: Receiver<Cmd>, shared: Arc<Shared>) {
         pushed: 0,
         open_next: None,
         resume_index: 0,
+        saved_pos: None,
+        last_device_check: now,
+        last_reopen: now - REOPEN_COOLDOWN,
     };
 
     loop {
@@ -151,6 +159,8 @@ fn run(rx: Receiver<Cmd>, shared: Arc<Shared>) {
             cmd = rx.try_recv().ok();
         }
 
+        e.poll_device();
+
         if !e.produce() {
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -160,8 +170,168 @@ fn run(rx: Receiver<Cmd>, shared: Arc<Shared>) {
 }
 
 impl Engine {
+    fn has_live_output(&self) -> bool {
+        self.output.as_ref().is_some_and(|o| !o.is_failed())
+    }
+
     fn has_work(&self) -> bool {
-        self.pending_pos < self.pending.len() || self.track.is_some() || self.open_next.is_some()
+        self.has_live_output()
+            && (self.pending_pos < self.pending.len()
+                || self.track.is_some()
+                || self.open_next.is_some())
+    }
+
+    /// Detects a disconnected/failed stream or a change in the OS default
+    /// output device, pauses playback, and reopens the new default device.
+    fn poll_device(&mut self) {
+        if self.output.as_ref().is_some_and(|o| o.is_failed()) {
+            if self.last_reopen.elapsed() >= REOPEN_COOLDOWN {
+                self.switch_output(true);
+            }
+            return;
+        }
+        if self.last_device_check.elapsed() < DEVICE_POLL_INTERVAL {
+            return;
+        }
+        self.last_device_check = Instant::now();
+        let current = output::default_device_name();
+        match &self.output {
+            None => {
+                if current.is_some() {
+                    self.switch_output(false);
+                }
+            }
+            Some(out) => {
+                if current.as_deref() != Some(out.format.device.as_str()) {
+                    self.switch_output(true);
+                }
+            }
+        }
+    }
+
+    /// Ensures we have a live stream on the current default output device
+    /// before acting on a user-initiated play/seek/jump command.
+    fn ensure_output(&mut self) {
+        let needs_switch = match &self.output {
+            None => true,
+            Some(out) if out.is_failed() => true,
+            Some(out) => {
+                let current = output::default_device_name();
+                current.as_deref() != Some(out.format.device.as_str())
+            }
+        };
+        if needs_switch {
+            self.switch_output(false);
+        }
+    }
+
+    /// Tears down the current output stream (if any) and opens the OS's
+    /// current default output device, keeping the current track and position.
+    fn switch_output(&mut self, pause_on_switch: bool) {
+        let saved = self.audible().or(self.saved_pos);
+        let prev_mark = {
+            let played = self.shared.played();
+            let tl = self.shared.timeline.lock();
+            if tl.end_at.is_some_and(|end| played >= end) {
+                None
+            } else {
+                tl.current(played).cloned()
+            }
+        };
+
+        if pause_on_switch && saved.is_some() {
+            self.shared.paused.store(true, Ordering::Relaxed);
+        }
+
+        // Drop the old stream first so its audio callback thread terminates
+        // completely before we reset shared state or open the new stream.
+        self.output = None;
+        self.shared.flush_req.store(false, Ordering::Release);
+        self.shared.scope.lock().clear();
+        self.pending.clear();
+        self.pending_pos = 0;
+        self.track = None;
+        self.pending_mark = None;
+        self.open_next = None;
+        self.pushed = self.shared.played();
+        let now = Instant::now();
+        self.last_device_check = now;
+        self.last_reopen = now;
+
+        match output::open(self.shared.clone()) {
+            Ok(out) => {
+                self.out_rate = out.format.sample_rate;
+                self.out_channels = out.format.channels as usize;
+                *self.shared.device.lock() = Some(out.format.clone());
+                self.shared.last_error.lock().take();
+                self.output = Some(out);
+                self.saved_pos = None;
+
+                if let Some((index, pos)) = saved {
+                    self.restore_at(index, pos);
+                } else {
+                    self.shared.timeline.lock().clear();
+                }
+            }
+            Err(e) => {
+                self.out_rate = 0;
+                self.out_channels = 0;
+                *self.shared.device.lock() = None;
+                self.shared.set_error(e);
+                self.saved_pos = saved;
+
+                // Keep the current track visible at its paused position until
+                // an audio device comes back.
+                let mut tl = self.shared.timeline.lock();
+                tl.clear();
+                if let (Some((index, pos)), Some(mut m)) = (saved, prev_mark) {
+                    m.at = self.pushed;
+                    m.index = index;
+                    m.base_secs = pos;
+                    tl.marks.push_back(m);
+                }
+            }
+        }
+    }
+
+    /// Re-opens `queue[index]` at `pos` seconds on the newly opened stream,
+    /// replacing the timeline atomically so the UI never flickers to "stopped".
+    fn restore_at(&mut self, index: usize, pos: f64) {
+        self.resume_index = index;
+        if index >= self.queue.len() {
+            self.shared.timeline.lock().clear();
+            return;
+        }
+        match self.open(index) {
+            Ok(mut track) => {
+                let mut base = 0.0;
+                if pos > 0.0 {
+                    match track.seek(pos) {
+                        Ok(actual) => base = actual,
+                        Err(err) => self.shared.set_error(err),
+                    }
+                }
+                let mark = Mark {
+                    at: self.pushed,
+                    index,
+                    path: self.queue[index].clone(),
+                    base_secs: base,
+                    duration_secs: track.duration_secs,
+                    format: track.info.clone(),
+                };
+                {
+                    let mut tl = self.shared.timeline.lock();
+                    tl.clear();
+                    tl.marks.push_back(mark);
+                }
+                self.pending_mark = None;
+                self.track = Some((index, track));
+            }
+            Err(err) => {
+                self.shared.set_error(err);
+                self.shared.timeline.lock().clear();
+            }
+        }
     }
 
     fn handle(&mut self, cmd: Cmd) {
@@ -171,11 +341,25 @@ impl Engine {
                 if self.queue.is_empty() {
                     self.stop();
                 } else {
-                    self.start(start.min(self.queue.len() - 1), None);
+                    let idx = start.min(self.queue.len() - 1);
+                    self.ensure_output();
+                    if self.has_live_output() {
+                        self.start(idx, None);
+                    } else {
+                        self.flush();
+                        self.resume_index = idx;
+                        self.saved_pos = Some((idx, 0.0));
+                        self.shared.paused.store(true, Ordering::Relaxed);
+                    }
                 }
             }
             Cmd::SetUpcoming(paths) => self.set_upcoming(paths),
             Cmd::Play => {
+                self.ensure_output();
+                if !self.has_live_output() {
+                    self.shared.paused.store(true, Ordering::Relaxed);
+                    return;
+                }
                 self.shared.paused.store(false, Ordering::Relaxed);
                 if self.is_stopped() && !self.queue.is_empty() {
                     self.start(self.resume_index.min(self.queue.len() - 1), None);
@@ -183,41 +367,68 @@ impl Engine {
             }
             Cmd::Pause => self.shared.paused.store(true, Ordering::Relaxed),
             Cmd::Toggle => {
-                if self.is_stopped() {
+                if self.is_stopped() || self.shared.paused.load(Ordering::Relaxed) {
                     self.handle(Cmd::Play);
                 } else {
-                    let p = self.shared.paused.load(Ordering::Relaxed);
-                    self.shared.paused.store(!p, Ordering::Relaxed);
+                    self.shared.paused.store(true, Ordering::Relaxed);
                 }
             }
             Cmd::Stop => self.stop(),
             Cmd::Next => {
-                if let Some((index, _)) = self.audible() {
+                if let Some((index, _)) = self.audible().or(self.saved_pos) {
                     if index + 1 < self.queue.len() {
-                        self.start(index + 1, None);
+                        self.ensure_output();
+                        if self.has_live_output() {
+                            self.start(index + 1, None);
+                        } else {
+                            self.resume_index = index + 1;
+                            self.saved_pos = Some((index + 1, 0.0));
+                        }
                     } else {
                         self.stop();
                     }
                 }
             }
             Cmd::Previous => {
-                if let Some((index, pos)) = self.audible() {
-                    if pos > RESTART_THRESHOLD_SECS || index == 0 {
-                        self.start(index, Some(0.0));
+                if let Some((index, pos)) = self.audible().or(self.saved_pos) {
+                    let (target, seek) = if pos > RESTART_THRESHOLD_SECS || index == 0 {
+                        (index, Some(0.0))
                     } else {
-                        self.start(index - 1, None);
+                        (index - 1, None)
+                    };
+                    self.ensure_output();
+                    if self.has_live_output() {
+                        self.start(target, seek);
+                    } else {
+                        self.resume_index = target;
+                        self.saved_pos = Some((target, 0.0));
                     }
                 }
             }
             Cmd::Jump(i) => {
                 if i < self.queue.len() {
-                    self.shared.paused.store(false, Ordering::Relaxed);
-                    self.start(i, None);
+                    self.ensure_output();
+                    if self.has_live_output() {
+                        self.shared.paused.store(false, Ordering::Relaxed);
+                        self.start(i, None);
+                    } else {
+                        self.resume_index = i;
+                        self.saved_pos = Some((i, 0.0));
+                        self.shared.paused.store(true, Ordering::Relaxed);
+                    }
                 }
             }
             Cmd::Seek(secs) => {
-                if let Some((index, _)) = self.audible() {
-                    self.start(index, Some(secs));
+                if let Some((index, _)) = self.audible().or(self.saved_pos) {
+                    self.ensure_output();
+                    if self.has_live_output() {
+                        self.start(index, Some(secs));
+                    } else {
+                        self.saved_pos = Some((index, secs));
+                        if let Some(m) = self.shared.timeline.lock().marks.back_mut() {
+                            m.base_secs = secs;
+                        }
+                    }
                 }
             }
             Cmd::Shutdown => {}
@@ -228,7 +439,7 @@ impl Engine {
     /// a track, the next one already being decoded) and puts `paths` after it.
     /// Paths that were kept are dropped from `paths` so nothing plays twice.
     fn set_upcoming(&mut self, mut paths: Vec<String>) {
-        let heard = self.audible().map(|(i, _)| i);
+        let heard = self.audible().or(self.saved_pos).map(|(i, _)| i);
         let decoding = self
             .track
             .as_ref()
@@ -260,29 +471,39 @@ impl Engine {
             return None;
         }
         tl.current(played).map(|m| {
-            let pos = m.base_secs + played.saturating_sub(m.at) as f64 / self.out_rate as f64;
-            (m.index, pos)
+            let elapsed = if self.out_rate > 0 {
+                played.saturating_sub(m.at) as f64 / self.out_rate as f64
+            } else {
+                0.0
+            };
+            (m.index, m.base_secs + elapsed)
         })
     }
 
     fn is_stopped(&self) -> bool {
-        !self.has_work() && self.audible().is_none()
+        !self.has_work() && self.audible().is_none() && self.saved_pos.is_none()
     }
 
     fn stop(&mut self) {
-        if let Some((index, _)) = self.audible() {
+        if let Some((index, _)) = self.audible().or(self.saved_pos) {
             self.resume_index = index;
         }
+        self.saved_pos = None;
         self.flush();
         self.shared.paused.store(false, Ordering::Relaxed);
     }
 
     /// Throws away everything buffered so the next sample written is heard next.
     fn flush(&mut self) {
-        self.shared.flush_req.store(true, Ordering::Release);
-        let deadline = Instant::now() + Duration::from_millis(300);
-        while self.shared.flush_req.load(Ordering::Acquire) && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(1));
+        if self.has_live_output() {
+            self.shared.flush_req.store(true, Ordering::Release);
+            let deadline = Instant::now() + Duration::from_millis(300);
+            while self.shared.flush_req.load(Ordering::Acquire)
+                && self.has_live_output()
+                && Instant::now() < deadline
+            {
+                std::thread::sleep(Duration::from_millis(1));
+            }
         }
         // If the device stalled, the callback never ran: clear the request so
         // it cannot discard audio written later.
@@ -300,6 +521,7 @@ impl Engine {
     /// Flushes and starts decoding queue[index], optionally from `seek` seconds.
     /// Unreadable files are skipped, and reported through `last_error`.
     fn start(&mut self, index: usize, seek: Option<f64>) {
+        self.saved_pos = None;
         self.flush();
         self.resume_index = index;
         let mut i = index;
@@ -332,6 +554,9 @@ impl Engine {
     /// Moves audio along one step. Returns false when there was nothing to do
     /// (buffer full or idle), so the loop can sleep.
     fn produce(&mut self) -> bool {
+        if !self.has_live_output() {
+            return false;
+        }
         if self.pending_pos < self.pending.len() {
             return self.write_pending() > 0;
         }
@@ -401,12 +626,18 @@ impl Engine {
 
     fn write_pending(&mut self) -> usize {
         let ch = self.out_channels;
+        if ch == 0 {
+            return 0;
+        }
+        let Some(out) = self.output.as_mut() else {
+            return 0;
+        };
         let remaining = self.pending.len() - self.pending_pos;
-        let n = (self.producer.slots().min(remaining) / ch) * ch;
+        let n = (out.producer.slots().min(remaining) / ch) * ch;
         if n == 0 {
             return 0;
         }
-        let Ok(chunk) = self.producer.write_chunk_uninit(n) else { return 0 };
+        let Ok(chunk) = out.producer.write_chunk_uninit(n) else { return 0 };
         let start = self.pending_pos;
         let written = chunk.fill_from_iter(self.pending[start..start + n].iter().copied());
         self.pending_pos += written;

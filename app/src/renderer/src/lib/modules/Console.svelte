@@ -25,26 +25,40 @@
     else if (!player.hasTrack) shownQuality = ''
   })
 
-  /** On Now Playing the cover opens its album; elsewhere it opens Now Playing. */
+  const inBrowser = $derived(settings.view === 'albums' || settings.view === 'playlists')
+  const artLabel = $derived(
+    settings.view === 'now-playing'
+      ? 'Open the album'
+      : inBrowser && browse.detail
+        ? 'Show all albums'
+        : 'Show Now Playing'
+  )
+
+  /** Cycles: Now Playing → current track's album → album list → Now Playing. */
   function artClick(): void {
-    if (settings.view !== 'now-playing') {
-      settings.view = 'now-playing'
+    if (settings.view === 'now-playing') {
+      const albumId = player.status.path ? library.trackByPath.get(player.status.path)?.albumId : undefined
+      browse.show('albums')
+      if (albumId) browse.open({ kind: 'album', id: albumId })
+      settings.view = 'albums'
       return
     }
-    const albumId = player.status.path ? library.trackByPath.get(player.status.path)?.albumId : undefined
-    settings.view = 'albums'
-    // After the page has opened (opening it clears any open album).
-    if (albumId) setTimeout(() => browse.open({ kind: 'album', id: albumId }))
+    if (inBrowser && browse.detail) {
+      browse.show('albums')
+      settings.view = 'albums'
+      return
+    }
+    settings.view = 'now-playing'
   }
   /** Meters in the bar (they can show above the visualizer instead). */
-  const showBeat = $derived(settings.showBeat && settings.beatPlace === 'bar')
+  const showBeat = $derived(settings.showBeat && theme.beatInBar)
 </script>
 
 {#snippet art()}
   <button
     class="console-art"
     onclick={artClick}
-    aria-label={settings.view === 'now-playing' ? 'Open the album' : 'Show Now Playing'}
+    aria-label={artLabel}
     title={player.meta ? `${player.meta.title}${player.meta.artist ? ' — ' + player.meta.artist : ''}` : 'Now Playing'}
   >
     {#if cover}<img src={cover} alt="" draggable="false" />{:else}<Icon name="note" size={24} />{/if}
@@ -88,7 +102,7 @@
 
 <div class="m-console">
   <Layout
-    grid={grid ?? theme.def.layouts.console}
+    grid={grid ?? theme.consoleGrid}
     slots={{
       art,
       info,

@@ -76,6 +76,7 @@ h1, h2, h3 {
   margin: calc(var(--bleed) * -1);
   padding: var(--bleed) var(--bleed) calc(var(--bleed) + 12px);
   overflow-y: auto;
+  scrollbar-gutter: stable;
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -103,11 +104,31 @@ h1, h2, h3 {
 .panel h3 { margin-top: 8px; }
 .panel p { margin: 0; }
 
+.settings-wrap {
+  container-type: inline-size;
+  width: 100%;
+  max-width: 1080px;
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
 .settings-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 18px;
   align-items: start;
+}
+.settings-col {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+@container (max-width: 720px) {
+  .settings-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .pill {
@@ -148,7 +169,7 @@ h1, h2, h3 {
 
 .theme-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
   gap: 12px;
 }
 .theme-card {
@@ -183,8 +204,8 @@ h1, h2, h3 {
 
 .facts {
   display: grid;
-  grid-template-columns: 80px 1fr;
-  gap: 6px 12px;
+  grid-template-columns: minmax(70px, auto) minmax(0, 1fr);
+  gap: 6px 14px;
   margin: 0;
 }
 .facts dt { color: var(--ink-2); }
@@ -265,19 +286,23 @@ h1, h2, h3 {
   width: 44px;
   height: 44px;
 }
-.menu-item:hover:not(:disabled) { background: rgba(255, 255, 255, 0.1); }
+.menu-item:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 12%, transparent); }
 .menu-item.danger { color: #ff8a8a; }
-.track-row:hover { background: rgba(255, 255, 255, 0.06); }
+.track-row:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
 
 /* A labelled range: name, slider, value. */
 .slider {
   display: grid;
-  grid-template-columns: minmax(120px, 0.9fr) minmax(0, 1.4fr) 56px;
+  grid-template-columns: minmax(0, 1fr) minmax(90px, 1.15fr) minmax(44px, auto);
   align-items: center;
-  gap: 12px;
+  gap: 10px 12px;
+}
+.slider > span {
+  min-width: 0;
 }
 .slider input {
   width: 100%;
+  min-width: 0;
   accent-color: var(--accent);
 }
 .slider output {
@@ -285,6 +310,7 @@ h1, h2, h3 {
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   opacity: 0.75;
+  white-space: nowrap;
 }
 
 /* Pages run the full height, under the console, which floats over them;

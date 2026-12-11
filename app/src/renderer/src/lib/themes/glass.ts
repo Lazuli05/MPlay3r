@@ -12,8 +12,8 @@ function g(spec: Omit<GridSpec, 'gap' | 'padding'> & Partial<GridSpec>): GridSpe
 const SHARE: Record<string, number> = { queue: 0.74, cover: 1, lyrics: 0.9 }
 /** Size multipliers the user sets by dragging each part's corner (CSS variables). */
 const WIDTH_VAR: Record<string, string> = { queue: 'var(--np-queue-w, 1)', cover: 'var(--np-cover, 1)', lyrics: 'var(--np-lyrics-w, 1)' }
-const VIZ_ROW = 'clamp(60px, 11vh, 110px)'
-const BEAT_ROW = '30px'
+const VIZ_ROW = 'clamp(36px, 10cqh, 110px)'
+const BEAT_ROW = 'clamp(18px, 3.6cqh, 30px)'
 
 /**
  * Wide: the parts sit on evenly spaced lines across the stage. With three,
@@ -35,21 +35,22 @@ function player(p: PlayerParts): ResponsiveGrid {
   // the widest and resizing is continuous (no switch to another layout).
   const SIDE_ROOM = 'min(320px, 30cqw)'
   const FLOOR = 'min(120px, 22cqw)'
-  // The natural band: what fits at the parts' normal widths. Heights follow it,
-  // so they track the window but never how wide anything has been dragged.
+  // The natural band: what fits at the parts' normal widths and inside row 1's
+  // real height (even on short windows where the bottom rows take a larger share).
   // With three parts it must fit the widest pair side by side on their
   // spacing. That is the two widest parts, whichever are neighbours, so
   // reordering the parts never resizes anything.
   const widest = order.map((m) => SHARE[m]).sort((x, y) => y - x)
   const pairs = n > 2 ? [`(${widest[0]} + ${widest[1]})`] : []
+  const rowH = 'min(62cqh, max(72px, 100cqh - 210px))'
   const band =
     n === 2
-      ? `min(62cqh, calc((100cqw - ${SIDE_ROOM}) / (${term(order[0])} + ${term(order[1])})))`
+      ? `min(${rowH}, calc((100cqw - ${SIDE_ROOM}) / (${term(order[0])} + ${term(order[1])})))`
       : n > 2
-        ? `min(62cqh, calc((${(200 / (n + 1)).toFixed(3)}cqw - 56px) / max(${pairs.join(', ')})))`
+        ? `min(${rowH}, calc((${(200 / (n + 1)).toFixed(3)}cqw - 56px) / max(${pairs.join(', ')})))`
         : n === 1
-          ? `min(62cqh, calc((100cqw - 120px) / ${term(order[0])}))`
-          : '62cqh'
+          ? `min(${rowH}, calc((100cqw - 120px) / ${term(order[0])}))`
+          : rowH
   const want = (m: string): string => `${band} * ${SHARE[m]} * ${WIDTH_VAR[m]}`
 
   // The cover is sized first, limited only by the window; the queue and lyrics

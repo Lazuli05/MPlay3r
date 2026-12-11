@@ -13,7 +13,6 @@
   import { queueItems } from '../lib/browse/trackMenu'
   import PlayerPanel from '../lib/shell/PlayerPanel.svelte'
   import Page from './Page.svelte'
-  import { bridge } from '../lib/engine/bridge'
 
   const TABS: Array<{ id: BrowseTab; label: string }> = [
     { id: 'albums', label: 'Albums' },
@@ -94,6 +93,25 @@
 
   let searchEl = $state<HTMLInputElement>()
   let dice = $state<Dice>()
+  let pageEl = $state<HTMLElement>()
+  let wallScroll = 0
+  let prevDetailKey: string | null = null
+
+  // Reset scroll to the top whenever an album/playlist opens or changes, and
+  // restore the wall's scroll position when returning to the list.
+  $effect.pre(() => {
+    const detailKey = browse.detail ? `${browse.detail.kind}:${browse.detail.id}` : null
+    if (prevDetailKey === null && detailKey !== null && pageEl) {
+      wallScroll = pageEl.scrollTop
+    }
+  })
+  $effect(() => {
+    const detailKey = browse.detail ? `${browse.detail.kind}:${browse.detail.id}` : null
+    if (detailKey === prevDetailKey) return
+    prevDetailKey = detailKey
+    if (!pageEl) return
+    pageEl.scrollTop = detailKey !== null ? 0 : wallScroll
+  })
 
   // Album size: the slider, or the small and big icons beside it in steps.
   const SIZE_MIN = 110
@@ -118,7 +136,7 @@
 
 <div class="browser-split" bind:clientWidth={splitWidth}>
   <div class="browser-main">
-    <Page id="browser" showConsole={!panelShown && bridge.platform !== 'phone'}>
+    <Page id="browser" showConsole={!panelShown} bind:scroller={pageEl}>
       {#if browse.detail}
         <Detail />
       {:else}
@@ -353,7 +371,7 @@
   }
   .wall {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(var(--card-min, 168px), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(var(--card-min, 168px), 100%), 1fr));
     gap: 26px 20px;
     align-content: start;
   }
@@ -369,6 +387,7 @@
     min-width: 0;
   }
   .special-art {
+    container-type: size;
     aspect-ratio: 1;
     display: grid;
     place-items: center;
