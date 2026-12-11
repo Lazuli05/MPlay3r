@@ -8,9 +8,13 @@ import { Library } from './library'
 import { handleCovers, registerCoverScheme } from './covers'
 import { setThumbar } from './thumbar'
 import { DjService } from './dj'
+import { Remotes } from './remotes'
 
 let engine: Engine
 let library: Library
+let remotes: Remotes
+/** Stream URL given to the engine → the library path it stands for. */
+const streamPaths = new Map<string, string>()
 let dj: DjService | null = null
 let mainWindow: BrowserWindow | null = null
 let statusTimer: NodeJS.Timeout | null = null
@@ -95,6 +99,7 @@ function startPushing(): void {
   let lastPath: string | null = null
   statusTimer = setInterval(() => {
     const status = engine.status()
+    if (status.path) status.path = streamPaths.get(status.path) ?? status.path
     // Count a play when a track becomes the one being heard.
     if (status.path !== lastPath) {
       lastPath = status.path
@@ -111,6 +116,12 @@ function startPushing(): void {
   }, 16)
 }
 
+function playable(path: string): string {
+  const url = remotes.playable(path)
+  if (url !== path) streamPaths.set(url, path)
+  return url
+}
+
 const isString = (v: unknown): v is string => typeof v === 'string'
 const isStringArray = (v: unknown): v is string[] => Array.isArray(v) && v.every(isString)
 
@@ -119,15 +130,21 @@ function registerIpc(): void {
   ipcMain.handle('engine:status', () => engine.status())
   ipcMain.handle('engine:command', (_event, name: unknown, args: unknown) => {
     if (!isEngineCommand(name)) throw new Error(`Unknown engine command: ${String(name)}`)
-    const list = Array.isArray(args) ? args : []
+    const list = Array.isArray(args) ? [...args] : []
+    const paths = (name === 'setQueue' || name === 'setUpcoming') && isStringArray(list[0]) ? list[0] : null
+    // Tracks from a library server play from their stream URL.
+    if (paths) list[0] = paths.map(playable)
     ;(engine[name] as (...a: unknown[]) => void)(...list)
-    if ((name === 'setQueue' || name === 'setUpcoming') && isStringArray(list[0])) {
-      dj?.prioritise(list[0])
-    }
+    if (paths) dj?.prioritise(paths)
   })
 
   ipcMain.handle('library:meta', (_event, path: unknown) => {
     if (!isString(path) || path.length === 0) throw new Error('library:meta needs a file path')
+    const remote = remotes.for(path)
+    if (remote) {
+      const t = library.snapshot().tracks.find((x) => x.path === path)
+      return remotes.meta(path, t ?? {})
+    }
     return readTrackMeta(path)
   })
   ipcMain.handle('library:get', () => library.snapshot())
@@ -142,7 +159,18 @@ function registerIpc(): void {
   ipcMain.handle('library:remove-folder', (_event, folder: unknown) => {
     if (isString(folder)) return library.removeFolder(folder)
   })
-  ipcMain.handle('library:rescan', () => void library.scan())
+  ipcMain.handle('library:rescan', () => {
+    void library.scan()
+    void Promise.all(remotes.all().map((r) => r.rescan())).then(() => remotes.refresh())
+  })
+  ipcMain.handle('remotes:list', () => remotes.list())
+  ipcMain.handle('remotes:add', (_event, url: unknown, key: unknown) => {
+    if (!isString(url)) throw new Error('Enter the server address')
+    return remotes.add(url, isString(key) ? key : '')
+  })
+  ipcMain.handle('remotes:remove', (_event, id: unknown) => {
+    if (isString(id)) return remotes.remove(id)
+  })
 
   ipcMain.handle('playlists:create', (_event, name: unknown, paths: unknown) =>
     library.createPlaylist(isString(name) ? name : 'New playlist', isStringArray(paths) ? paths : [])
@@ -182,11 +210,19 @@ app.whenReady().then(async () => {
   library.on('progress', (p) => send('library:progress', p))
   library.on('plays', (plays) => send('library:plays', plays))
   library.on('playlists', (lists) => send('library:playlists', lists))
-  handleCovers(library, join(data, 'covers'))
+  remotes = new Remotes(join(data, 'library'))
+  await remotes.load()
+  handleCovers(library, join(data, 'covers'), (path, size) => remotes.cover(path, size))
 
   engine = loadEngine()
   dj = new DjService(data, library, send)
   await dj.init()
+  remotes.on('status', (list) => send('remotes:changed', list))
+  remotes.on('tracks', () => {
+    library.setRemote(remotes.all().map((r) => ({ scope: r.scope, tracks: r.tracks })))
+    void remotes.features().then((f) => dj?.setRemoteFeatures(f))
+  })
+  remotes.start()
   registerIpc()
   dj.registerIpc()
   createWindow()
@@ -217,5 +253,6 @@ app.on('will-quit', () => {
   if (statusTimer) clearInterval(statusTimer)
   if (spectrumTimer) clearInterval(spectrumTimer)
   library?.close()
+  remotes?.stop()
   engine?.shutdown()
 })

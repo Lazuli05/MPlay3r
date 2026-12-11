@@ -7,6 +7,7 @@ import type { LyricLine, TrackMeta } from '@shared/meta'
 import type { LibAlbum, LibrarySnapshot, LibTrack, PlayStat, Playlist, ScanProgress } from '@shared/library'
 import type { DjRequest, DjResult, DjStatus } from '@shared/dj'
 import type { Bridge } from './bridge'
+import { cleanUrl, probeServer, type RemoteStatus } from '@shared/remote'
 
 // ---- deterministic fake library ----
 
@@ -268,8 +269,16 @@ export function createDemoBridge(): Bridge {
   const idle: ScanProgress = { running: false, done: 0, total: 0, current: null }
   const emitPlaylists = (): void => playlistListeners.forEach((l) => l(playlists))
 
+  // Library servers can be added for real (the address is checked), but their
+  // music isn't merged into the made-up library.
+  let remotes: RemoteStatus[] = []
+  const remoteListeners = new Set<(l: RemoteStatus[]) => void>()
+  const emitRemotes = (): void => remoteListeners.forEach((l) => l(remotes))
+
   return {
     demo: true,
+    // ?phone in the address previews the phone layout.
+    platform: new URLSearchParams(location.search).has('phone') ? 'phone' : 'demo',
     info: async () => info,
     onStatus: (l) => (statusListeners.add(l), () => statusListeners.delete(l)),
     onSpectrum: (l) => (spectrumListeners.add(l), () => spectrumListeners.delete(l)),
@@ -313,7 +322,26 @@ export function createDemoBridge(): Bridge {
       onProgress: () => () => {},
       onPlays: (l) => (playsListeners.add(l), () => playsListeners.delete(l)),
       onPlaylists: (l) => (playlistListeners.add(l), () => playlistListeners.delete(l)),
-      coverUrl: (albumId) => lib.covers.get(albumId) ?? ''
+      coverUrl: (albumId) => lib.covers.get(albumId) ?? '',
+      remotes: {
+        list: async () => remotes,
+        add: async (url, key) => {
+          const clean = cleanUrl(url)
+          const info = await probeServer(clean, key)
+          const st: RemoteStatus = {
+            id: info.id, name: info.name, url: clean, online: true, tracks: info.tracks,
+            analysed: info.analysed, scanning: info.scan.running, error: null
+          }
+          remotes = [...remotes.filter((r) => r.id !== st.id), st]
+          emitRemotes()
+          return st
+        },
+        remove: async (id) => {
+          remotes = remotes.filter((r) => r.id !== id)
+          emitRemotes()
+        },
+        onChanged: (l) => (remoteListeners.add(l), () => remoteListeners.delete(l))
+      }
     },
     playlists: {
       create: async (name, paths = []) => {

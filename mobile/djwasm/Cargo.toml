@@ -1,0 +1,20 @@
+[package]
+name = "mplay3r-djwasm"
+version = "0.1.0"
+edition = "2021"
+description = "The DJ's audio analysis (../../dj/src/dsp.rs) as WebAssembly, for songs stored on the phone"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+symphonia = { version = "0.5", features = ["all"] }
+rustfft = "6"
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = 3
+panic = "abort"

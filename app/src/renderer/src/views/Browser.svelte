@@ -13,6 +13,7 @@
   import { queueItems } from '../lib/browse/trackMenu'
   import PlayerPanel from '../lib/shell/PlayerPanel.svelte'
   import Page from './Page.svelte'
+  import { bridge } from '../lib/engine/bridge'
 
   const TABS: Array<{ id: BrowseTab; label: string }> = [
     { id: 'albums', label: 'Albums' },
@@ -117,7 +118,7 @@
 
 <div class="browser-split" bind:clientWidth={splitWidth}>
   <div class="browser-main">
-    <Page id="browser" showConsole={!panelShown}>
+    <Page id="browser" showConsole={!panelShown && bridge.platform !== 'phone'}>
       {#if browse.detail}
         <Detail />
       {:else}

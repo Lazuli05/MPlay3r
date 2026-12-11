@@ -7,6 +7,7 @@ import { basename, dirname, extname, join } from 'node:path'
 import { nativeImage, protocol } from 'electron'
 import { parseFile } from 'music-metadata'
 import type { Library } from './library'
+import { isRemotePath } from '@shared/remote'
 
 export const COVER_SCHEME = 'muq-cover'
 const SIZES = [160, 320, 640] as const
@@ -20,7 +21,10 @@ export function registerCoverScheme(): void {
   ])
 }
 
-export function handleCovers(library: Library, cacheDir: string): void {
+/** Fetches a library server's cover for one of its tracks. */
+export type RemoteCover = (trackPath: string, size: number) => Promise<Buffer | null>
+
+export function handleCovers(library: Library, cacheDir: string, remoteCover: RemoteCover): void {
   // Requests for the same cover at the same time share one read.
   const pending = new Map<string, Promise<Buffer | null>>()
 
@@ -45,7 +49,7 @@ export function handleCovers(library: Library, cacheDir: string): void {
     const key = `${albumId}-${size}`
     let job = pending.get(key)
     if (!job) {
-      job = coverFor(library, cacheDir, albumId, size).finally(() => pending.delete(key))
+      job = coverFor(library, cacheDir, albumId, size, remoteCover).finally(() => pending.delete(key))
       pending.set(key, job)
     }
     const data = await job
@@ -56,7 +60,12 @@ export function handleCovers(library: Library, cacheDir: string): void {
   })
 }
 
-async function coverFor(library: Library, cacheDir: string, albumId: string, size: number): Promise<Buffer | null> {
+async function coverFor(library: Library, cacheDir: string, albumId: string, size: number, remoteCover: RemoteCover): Promise<Buffer | null> {
+  // A library server's album: the server sizes and caches its covers.
+  const remoteAlbum = library.album(albumId)
+  const first = remoteAlbum && library.track(remoteAlbum.trackIds[0])
+  if (first && isRemotePath(first.path)) return remoteCover(first.path, size)
+
   const cached = join(cacheDir, `${albumId}-${size}.jpg`)
   try {
     return await readFile(cached)

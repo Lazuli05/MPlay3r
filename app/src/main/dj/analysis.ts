@@ -5,6 +5,7 @@ import { EventEmitter } from 'node:events'
 import type { DjFailedFile, DjStatus } from '@shared/dj'
 import type { LibrarySnapshot, ScanProgress } from '@shared/library'
 import type { Library } from '../library'
+import { isRemotePath } from '@shared/remote'
 import type { NativeAnalyzer, NativeDj, NativeFeatureRow, NativeTrackRow } from './native'
 
 const STARTUP_DELAY_MS = 10_000
@@ -112,7 +113,8 @@ export class DjAnalysis extends EventEmitter {
     }
     this.syncing = true
     try {
-      const rows: NativeTrackRow[] = snap.tracks.map((t) => ({
+      // Library servers analyse their own tracks.
+      const rows: NativeTrackRow[] = snap.tracks.filter((t) => !isRemotePath(t.path)).map((t) => ({
         path: t.path,
         title: t.title,
         artist: t.artist ?? undefined,
@@ -218,11 +220,12 @@ export class DjAnalysis extends EventEmitter {
 
   status(): DjStatus {
     const snap = this.library.snapshot()
-    const total = snap.tracks.length
+    const local = snap.tracks.filter((t) => !isRemotePath(t.path))
+    const total = local.length
     let analysed = 0
     const failedFiles: DjFailedFile[] = []
 
-    for (const t of snap.tracks) {
+    for (const t of local) {
       const f = this.featureByPath.get(t.path.replace(/\//g, '\\').toLowerCase())
       if (!f) continue
       if (f.error) {

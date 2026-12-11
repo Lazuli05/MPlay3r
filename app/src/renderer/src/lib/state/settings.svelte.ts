@@ -61,6 +61,8 @@ interface Saved {
   djNoRepeatHours: DjNoRepeatHours
   /** DJ genre strictness. */
   djGenre: DjGenreMode
+  /** Phone Now Playing: the strip under the controls shows lyrics (0), queue (1) or visualizer (2). */
+  phonePanel: number
 }
 
 const KEY = 'muq.settings.v1'
@@ -99,7 +101,8 @@ export const DEFAULTS: Saved = {
   dj: false,
   djVariety: 0.35,
   djNoRepeatHours: 6,
-  djGenre: 'normal'
+  djGenre: 'normal',
+  phonePanel: 0
 }
 
 function load(): Saved {
@@ -146,6 +149,7 @@ class Settings {
   djVariety = $state(DEFAULTS.djVariety)
   djNoRepeatHours = $state<DjNoRepeatHours>(DEFAULTS.djNoRepeatHours)
   djGenre = $state<DjGenreMode>(DEFAULTS.djGenre)
+  phonePanel = $state(DEFAULTS.phonePanel)
   /** Not saved: the app always opens on Now Playing. */
   view = $state<ViewId>('now-playing')
 
@@ -187,7 +191,8 @@ class Settings {
           dj: this.dj,
           djVariety: this.djVariety,
           djNoRepeatHours: this.djNoRepeatHours,
-          djGenre: this.djGenre
+          djGenre: this.djGenre,
+          phonePanel: this.phonePanel
         }
         localStorage.setItem(KEY, JSON.stringify(data))
       })

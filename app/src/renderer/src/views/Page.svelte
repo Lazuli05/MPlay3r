@@ -6,8 +6,10 @@
   import { theme } from '../lib/themes/theme.svelte'
   import Layout from '../lib/ui/Layout.svelte'
   import Console from '../lib/modules/Console.svelte'
+  import { bridge } from '../lib/engine/bridge'
 
-  let { id, showConsole = true, children }: { id: string; showConsole?: boolean; children: Snippet } = $props()
+  // The phone has its own mini player instead of the console.
+  let { id, showConsole = bridge.platform !== 'phone', children }: { id: string; showConsole?: boolean; children: Snippet } = $props()
 </script>
 
 {#snippet page()}

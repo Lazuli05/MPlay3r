@@ -1,0 +1,100 @@
+/* Sizes for touch: only on the phone (the html element has class "phone"). */
+
+:root.phone {
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+  user-select: none;
+}
+:root.phone input,
+:root.phone textarea {
+  user-select: text;
+}
+
+/* ---- Now Playing ---- */
+
+:root.phone .phone-np .transport {
+  gap: 14px;
+}
+:root.phone .phone-np .key {
+  width: 50px;
+  height: 50px;
+}
+:root.phone .phone-np .key .icon {
+  scale: 1.15;
+}
+:root.phone .phone-np .key-play {
+  width: 68px;
+  height: 68px;
+}
+:root.phone .phone-np .key-play .icon {
+  scale: 1.35;
+}
+:root.phone .phone-np :is(.key-shuffle, .key-dj) {
+  width: 42px;
+  height: 42px;
+  margin-inline: 0;
+}
+
+/* Lyrics fill their strip, centred, at a size readable at arm's length. */
+:root.phone .phone-np .m-lyrics {
+  font-size: 19px;
+  line-height: 1.3;
+  padding: 18px 20px 0;
+  margin: 0;
+  text-align: center;
+}
+:root.phone .phone-np .lyrics-line {
+  text-align: center;
+  padding: 0.3em 0;
+  transform-origin: center;
+}
+:root.phone .phone-np :is(.lyrics-plain, .lyrics-none) {
+  font-size: 17px;
+  padding-bottom: 24px;
+}
+
+:root.phone .phone-np .np-panel :is(.m-queue, .m-viz) {
+  padding: 10px 12px;
+}
+
+/* The beat meter, slimmer beside the big buttons. */
+:root.phone .phone-np .np-transport .beat {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 64px;
+}
+
+/* ---- Library and settings ---- */
+
+:root.phone .phone-page > .layout {
+  padding: 0 14px;
+}
+/* The page scrolls (the phone page around it only clips); a smaller bleed
+   than on the desktop keeps content off the screen edge. */
+:root.phone .phone-page .page {
+  --bleed: 14px;
+  padding: 10px var(--bleed) 28px;
+  gap: 14px;
+}
+:root.phone .page-settings .page-head h1,
+:root.phone .page-library .page-head h1 {
+  display: none;
+}
+:root.phone .settings-grid {
+  grid-template-columns: 1fr !important;
+  gap: 12px;
+}
+:root.phone .panel {
+  padding: 16px;
+}
+
+/* At least two albums across, whatever card size was picked on the desktop. */
+:root.phone .wall {
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--card-min, 168px), calc(50% - 8px)), 1fr)) !important;
+  gap: 20px 14px !important;
+}
+
+/* The album wall is always two across on a phone. */
+:root.phone .card-size {
+  display: none;
+}

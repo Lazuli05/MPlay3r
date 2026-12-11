@@ -10,6 +10,10 @@
   import type { DjGenreMode, DjNoRepeatHours } from '@shared/dj'
   import Icon from '../lib/ui/Icon.svelte'
   import Page from './Page.svelte'
+  import RemoteLibraries from '../lib/settings/RemoteLibraries.svelte'
+  import { PHONE_FOLDER } from '../lib/engine/mobile'
+
+  const phone = bridge.platform === 'phone'
 
   const scanned = $derived(library.snap.scannedAt ? new Date(library.snap.scannedAt).toLocaleString() : null)
   const djPct = $derived(dj.status && dj.status.total > 0 ? Math.min(100, Math.round((dj.status.analysed / dj.status.total) * 100)) : 0)
@@ -107,18 +111,24 @@
           <input class="swatch" type="color" value={settings.bgColor} oninput={pick} aria-label="Background colour" title="Pick a colour" />
         {/if}
       </div>
-      <label class="toggle"><input type="checkbox" bind:checked={settings.coverTilt} /> <span>Covers tilt toward the mouse</span></label>
+      {#if !phone}
+        <label class="toggle"><input type="checkbox" bind:checked={settings.coverTilt} /> <span>Covers tilt toward the mouse</span></label>
+      {/if}
       <button class="link-button" onclick={resetLook}>Reset appearance</button>
     </section>
 
     <section class="surface panel">
       <h2>Now Playing</h2>
-      <p class="muted small">These are also on the right edge of the Now Playing page.</p>
-      <label class="toggle"><input type="checkbox" bind:checked={settings.showCover} /> <span>Album art</span></label>
-      <label class="toggle"><input type="checkbox" bind:checked={settings.showQueue} /> <span>Queue</span></label>
-      <label class="toggle"><input type="checkbox" bind:checked={settings.showLyrics} /> <span>Lyrics (when the song has them)</span></label>
-      <label class="toggle"><input type="checkbox" bind:checked={settings.showVisualizer} /> <span>Visualizer</span></label>
-      <label class="toggle"><input type="checkbox" bind:checked={settings.showBeat} /> <span>Beat meter</span></label>
+      {#if phone}
+        <label class="toggle"><input type="checkbox" bind:checked={settings.showBeat} /> <span>Beat meter beside the controls</span></label>
+      {:else}
+        <p class="muted small">These are also on the right edge of the Now Playing page.</p>
+        <label class="toggle"><input type="checkbox" bind:checked={settings.showCover} /> <span>Album art</span></label>
+        <label class="toggle"><input type="checkbox" bind:checked={settings.showQueue} /> <span>Queue</span></label>
+        <label class="toggle"><input type="checkbox" bind:checked={settings.showLyrics} /> <span>Lyrics (when the song has them)</span></label>
+        <label class="toggle"><input type="checkbox" bind:checked={settings.showVisualizer} /> <span>Visualizer</span></label>
+        <label class="toggle"><input type="checkbox" bind:checked={settings.showBeat} /> <span>Beat meter</span></label>
+      {/if}
 
       <h3>Visualizer style</h3>
       <div class="choice-row">
@@ -140,6 +150,7 @@
         </label>
       {/if}
 
+      {#if !phone}
       <h3>Beat meter</h3>
       <div class="choice-row">
         <button class="pill" class:on={settings.beatPlace === 'bar'} onclick={() => (settings.beatPlace = 'bar')}>In the control bar</button>
@@ -148,6 +159,7 @@
       </div>
       <label class="toggle"><input type="checkbox" bind:checked={settings.beatKick} /> <span>Kick</span></label>
       <label class="toggle"><input type="checkbox" bind:checked={settings.beatSnare} /> <span>Snare</span></label>
+      {/if}
 
       <button class="link-button" onclick={useThemeDefaults} disabled={settings.visualizer === null}>
         Use the theme's own visualizer
@@ -157,20 +169,26 @@
     <section class="surface panel">
       <h2>Library</h2>
       {#if library.snap.folders.length === 0}
-        <p class="muted">No music folders yet.</p>
+        <p class="muted">{phone ? 'No music yet: let MPlay3r read the music on this phone, or add a library server.' : 'No music folders yet.'}</p>
       {:else}
         <ul class="folders">
           {#each library.snap.folders as f (f)}
             <li>
-              <Icon name="folder" size={16} />
+              <Icon name={phone && f !== PHONE_FOLDER ? 'albums' : 'folder'} size={16} />
               <span class="folder-path" title={f}>{f}</span>
-              <button class="pill icon-pill" onclick={() => library.removeFolder(f)} aria-label="Remove {f}" title="Remove from library"><Icon name="close" size={14} /></button>
+              {#if !phone || f === PHONE_FOLDER}
+                <button class="pill icon-pill" onclick={() => library.removeFolder(f)} aria-label="Remove {f}" title="Remove from library"><Icon name="close" size={14} /></button>
+              {/if}
             </li>
           {/each}
         </ul>
       {/if}
       <div class="choice-row">
-        <button class="pill" onclick={() => library.addFolder()}><Icon name="plus" size={15} /> Add folder</button>
+        {#if !phone}
+          <button class="pill" onclick={() => library.addFolder()}><Icon name="plus" size={15} /> Add folder</button>
+        {:else if !library.snap.folders.includes(PHONE_FOLDER)}
+          <button class="pill" onclick={() => library.addFolder()}><Icon name="plus" size={15} /> Use music on this phone</button>
+        {/if}
         <button class="pill" onclick={() => library.rescan()} disabled={library.progress.running || library.snap.folders.length === 0}>
           <Icon name="refresh" size={15} /> {library.progress.running ? "Scanning…" : "Rescan"}
         </button>
@@ -184,6 +202,8 @@
       </p>
     </section>
 
+    <RemoteLibraries />
+
     <section class="surface panel">
       <h2>Audio</h2>
       {#if bridge.demo}
@@ -193,9 +213,13 @@
       {/if}
       <dl class="facts">
         <dt>Engine</dt><dd>{player.info?.version ?? '—'}</dd>
-        <dt>Device</dt><dd>{out?.device ?? '—'}</dd>
-        <dt>Output</dt><dd>{out ? `${out.sampleRate / 1000} kHz · ${out.sampleFormat} · ${out.channels} ch` : '—'}</dd>
-        <dt>Mode</dt><dd>{out ? (out.exclusive ? 'Exclusive (bit-perfect)' : 'Shared') : '—'}</dd>
+        {#if phone}
+          <dt>Playing</dt><dd>{player.quality || '—'}</dd>
+        {:else}
+          <dt>Device</dt><dd>{out?.device ?? '—'}</dd>
+          <dt>Output</dt><dd>{out ? `${out.sampleRate / 1000} kHz · ${out.sampleFormat} · ${out.channels} ch` : '—'}</dd>
+          <dt>Mode</dt><dd>{out ? (out.exclusive ? 'Exclusive (bit-perfect)' : 'Shared') : '—'}</dd>
+        {/if}
       </dl>
     </section>
 

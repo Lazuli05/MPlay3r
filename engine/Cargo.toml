@@ -22,6 +22,8 @@ rtrb = "0.3"
 rustfft = "6"
 crossbeam-channel = "0.5"
 parking_lot = "0.12"
+# Streaming from an MPlay3r library server (plain HTTP on the local network).
+ureq = { version = "3", default-features = false }
 
 [build-dependencies]
 napi-build = "2"

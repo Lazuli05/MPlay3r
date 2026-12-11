@@ -3,14 +3,13 @@
 // data folder; rescans only re-read files whose size or time changed.
 
 import { EventEmitter } from 'node:events'
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { watch, type FSWatcher } from 'node:fs'
 import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
-import { basename, dirname, extname, join, relative, sep } from 'node:path'
+import { extname, join, relative, sep } from 'node:path'
 import { parseFile } from 'music-metadata'
 import {
   AUDIO_EXTENSIONS,
-  normalise,
   type LibAlbum,
   type LibrarySnapshot,
   type LibTrack,
@@ -19,13 +18,11 @@ import {
   type ScanProgress
 } from '@shared/library'
 import { titleFromPath } from '@shared/meta'
+import { groupAlbums, idFor, sortAlbums, type IndexedTrack } from '@shared/group'
+import { isRemotePath } from '@shared/remote'
 
 const AUDIO = new Set(AUDIO_EXTENSIONS.map((e) => '.' + e))
 const PARSE_CONCURRENCY = 8
-
-interface IndexedTrack extends Omit<LibTrack, 'albumId'> {
-  size: number
-}
 
 interface Stored {
   folders: string[]
@@ -33,15 +30,13 @@ interface Stored {
   tracks: IndexedTrack[]
 }
 
-export function idFor(text: string): string {
-  return createHash('sha1').update(text).digest('hex').slice(0, 16)
-}
-
 export class Library extends EventEmitter {
   private folders: string[] = []
   private indexed = new Map<string, IndexedTrack>()
   private tracks: LibTrack[] = []
   private albums: LibAlbum[] = []
+  /** Tracks of library servers, each with the scope that keeps its albums apart. */
+  private remote: Array<{ scope: string; tracks: IndexedTrack[] }> = []
   private plays: Record<string, PlayStat> = {}
   private playlists: Playlist[] = []
   private scannedAt: number | null = null
@@ -294,7 +289,7 @@ export class Library extends EventEmitter {
       }
       // Also purge any stale entries in plays.json whose file is no longer in the library.
       for (const path of Object.keys(this.plays)) {
-        if (!seen.has(path)) removed.push(path)
+        if (!seen.has(path) && !isRemotePath(path)) removed.push(path)
       }
       this.prunePlays(removed)
 
@@ -370,8 +365,20 @@ export class Library extends EventEmitter {
 
   private rebuild(): void {
     const { tracks, albums } = groupAlbums([...this.indexed.values()])
+    for (const r of this.remote) {
+      const g = groupAlbums(r.tracks, r.scope)
+      tracks.push(...g.tracks)
+      albums.push(...g.albums)
+    }
     this.tracks = tracks
-    this.albums = albums
+    this.albums = this.remote.length ? sortAlbums(albums) : albums
+  }
+
+  /** Replaces the library servers' tracks. */
+  setRemote(remote: Array<{ scope: string; tracks: IndexedTrack[] }>): void {
+    this.remote = remote
+    this.rebuild()
+    this.changed()
   }
 
   // ---- plays ----
@@ -464,130 +471,4 @@ async function readTrack(path: string, size: number, mtime: number): Promise<Ind
   } catch {
     return base
   }
-}
-
-/**
- * Groups tracks into albums:
- * - by album tag and the album artist most of its tracks share (discs in
- *   separate folders join up);
- * - a folder that is mostly one album absorbs tracks with a stray album tag;
- * - a folder whose files carry many different album tags with one or two
- *   tracks each (a mixtape or genre folder) becomes one album named after
- *   the folder;
- * - files without an album tag group by folder.
- */
-export function groupAlbums(indexed: IndexedTrack[]): { tracks: LibTrack[]; albums: LibAlbum[] } {
-  const byDir = new Map<string, IndexedTrack[]>()
-  for (const t of indexed) {
-    const d = dirname(t.path)
-    let list = byDir.get(d)
-    if (!list) byDir.set(d, (list = []))
-    list.push(t)
-  }
-
-  const groups = new Map<string, { title: string; tracks: IndexedTrack[]; folderAlbum: boolean }>()
-  const add = (key: string, title: string, t: IndexedTrack, folderAlbum: boolean): void => {
-    let g = groups.get(key)
-    if (!g) groups.set(key, (g = { title, tracks: [], folderAlbum }))
-    g.tracks.push(t)
-  }
-
-  for (const [dir, list] of byDir) {
-    const folderTitle = basename(dir) || dir
-    // This folder's tracks by album tag.
-    const byTag = new Map<string, IndexedTrack[]>()
-    const untagged: IndexedTrack[] = []
-    for (const t of list) {
-      if (!t.album) {
-        untagged.push(t)
-        continue
-      }
-      const k = normalise(t.album)
-      let g = byTag.get(k)
-      if (!g) byTag.set(k, (g = []))
-      g.push(t)
-    }
-
-    const mixed = byTag.size >= 3 && list.length / byTag.size < 2.5
-    if (mixed) {
-      for (const t of list) add('dir:' + dir, folderTitle, t, true)
-      continue
-    }
-
-    // A folder that is mostly one album keeps its stray one- or two-track
-    // tags (a soundtrack song tagged with its own release) in that album.
-    const ranked = [...byTag.values()].sort((x, y) => y.length - x.length)
-    const main = ranked[0]
-    const kept = main && main.length >= list.length * 0.6
-      ? [[...main, ...ranked.slice(1).filter((g) => g.length <= 2).flat()], ...ranked.slice(1).filter((g) => g.length > 2)]
-      : ranked
-    for (const g of kept) {
-      // Keyed by the album artist most of the tracks agree on, so one track
-      // missing the tag doesn't split the album, and discs kept in separate
-      // folders still join up.
-      const title = g[0].album ?? folderTitle
-      const who = majority(g.map((t) => t.albumArtist ?? t.artist ?? ''))
-      for (const t of g) add('tag:' + normalise(who) + '|' + normalise(title), title, t, false)
-    }
-    for (const t of untagged) add('dir:' + dir, folderTitle, t, true)
-  }
-
-  const tracks: LibTrack[] = []
-  const albums: LibAlbum[] = []
-  for (const [key, g] of groups) {
-    const albumId = idFor(key)
-    g.tracks.sort(
-      (a, b) =>
-        (a.discNo ?? 1) - (b.discNo ?? 1) ||
-        (g.folderAlbum ? 0 : (a.trackNo ?? 9999) - (b.trackNo ?? 9999)) ||
-        a.path.localeCompare(b.path, undefined, { numeric: true })
-    )
-    const artists = new Map<string, number>()
-    for (const t of g.tracks) {
-      const a = t.albumArtist ?? t.artist
-      if (a) artists.set(a, (artists.get(a) ?? 0) + 1)
-    }
-    const ranked = [...artists.entries()].sort((a, b) => b[1] - a[1])
-    const artist =
-      ranked.length === 0 ? 'Unknown artist'
-        : ranked.length > 2 && ranked[0][1] < g.tracks.length * 0.6 ? 'Various artists'
-          : ranked[0][0]
-    const years = g.tracks.map((t) => t.year).filter((y): y is number => y !== null)
-    let duration = 0
-    let addedAt = 0
-    const ids: string[] = []
-    for (const t of g.tracks) {
-      const { size: _size, ...rest } = t
-      tracks.push({ ...rest, albumId })
-      ids.push(t.id)
-      duration += t.duration
-      addedAt = Math.max(addedAt, t.mtime)
-    }
-    albums.push({
-      id: albumId,
-      title: g.title,
-      artist,
-      year: years.length ? Math.min(...years) : null,
-      trackIds: ids,
-      duration,
-      addedAt
-    })
-  }
-  albums.sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true }))
-  return { tracks, albums }
-}
-
-/** The most common non-empty value, or '' if there is none. */
-function majority(values: string[]): string {
-  const counts = new Map<string, number>()
-  for (const v of values) if (v) counts.set(v, (counts.get(v) ?? 0) + 1)
-  let best = ''
-  let n = 0
-  for (const [v, c] of counts) {
-    if (c > n) {
-      best = v
-      n = c
-    }
-  }
-  return best
 }

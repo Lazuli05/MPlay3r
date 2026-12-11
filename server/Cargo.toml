@@ -1,0 +1,28 @@
+[package]
+name = "mplay3r-server"
+version = "0.1.0"
+edition = "2021"
+description = "MPlay3r library server: shares a music folder over the network, small enough for a Raspberry Pi Zero"
+publish = false
+
+[[bin]]
+name = "mplay3r-server"
+path = "src/main.rs"
+
+[dependencies]
+tiny_http = "0.12"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Tags, durations, embedded covers and lyrics.
+lofty = "0.22"
+# Cover thumbnails.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+# The DJ's audio analysis, shared with ../dj (decode.rs and dsp.rs).
+symphonia = { version = "0.5", features = ["all"] }
+rustfft = "6"
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = 3
+strip = true

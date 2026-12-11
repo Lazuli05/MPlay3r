@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">MPlay3r</string>
+    <string name="title_activity_main">MPlay3r</string>
+    <string name="package_name">app.mplay3r</string>
+    <string name="custom_url_scheme">app.mplay3r</string>
+</resources>

@@ -15,11 +15,14 @@
     "make:icon": "node scripts/make-icon.mjs",
     "build:engine:changed": "node scripts/engine-if-changed.mjs",
     "dist": "npm run build:engine:changed && electron-vite build && electron-builder",
-    "dist:fast": "npm run build:engine:changed && electron-vite build && electron-builder --dir"
+    "dist:fast": "npm run build:engine:changed && electron-vite build && electron-builder --dir",
+    "build:djwasm": "cargo build --release --target wasm32-unknown-unknown --manifest-path ../mobile/djwasm/Cargo.toml",
+    "build:mobile": "npm run build:djwasm && vite build --config vite.mobile.config.ts"
   },
   "author": "",
   "type": "commonjs",
   "devDependencies": {
+    "@capacitor/core": "^9.1.1",
     "@fontsource-variable/manrope": "^5.3.2",
     "@fontsource-variable/oxanium": "^5.3.1",
     "@fontsource/chakra-petch": "^5.3.1",

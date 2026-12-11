@@ -18,6 +18,12 @@
   import { GRID } from './lib/state/palette'
   import { installTones, setToneSource } from './lib/state/tones'
   import { tweenVar } from './lib/ui/tweenVar'
+  import { bridge } from './lib/engine/bridge'
+  import PhoneShell from './lib/phone/PhoneShell.svelte'
+
+  /** The phone gets its own layout: pages swiped side to side. */
+  const phone = bridge.platform === 'phone'
+  if (phone) document.documentElement.classList.add('phone')
 
   $effect(() => installTones())
 
@@ -40,7 +46,8 @@
   // The sidebar's Albums and Playlists both open the browser on that tab.
   $effect(() => {
     const v = settings.view
-    if (v === 'albums' || v === 'playlists') browse.show(v)
+    // (On the phone the library page stays as it was when swiped away from.)
+    if (!phone && (v === 'albums' || v === 'playlists')) browse.show(v)
     // The listened order holds still while these pages are open.
     browse.live = v !== 'albums' && v !== 'playlists'
   })
@@ -120,6 +127,16 @@
 
 <!-- On Now Playing the docks float over the page, so showing or hiding them
      never moves the player. Other pages make room for a pinned sidebar. -->
+{#if phone}
+<div class="shell phone-root" class:album-tint={theme.def.albumTint}>
+  <Backdrop />
+  <PhoneShell />
+  <Menu />
+  {#if dj.notice}
+    <div class="dj-toast surface" role="status" aria-live="polite">{dj.notice}</div>
+  {/if}
+</div>
+{:else}
 <div class="shell" class:sidebar-pinned={settings.sidebarPinned && settings.view !== 'now-playing'} class:album-tint={theme.def.albumTint}>
   <Backdrop />
   <Sidebar />
@@ -138,6 +155,7 @@
     <div class="dj-toast surface" role="status" aria-live="polite">{dj.notice}</div>
   {/if}
 </div>
+{/if}
 
 <style>
   .dj-toast {
@@ -155,6 +173,9 @@
     max-width: calc(100vw - 48px);
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .phone-root .dj-toast {
+    bottom: calc(96px + env(safe-area-inset-bottom));
   }
   .shell {
     position: relative;

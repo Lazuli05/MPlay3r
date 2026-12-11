@@ -6,9 +6,9 @@ import { ipcMain } from 'electron'
 import type { DjOptions, DjRequest, DjResult, DjSeed, DjStatus } from '@shared/dj'
 import type { Library } from '../library'
 import { DjAnalysis } from './analysis'
-import { CATALOGUE_REBUILD_FRAC } from './constants'
+import { CATALOGUE_REBUILD_FRAC } from '@shared/dj/constants'
 import { loadNativeDj, type NativeDj } from './native'
-import { buildCatalogue, changeGenre, randomSeed, recommend, type DjCatalogue } from './recommend'
+import { buildCatalogue, changeGenre, randomSeed, recommend, type DjCatalogue, type FeatureInput } from '@shared/dj/recommend'
 
 const isString = (v: unknown): v is string => typeof v === 'string'
 const isStringArray = (v: unknown): v is string[] => Array.isArray(v) && v.every(isString)
@@ -59,6 +59,8 @@ export class DjService {
   private readonly dbPath: string
   private readonly analysis: DjAnalysis
   private catalogue: DjCatalogue | null = null
+  /** Features worked out by library servers for their tracks. */
+  private remoteFeatures: FeatureInput[] = []
   private dirtyCount = 0
   private lastBuildAnalysed = 0
   private lastStatusEmit = 0
@@ -97,6 +99,11 @@ export class DjService {
     this.analysis.on('status', (st: DjStatus) => {
       this.pushStatusThrottled(st)
     })
+  }
+
+  setRemoteFeatures(features: FeatureInput[]): void {
+    this.remoteFeatures = features
+    this.rebuildCatalogue()
   }
 
   /** Called once the main window is shown to start background analysis after 10 s. */
@@ -140,8 +147,8 @@ export class DjService {
 
   private rebuildCatalogue(): void {
     const snap = this.library.snapshot()
-    const features = this.analysis.getFeatures()
-    this.catalogue = buildCatalogue(snap.tracks, features, this.native.available)
+    const features = [...this.analysis.getFeatures(), ...this.remoteFeatures]
+    this.catalogue = buildCatalogue(snap.tracks, features, this.native.available || this.remoteFeatures.length > 0)
     this.dirtyCount = 0
     this.lastBuildAnalysed = this.catalogue.analysedCount
   }

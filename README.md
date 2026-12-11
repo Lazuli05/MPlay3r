@@ -18,6 +18,8 @@
 - **DJ mode.** When the queue runs out, it keeps playing songs from your library that sound like what you were listening to. It matches on tags (genre, artist, year) and on the audio itself (tempo, key, loudness, timbre).
 - **Your library, browsed by album or playlist**, with search across albums, artists and songs.
 - **Two themes:** Liquid Glass and Tuner, a darker hardware-style faceplate.
+- **Android app** laid out for phones. Swipe between Library, Now Playing and Settings, and between lyrics, queue and visualizer under the cover. It plays music on the phone and from library servers, with the DJ and spectrum included.
+- **Library servers.** [mplay3r-server](server/README.md) shares a music folder from a Raspberry Pi or another computer, and the desktop and phone apps play from it alongside your own music.
 
 | Albums | Album page |
 |---|---|
@@ -32,6 +34,10 @@
 Download `MPlay3r-<version>-portable.exe` from the [latest release](https://github.com/Lazuli05/MPlay3r/releases/latest) and run it. Nothing needs installing. Add your music folders in Settings.
 
 The exe isn't code-signed, so Windows SmartScreen may warn you the first time. Choose **More info → Run anyway**.
+
+**Android:** install `MPlay3r-<version>-release.apk` from the same release. Android asks you to allow installs from your browser or file manager first.
+
+**Library server:** see [server/README.md](server/README.md) for setting it up on a Raspberry Pi.
 
 ## Building from source
 
@@ -52,5 +58,7 @@ npm run dev:web     # browser preview at http://localhost:5180
 | `app/` | The player (Electron, Svelte 5, TypeScript) |
 | `engine/` | Its Rust audio engine, loaded through napi-rs |
 | `dj/` | The DJ's audio analysis and song picking, in Rust |
+| `mobile/` | The Android app (Capacitor, Media3); see [mobile/README.md](mobile/README.md) |
+| `server/` | The library server for a Raspberry Pi; see [server/README.md](server/README.md) |
 | `tagger/` | A tag, cover and lyrics editor, on the same stack |
 | `docs/` | Design notes, such as the [DJ module spec](docs/dj-module-spec.md) |

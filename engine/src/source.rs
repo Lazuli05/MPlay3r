@@ -37,10 +37,16 @@ pub struct Track {
 
 impl Track {
     pub fn open(path: &str, out_rate: u32, out_channels: usize) -> Result<Self, String> {
-        let file = File::open(path).map_err(|e| format!("Could not open {path}: {e}"))?;
-        let mss = MediaSourceStream::new(Box::new(file), Default::default());
+        let source: Box<dyn symphonia::core::io::MediaSource> = if path.starts_with("http://") || path.starts_with("https://") {
+            Box::new(crate::http::HttpSource::open(path)?)
+        } else {
+            Box::new(File::open(path).map_err(|e| format!("Could not open {path}: {e}"))?)
+        };
+        let mss = MediaSourceStream::new(source, Default::default());
         let mut hint = Hint::new();
-        if let Some(ext) = Path::new(path).extension().and_then(|e| e.to_str()) {
+        // A server URL carries the file name in its "p" parameter.
+        let name = path.split(['?', '&']).find_map(|kv| kv.strip_prefix("p=")).unwrap_or(path);
+        if let Some(ext) = Path::new(name).extension().and_then(|e| e.to_str()) {
             hint.with_extension(ext);
         }
         let format_opts = FormatOptions { enable_gapless: true, ..Default::default() };

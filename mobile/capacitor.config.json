@@ -1,0 +1,13 @@
+{
+  "appId": "app.mplay3r",
+  "appName": "MPlay3r",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#0d0f14"
+  },
+  "server": {
+    "androidScheme": "https",
+    "cleartext": true
+  }
+}

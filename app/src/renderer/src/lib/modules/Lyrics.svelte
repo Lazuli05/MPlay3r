@@ -41,6 +41,15 @@
     void player.meta?.path
     scroller?.scrollTo({ top: 0 })
   })
+
+  // A finger scrolling the lyrics pauses the follow, as the wheel does.
+  $effect(() => {
+    const el = scroller
+    if (!el) return
+    const touched = (): void => void (userScrolledAt = performance.now())
+    el.addEventListener('touchmove', touched, { passive: true })
+    return () => el.removeEventListener('touchmove', touched)
+  })
 </script>
 
 <div

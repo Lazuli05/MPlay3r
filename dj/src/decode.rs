@@ -28,10 +28,18 @@ pub struct Excerpt {
 /// For shorter tracks (or unseekable streams), decodes from the start up to 45 s.
 pub fn decode_excerpts(path: &Path) -> Result<Vec<Excerpt>, String> {
     let file = File::open(path).map_err(|e| format!("open failed: {e}"))?;
-    let mss = MediaSourceStream::new(Box::new(file), Default::default());
+    decode_excerpts_from(Box::new(file), path.extension().and_then(|e| e.to_str()))
+}
+
+/// Same as `decode_excerpts`, from any source (a file, or bytes in memory).
+pub fn decode_excerpts_from(
+    source: Box<dyn symphonia::core::io::MediaSource>,
+    extension: Option<&str>,
+) -> Result<Vec<Excerpt>, String> {
+    let mss = MediaSourceStream::new(source, Default::default());
 
     let mut hint = Hint::new();
-    if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+    if let Some(ext) = extension {
         hint.with_extension(ext);
     }
 

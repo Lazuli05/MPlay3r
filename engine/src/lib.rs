@@ -5,6 +5,7 @@
 
 #![deny(clippy::all)]
 
+mod http;
 mod output;
 mod player;
 mod shared;

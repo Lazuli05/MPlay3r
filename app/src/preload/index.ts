@@ -3,6 +3,7 @@ import type { EngineCommand, EngineCommands, EngineInfo, EngineStatus } from '@s
 import type { TrackMeta } from '@shared/meta'
 import type { LibrarySnapshot, PlayStat, Playlist, ScanProgress } from '@shared/library'
 import type { DjRequest, DjResult, DjStatus } from '@shared/dj'
+import type { RemoteStatus } from '@shared/remote'
 
 function command<K extends EngineCommand>(name: K) {
   return (...args: Parameters<EngineCommands[K]>): Promise<void> =>
@@ -43,7 +44,13 @@ const api = {
     onChanged: (listener: (snap: LibrarySnapshot) => void) => subscribe('library:changed', listener),
     onProgress: (listener: (p: ScanProgress) => void) => subscribe('library:progress', listener),
     onPlays: (listener: (plays: Record<string, PlayStat>) => void) => subscribe('library:plays', listener),
-    onPlaylists: (listener: (lists: Playlist[]) => void) => subscribe('library:playlists', listener)
+    onPlaylists: (listener: (lists: Playlist[]) => void) => subscribe('library:playlists', listener),
+    remotes: {
+      list: (): Promise<RemoteStatus[]> => ipcRenderer.invoke('remotes:list'),
+      add: (url: string, key: string): Promise<RemoteStatus> => ipcRenderer.invoke('remotes:add', url, key),
+      remove: (id: string): Promise<void> => ipcRenderer.invoke('remotes:remove', id),
+      onChanged: (listener: (list: RemoteStatus[]) => void) => subscribe('remotes:changed', listener)
+    }
   },
   playlists: {
     create: (name: string, paths: string[] = []): Promise<Playlist> => ipcRenderer.invoke('playlists:create', name, paths),
