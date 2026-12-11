@@ -122,19 +122,21 @@ where
                     if let Ok(chunk) = consumer.read_chunk(avail) {
                         let mut scope = shared.scope.try_lock();
                         let (a, b) = chunk.as_slices();
-                        let mut mono = 0.0f32;
-                        for (i, &s) in a.iter().chain(b.iter()).enumerate() {
-                            let ch = i % channels;
-                            if ch == 0 {
+                        let inv = 1.0 / channels as f32;
+                        let mut out_frames = data[..avail].chunks_exact_mut(channels);
+                        // Ring capacity and every read are whole frames, so
+                        // both slices hold whole frames.
+                        for src in [a, b] {
+                            for (frame, dst) in src.chunks_exact(channels).zip(&mut out_frames) {
                                 gain += (target - gain) * 0.002;
-                            }
-                            data[i] = T::from_sample((s * gain).clamp(-1.0, 1.0));
-                            mono += s;
-                            if ch == channels - 1 {
-                                if let Some(scope) = scope.as_mut() {
-                                    scope.push(mono / channels as f32);
+                                let mut mono = 0.0f32;
+                                for (&s, d) in frame.iter().zip(dst.iter_mut()) {
+                                    *d = T::from_sample((s * gain).clamp(-1.0, 1.0));
+                                    mono += s;
                                 }
-                                mono = 0.0;
+                                if let Some(scope) = scope.as_mut() {
+                                    scope.push(mono * inv);
+                                }
                             }
                         }
                         chunk.commit_all();

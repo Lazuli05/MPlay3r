@@ -16,11 +16,22 @@
   const next = decoded(() => player.meta?.cover ?? null)
   const src = $derived(next.current)
   const alt = $derived(player.meta ? `${player.meta.album ?? player.meta.title} cover` : '')
+
+  let reflectionEl = $state<HTMLDivElement>()
+  function syncReflection(rx: number, ry: number, active: boolean): void {
+    if (!reflectionEl) return
+    reflectionEl.style.transition = active
+      ? 'transform 0.12s ease-out'
+      : 'transform 0.5s cubic-bezier(0.2, 0.9, 0.2, 1)'
+    reflectionEl.style.transform = active
+      ? `perspective(700px) rotateY(${ry.toFixed(2)}deg) rotateX(${(48 - rx).toFixed(2)}deg)`
+      : ''
+  }
 </script>
 
 <div class="m-cover">
   <div class="cover-stack">
-  <div class="cover-frame" use:tilt={5}>
+  <div class="cover-frame" use:tilt={{ max: 5, onTilt: syncReflection }}>
     {#if !player.hasTrack}
       <!-- Nothing playing: the cover is the way into the library. -->
       <button class="cover-empty" onclick={() => { browse.show('albums'); settings.view = 'albums' }}>
@@ -41,7 +52,7 @@
   </div>
   {#if mirrored}
     <!-- The cover, upside down and fading out, as if standing on glass. -->
-    <div class="cover-reflection" aria-hidden="true">
+    <div class="cover-reflection" bind:this={reflectionEl} aria-hidden="true">
       {#key src}
         <div class="reflection-layer" transition:fade={{ duration: 300 }}>
           {#if src && player.hasTrack}<img {src} alt="" draggable="false" />{/if}
@@ -81,6 +92,7 @@
     opacity: min(1, calc(var(--reflection, 0.25) * 1.7));
     transform-origin: 50% 0;
     transform: perspective(700px) rotateX(48deg);
+    transition: transform 0.5s cubic-bezier(0.2, 0.9, 0.2, 1);
     mask-image: linear-gradient(180deg, #000, rgba(0, 0, 0, 0.5) 30%, transparent 80%);
     overflow: hidden;
   }

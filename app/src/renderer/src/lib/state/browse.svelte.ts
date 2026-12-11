@@ -91,6 +91,15 @@ class Browse {
     })
   }
 
+  /** Re-applies saved browser preferences from localStorage (e.g. after returning from browser mode). */
+  reload(): void {
+    const s = load()
+    this.sort = s.sort
+    this.panelOpen = s.panelOpen
+    this.panelWidth = s.panelWidth
+    this.cardSize = s.cardSize
+  }
+
   show(tab: BrowseTab): void {
     this.tab = tab
     this.detail = null

@@ -9,10 +9,21 @@ import type { TrackMeta } from '@shared/meta'
 import type { LibrarySnapshot, PlayStat, Playlist, ScanProgress } from '@shared/library'
 import type { DjRequest, DjResult, DjStatus } from '@shared/dj'
 import type { RemoteStatus } from '@shared/remote'
+import type { HandoffState } from '@shared/handoff'
 import { createDemoBridge } from './demo'
 import { createMobileBridge, isNativeApp } from './mobile'
+import { createWebHostBridge } from './webHostBridge'
 
 export type Unsubscribe = () => void
+
+export interface HostBridge {
+  /** Whether the UI is currently inside the desktop app or a local browser tab. */
+  readonly mode: 'app' | 'browser'
+  /** Hands playback/UI state across to the other surface (app <-> browser). */
+  switchSurface(handoff: HandoffState): Promise<void>
+  /** Fetches any state returned from the browser when the app reopens. */
+  takeHandoff(): Promise<HandoffState | null>
+}
 
 /** Library servers (a Raspberry Pi, another computer) added by address. */
 export interface RemotesBridge {
@@ -35,6 +46,8 @@ export interface LibraryBridge {
   onPlaylists(listener: (lists: Playlist[]) => void): Unsubscribe
   /** URL of an album's cover at roughly `size` px, or null if it has none. */
   coverUrl(albumId: string, size?: number): string
+  /** URL of a specific track's own cover art (falls back to its album's cover). */
+  trackCoverUrl(trackId: string, size?: number): string
   remotes: RemotesBridge
 }
 
@@ -65,22 +78,27 @@ export interface Bridge extends EngineCommands {
   info(): Promise<EngineInfo>
   onStatus(listener: (status: EngineStatus) => void): Unsubscribe
   onSpectrum(listener: (bands: Float32Array) => void): Unsubscribe
+  /** Says whether anything on screen draws the spectrum; the engine only produces it while true. */
+  setSpectrumDemand(on: boolean): void
   meta(path: string): Promise<TrackMeta>
   /** Asks the user for files; empty when cancelled. */
   openAudio(): Promise<string[]>
   library: LibraryBridge
   playlists: PlaylistBridge
   dj: DjBridge
+  /** Present in Electron and in the local browser-host tab (absent on phone/demo). */
+  host?: HostBridge
 }
 
 function electronBridge(): Bridge {
-  const { engine, library, playlists, dialogs, dj } = window.muq
+  const { engine, library, playlists, dialogs, dj, host } = window.muq
   return {
     demo: false,
     platform: 'desktop',
     info: engine.info,
     onStatus: engine.onStatus,
     onSpectrum: engine.onSpectrum,
+    setSpectrumDemand: (on) => void engine.setSpectrumDemand(on),
     meta: library.meta,
     openAudio: dialogs.openAudio,
     setQueue: (paths, start) => void engine.setQueue(paths, start),
@@ -105,6 +123,7 @@ function electronBridge(): Bridge {
       onPlays: library.onPlays,
       onPlaylists: library.onPlaylists,
       coverUrl: (albumId, size = 320) => `muq-cover://album/${albumId}?s=${size}`,
+      trackCoverUrl: (trackId, size = 320) => `muq-cover://track/${trackId}?s=${size}`,
       remotes: library.remotes
     },
     playlists,
@@ -118,9 +137,28 @@ function electronBridge(): Bridge {
       pauseAnalysis: () => void dj.pauseAnalysis(),
       resumeAnalysis: () => void dj.resumeAnalysis(),
       onStatus: dj.onStatus
+    },
+    host: {
+      mode: 'app',
+      switchSurface: (handoff) => host.openInBrowser(handoff),
+      takeHandoff: () => host.takeHandoff()
     }
   }
 }
 
+function webHostToken(): string | null {
+  if (typeof document === 'undefined') return null
+  const el = document.querySelector<HTMLMetaElement>('meta[name="muq-host"]')
+  return el?.content?.trim() || null
+}
+
+const hostToken = webHostToken()
+
 export const bridge: Bridge =
-  typeof window.muq !== 'undefined' ? electronBridge() : isNativeApp() ? createMobileBridge() : createDemoBridge()
+  typeof window.muq !== 'undefined'
+    ? electronBridge()
+    : hostToken
+      ? createWebHostBridge(hostToken)
+      : isNativeApp()
+        ? createMobileBridge()
+        : createDemoBridge()

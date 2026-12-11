@@ -15,27 +15,39 @@ export interface Visualizer {
   draw(ctx: CanvasRenderingContext2D, w: number, h: number, bands: Float32Array, c: VizColors, state: Record<string, unknown>): void
 }
 
+/** Gradients are rebuilt only when the size or colours change, not every frame. */
+function gradient(state: Record<string, unknown>, ctx: CanvasRenderingContext2D, key: string, x0: number, y0: number, x1: number, y1: number, c: VizColors): CanvasGradient {
+  const k = `${key}|${x0},${y0},${x1},${y1}|${c.a}|${c.b}`
+  const hit = state.gradKey === k ? (state.grad as CanvasGradient | undefined) : undefined
+  if (hit) return hit
+  const g = ctx.createLinearGradient(x0, y0, x1, y1)
+  g.addColorStop(0, c.a)
+  g.addColorStop(1, c.b)
+  state.gradKey = k
+  state.grad = g
+  return g
+}
+
 const bars: Visualizer = {
   name: 'Bars',
-  draw(ctx, w, h, all, c) {
+  draw(ctx, w, h, all, c, state) {
     ctx.clearRect(0, 0, w, h)
     const bands = resample(all, settings.vizBars)
     const n = bands.length
     const gap = Math.max(2, Math.round(w / n / 4.5))
     const bw = (w - gap * (n - 1)) / n
-    const grad = ctx.createLinearGradient(0, h, 0, 0)
-    grad.addColorStop(0, c.a)
-    grad.addColorStop(1, c.b)
-    ctx.shadowColor = c.glow
-    ctx.shadowBlur = 12
+    ctx.fillStyle = gradient(state, ctx, 'bars', 0, h, 0, 0, c)
+    // Glow: a soft wider copy underneath (canvas shadowBlur is far costlier).
+    ctx.globalAlpha = 0.22
     for (let i = 0; i < n; i++) {
-      const v = bands[i]
-      const bh = Math.max(2, v * h * 0.92)
-      const x = i * (bw + gap)
-      ctx.fillStyle = grad
-      roundRect(ctx, x, h - bh, bw, bh, Math.min(bw / 2, 4))
+      const bh = Math.max(2, bands[i] * h * 0.92)
+      roundRect(ctx, i * (bw + gap) - 2, h - bh - 2, bw + 4, bh + 2, Math.min(bw / 2 + 2, 6))
     }
-    ctx.shadowBlur = 0
+    ctx.globalAlpha = 1
+    for (let i = 0; i < n; i++) {
+      const bh = Math.max(2, bands[i] * h * 0.92)
+      roundRect(ctx, i * (bw + gap), h - bh, bw, bh, Math.min(bw / 2, 4))
+    }
   }
 }
 
@@ -46,29 +58,34 @@ const trail: Visualizer = {
     // in place never quite reaches zero and leaves a haze with hard edges.)
     ctx.clearRect(0, 0, w, h)
     const history = (state.history ??= []) as Float32Array[]
-    history.push(bands.slice())
     // Settings > Trail length: how many recent frames are kept; older ones are fainter.
-    while (history.length > settings.vizTrail) history.shift()
+    // Old frames' arrays are reused rather than allocating a new one each frame.
+    let slot: Float32Array | undefined
+    while (history.length >= Math.max(1, settings.vizTrail)) slot = history.shift()
+    if (!slot || slot.length !== bands.length) slot = new Float32Array(bands.length)
+    slot.set(bands)
+    history.push(slot)
 
-    const grad = ctx.createLinearGradient(0, 0, w, 0)
-    grad.addColorStop(0, c.a)
-    grad.addColorStop(1, c.b)
-    ctx.strokeStyle = grad
+    ctx.strokeStyle = gradient(state, ctx, 'trail', 0, 0, w, 0, c)
     ctx.lineJoin = 'round'
     ctx.lineCap = 'round'
 
     for (let f = 0; f < history.length; f++) {
       const newest = f === history.length - 1
       const age = (f + 1) / history.length
+      if (newest) {
+        // Glow: a wide faint stroke under the line.
+        ctx.globalAlpha = 0.25
+        ctx.lineWidth = 7
+        line(ctx, w, h, history[f])
+        ctx.stroke()
+      }
       ctx.globalAlpha = newest ? 1 : age * age * 0.45
       ctx.lineWidth = newest ? 2.2 : 1.4
-      ctx.shadowColor = c.glow
-      ctx.shadowBlur = newest ? 14 : 0
       line(ctx, w, h, history[f])
       ctx.stroke()
     }
     ctx.globalAlpha = 1
-    ctx.shadowBlur = 0
   }
 }
 

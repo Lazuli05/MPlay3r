@@ -70,7 +70,11 @@ impl Drop for Handle {
 /// Tracks before this point restart on "previous" instead of going back.
 const RESTART_THRESHOLD_SECS: f64 = 3.0;
 /// How often to check if the OS default audio output device changed.
-const DEVICE_POLL_INTERVAL: Duration = Duration::from_millis(400);
+const DEVICE_POLL_INTERVAL: Duration = Duration::from_millis(800);
+/// Same, while paused or idle (nothing audible to protect).
+const DEVICE_POLL_INTERVAL_IDLE: Duration = Duration::from_millis(2000);
+/// Command-channel wait when there is nothing to decode.
+const IDLE_WAIT: Duration = Duration::from_millis(100);
 /// Minimum wait between automatic stream reopens if a device keeps failing.
 const REOPEN_COOLDOWN: Duration = Duration::from_millis(250);
 
@@ -134,16 +138,22 @@ fn run(rx: Receiver<Cmd>, shared: Arc<Shared>) {
         last_reopen: now - REOPEN_COOLDOWN,
     };
 
+    // A command received while waiting for the buffer to drain is handled on
+    // the next pass.
+    let mut carry: Option<Cmd> = None;
+    let mut tick: u32 = 0;
     loop {
         let busy = e.has_work();
-        let first = if busy {
+        let first = if carry.is_some() {
+            carry.take()
+        } else if busy {
             match rx.try_recv() {
                 Ok(c) => Some(c),
                 Err(TryRecvError::Empty) => None,
                 Err(TryRecvError::Disconnected) => return,
             }
         } else {
-            match rx.recv_timeout(Duration::from_millis(50)) {
+            match rx.recv_timeout(IDLE_WAIT) {
                 Ok(c) => Some(c),
                 Err(RecvTimeoutError::Timeout) => None,
                 Err(RecvTimeoutError::Disconnected) => return,
@@ -161,11 +171,21 @@ fn run(rx: Receiver<Cmd>, shared: Arc<Shared>) {
 
         e.poll_device();
 
-        if !e.produce() {
-            std::thread::sleep(Duration::from_millis(5));
+        let progressed = e.produce();
+        tick = tick.wrapping_add(1);
+        if !progressed || tick % 32 == 0 {
+            let played = e.shared.played();
+            e.shared.timeline.lock().prune(played);
         }
-        let played = e.shared.played();
-        e.shared.timeline.lock().prune(played);
+        if !progressed && busy {
+            // Buffer is full: sleep until it is about half drained, but wake
+            // at once for a command.
+            match rx.recv_timeout(e.refill_wait()) {
+                Ok(c) => carry = Some(c),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+        }
     }
 }
 
@@ -181,6 +201,21 @@ impl Engine {
                 || self.open_next.is_some())
     }
 
+    /// How long to wait before the output buffer needs topping up: until it
+    /// is about half drained (never less than 5 ms, never more than 100 ms).
+    fn refill_wait(&self) -> Duration {
+        let min = Duration::from_millis(5);
+        let max = Duration::from_millis(100);
+        let Some(out) = self.output.as_ref() else { return max };
+        if self.shared.paused.load(Ordering::Relaxed) || self.out_rate == 0 || self.out_channels == 0 {
+            return max;
+        }
+        let cap = out.producer.buffer().capacity();
+        let buffered = cap - out.producer.slots().min(cap);
+        let excess = buffered.saturating_sub(cap / 2) / self.out_channels;
+        Duration::from_secs_f64(excess as f64 / self.out_rate as f64).clamp(min, max)
+    }
+
     /// Detects a disconnected/failed stream or a change in the OS default
     /// output device, pauses playback, and reopens the new default device.
     fn poll_device(&mut self) {
@@ -190,7 +225,12 @@ impl Engine {
             }
             return;
         }
-        if self.last_device_check.elapsed() < DEVICE_POLL_INTERVAL {
+        let interval = if self.has_work() && !self.shared.paused.load(Ordering::Relaxed) {
+            DEVICE_POLL_INTERVAL
+        } else {
+            DEVICE_POLL_INTERVAL_IDLE
+        };
+        if self.last_device_check.elapsed() < interval {
             return;
         }
         self.last_device_check = Instant::now();

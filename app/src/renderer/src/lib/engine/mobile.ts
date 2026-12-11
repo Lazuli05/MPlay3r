@@ -117,6 +117,7 @@ export function createMobileBridge(): Bridge {
   let progress: ScanProgress = { running: false, done: 0, total: 0, current: null }
   const phoneByPath = new Map<string, PhoneTrack>()
   let trackByPath = new Map<string, LibTrack>()
+  let trackPathById = new Map<string, string>()
   let albumFirstPath = new Map<string, string>()
 
   const changedListeners = new Set<(s: LibrarySnapshot) => void>()
@@ -155,6 +156,7 @@ export function createMobileBridge(): Bridge {
     sortAlbums(albums)
     trackByPath = new Map(tracks.map((t) => [t.path, t]))
     const byId = new Map(tracks.map((t) => [t.id, t]))
+    trackPathById = new Map(tracks.map((t) => [t.id, t.path]))
     albumFirstPath = new Map(albums.map((a) => [a.id, byId.get(a.trackIds[0])?.path ?? '']))
     const folders = [
       ...(stored.phoneMusic ? [PHONE_FOLDER] : []),
@@ -203,7 +205,9 @@ export function createMobileBridge(): Bridge {
   }
 
   // Remote libraries change rarely; look again every few minutes and when the app comes back.
+  // (Skipped while hidden: the visibilitychange handler below refreshes on return.)
   setInterval(() => {
+    if (document.visibilityState !== 'visible') return
     void refreshRemotes().then((changed) => changed && rebuild())
   }, 5 * 60_000)
   document.addEventListener('visibilitychange', () => {
@@ -275,9 +279,10 @@ export function createMobileBridge(): Bridge {
     }
     statusListeners.forEach((l) => l(s))
   }
+  // ~10 Hz is plenty for a progress bar; native reports keep the media session current.
   setInterval(() => {
     if (native.state === 'playing' && document.visibilityState === 'visible') emitStatus()
-  }, 33)
+  }, 100)
 
   void MPlayer.addListener('status', onNativeStatus)
   void MPlayer.addListener('spectrum', ({ bands }) => {
@@ -287,8 +292,9 @@ export function createMobileBridge(): Bridge {
   })
   void MPlayer.status().then(onNativeStatus)
 
+  let spectrumDemand = false
   function spectrumWanted(): void {
-    void MPlayer.setSpectrum({ on: spectrumListeners.size > 0 && document.visibilityState === 'visible' })
+    void MPlayer.setSpectrum({ on: spectrumDemand && spectrumListeners.size > 0 && document.visibilityState === 'visible' })
   }
 
   const info: EngineInfo = { available: true, version: 'Media3', loadError: null }
@@ -358,6 +364,10 @@ export function createMobileBridge(): Bridge {
         spectrumWanted()
       }
     },
+    setSpectrumDemand: (on) => {
+      spectrumDemand = on
+      spectrumWanted()
+    },
     meta: (path) => readMeta(path),
     openAudio: async () => [],
     setQueue: (paths, start) => {
@@ -408,6 +418,10 @@ export function createMobileBridge(): Bridge {
       onPlaylists: (l) => on(playlistListeners, l),
       coverUrl: (albumId, size = 320) => {
         const path = albumFirstPath.get(albumId)
+        return path ? artUrl(path, size) : ''
+      },
+      trackCoverUrl: (trackId, size = 320) => {
+        const path = trackPathById.get(trackId)
         return path ? artUrl(path, size) : ''
       },
       remotes: {

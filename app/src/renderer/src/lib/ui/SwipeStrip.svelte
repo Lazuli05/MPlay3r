@@ -84,6 +84,9 @@
   .strip-track {
     display: flex;
     height: 100%;
+  }
+  /* Promoted to its own layer only while a finger is dragging it. */
+  :global(.swiping) .strip-track {
     will-change: transform;
   }
   .strip-panel {

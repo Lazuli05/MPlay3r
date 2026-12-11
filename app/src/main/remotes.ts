@@ -48,7 +48,24 @@ export class Remotes extends EventEmitter {
 
   start(): void {
     void this.refresh()
-    this.timer = setInterval(() => void this.refresh(), POLL_MS)
+    this.timer = setInterval(() => {
+      // Nobody is looking (window hidden, no browser tab): catch up when they are.
+      if (!this.active) this.stale = true
+      else void this.refresh()
+    }, POLL_MS)
+  }
+
+  private active = true
+  private stale = false
+
+  /** Pauses the periodic poll while the UI is hidden; refreshes on return if one was skipped. */
+  setActive(on: boolean): void {
+    if (on === this.active) return
+    this.active = on
+    if (on && this.stale) {
+      this.stale = false
+      void this.refresh()
+    }
   }
 
   stop(): void {

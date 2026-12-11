@@ -201,6 +201,11 @@ class Settings {
       })
     })
   }
+
+  /** Re-applies saved settings from localStorage (e.g. after returning from browser mode). */
+  reload(): void {
+    Object.assign(this, load())
+  }
 }
 
 export const settings = new Settings()

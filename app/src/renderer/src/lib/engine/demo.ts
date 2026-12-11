@@ -133,6 +133,8 @@ export function createDemoBridge(): Bridge {
   let state: EngineStatus['state'] = 'paused'
   let volume = 0.8
   let last = performance.now()
+  let spectrumDemand = false
+  let lastKey = ''
 
   const statusListeners = new Set<(s: EngineStatus) => void>()
   const spectrumListeners = new Set<(b: Float32Array) => void>()
@@ -248,11 +250,18 @@ export function createDemoBridge(): Bridge {
         const hit = (f < 0.12 ? kick * 0.45 : 0) + (f > 0.35 && f < 0.6 ? snare * 0.35 : 0)
         bands[i] = Math.max(0, Math.min(1, tilt * 0.62 + wobble + hit))
       }
-      const copy = bands.slice()
-      spectrumListeners.forEach((l) => l(copy))
+      if (spectrumDemand) {
+        const copy = bands.slice()
+        spectrumListeners.forEach((l) => l(copy))
+      }
     }
+    // While paused, only speak up when something changed.
     const s = status()
-    statusListeners.forEach((l) => l(s))
+    const key = state === 'playing' ? '' : JSON.stringify(s)
+    if (state === 'playing' || key !== lastKey) {
+      lastKey = key
+      statusListeners.forEach((l) => l(s))
+    }
     requestAnimationFrame(tick)
   }
   requestAnimationFrame(tick)
@@ -282,6 +291,7 @@ export function createDemoBridge(): Bridge {
     info: async () => info,
     onStatus: (l) => (statusListeners.add(l), () => statusListeners.delete(l)),
     onSpectrum: (l) => (spectrumListeners.add(l), () => spectrumListeners.delete(l)),
+    setSpectrumDemand: (on) => { spectrumDemand = on },
     meta: async (path) => {
       const t = byPath.get(path)
       const album = t ? albumById.get(t.albumId) : undefined
@@ -323,6 +333,10 @@ export function createDemoBridge(): Bridge {
       onPlays: (l) => (playsListeners.add(l), () => playsListeners.delete(l)),
       onPlaylists: (l) => (playlistListeners.add(l), () => playlistListeners.delete(l)),
       coverUrl: (albumId) => lib.covers.get(albumId) ?? '',
+      trackCoverUrl: (trackId) => {
+        const t = lib.tracks.find((x) => x.id === trackId)
+        return t ? lib.covers.get(t.albumId) ?? '' : ''
+      },
       remotes: {
         list: async () => remotes,
         add: async (url, key) => {

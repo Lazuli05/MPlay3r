@@ -95,6 +95,10 @@ class Library {
     return bridge.library.coverUrl(albumId, size)
   }
 
+  trackCoverUrl(trackId: string, size = 320): string {
+    return bridge.library.trackCoverUrl(trackId, size)
+  }
+
   // ---- playing ----
 
   playAlbum(a: LibAlbum, start = 0): void {

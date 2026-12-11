@@ -1,10 +1,12 @@
 <script lang="ts">
   // The play queue on Now Playing: the song playing, then what's next.
   // Click a song to jump to it; songs already played are folded away.
+  import { browse } from '../state/browse.svelte'
   import { dj } from '../state/dj.svelte'
   import { library } from '../state/library.svelte'
   import { clock, player } from '../state/player.svelte'
-  import { openMenu } from '../browse/Menu.svelte'
+  import { settings } from '../state/settings.svelte'
+  import { openMenu, type MenuItem } from '../browse/Menu.svelte'
   import { queueItems } from '../browse/trackMenu'
   import Icon from '../ui/Icon.svelte'
   import Cover from '../browse/Cover.svelte'
@@ -19,14 +21,19 @@
 
   const index = $derived(player.status.index)
   const from = $derived(showPlayed ? 0 : Math.max(0, index))
-  const rows = $derived(
-    player.queue.slice(from, from + 200).map((path, k) => {
+  const rows = $derived.by(() => {
+    const seen = new Map<string, number>()
+    return player.queue.slice(from, from + 200).map((path, k) => {
+      const occ = seen.get(path) ?? 0
+      seen.set(path, occ + 1)
       const t = library.trackByPath.get(path)
       const isDj = dj.picks.has(path)
       const reasons = dj.reasons[path]
       return {
         i: from + k,
+        key: `${path}#${occ}`,
         path,
+        trackId: t?.id ?? null,
         title: t?.title ?? (path.split(/[\\/]/).pop() ?? path).replace(/\.[^.]+$/, ''),
         artist: t?.artist ?? null,
         albumId: t?.albumId ?? null,
@@ -35,7 +42,7 @@
         tooltip: reasons?.length ? reasons.join(' · ') : path
       }
     })
-  )
+  })
   const firstDjIndex = $derived(rows.find((r) => r.isDj && r.i > index)?.i ?? -1)
   const remaining = $derived(Math.max(0, player.queue.length - index - 1))
 
@@ -46,7 +53,14 @@
   let lastQueue: string[] = []
   $effect.pre(() => {
     const q = player.queue
-    calm = q === lastQueue || (q.length >= lastQueue.length && lastQueue.every((p, k) => q[k] === p))
+    const singleRemoval =
+      q.length === lastQueue.length - 1 &&
+      (() => {
+        let j = 0
+        for (let k = 0; k < lastQueue.length && j < q.length; k++) if (lastQueue[k] === q[j]) j++
+        return j === q.length
+      })()
+    calm = q === lastQueue || singleRemoval || (q.length >= lastQueue.length && lastQueue.every((p, k) => q[k] === p))
     lastQueue = q
   })
   const rowIn = (node: Element) => (calm ? fade(node, { duration: 220 }) : { duration: 0 })
@@ -54,8 +68,22 @@
   const rowMove = (node: Element, move: { from: DOMRect; to: DOMRect }) =>
     flip(node, move, { duration: calm ? 260 : 0 })
 
-  function rowMenu(e: MouseEvent, path: string, title: string): void {
-    openMenu(e, queueItems([path], title, undefined, 'track'))
+  function rowMenu(e: MouseEvent, r: (typeof rows)[number]): void {
+    const items: MenuItem[] = []
+    if (r.albumId && library.albumById.has(r.albumId)) {
+      const albumId = r.albumId
+      items.push({
+        label: 'Go to album',
+        action: () => {
+          browse.show('albums')
+          browse.open({ kind: 'album', id: albumId })
+          settings.view = 'albums'
+        }
+      })
+    }
+    items.push(...queueItems([r.path], r.title, undefined, 'track'))
+    items.push({ label: 'Remove from queue', danger: true, action: () => player.removeAt(r.i) })
+    openMenu(e, items)
   }
 
   // When the song changes, the playing song moves to the top of the list.
@@ -82,7 +110,7 @@
     <p class="q-empty">Nothing queued.</p>
   {:else}
     <div class="q-list" bind:this={scroller}>
-      {#each rows as r (r.i + ':' + r.path)}
+      {#each rows as r (r.key)}
         <div class="q-item" in:rowIn out:rowOut animate:rowMove>
         {#if r.i === firstDjIndex && dj.seed}
           <div class="dj-divider" aria-label="DJ picks from {dj.seed.label}">
@@ -95,7 +123,7 @@
           class:played={r.i < index}
           class:dj-pick={r.isDj}
           onclick={() => player.jump(r.i)}
-          oncontextmenu={(e) => rowMenu(e, r.path, r.title)}
+          oncontextmenu={(e) => rowMenu(e, r)}
           title={r.tooltip}
         >
           {#if r.i === index}
@@ -106,7 +134,7 @@
             </span>
           {/if}
           <span class="q-art">
-            <Cover ids={r.albumId ? [r.albumId] : []} size={160} />
+            <Cover ids={r.albumId ? [r.albumId] : []} trackId={r.trackId} size={160} />
           </span>
           <span class="q-text">
             <span class="q-name">{r.title}</span>

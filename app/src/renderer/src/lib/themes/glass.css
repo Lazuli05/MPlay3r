@@ -12,13 +12,18 @@
   --glass-fill: linear-gradient(135deg, rgba(255, 255, 255, calc(0.2 * var(--glass-tint, 1))) 0%, rgba(255, 255, 255, calc(0.07 * var(--glass-tint, 1))) 45%, rgba(255, 255, 255, calc(0.1 * var(--glass-tint, 1))) 100%);
   --glass-fill-strong: linear-gradient(135deg, rgba(255, 255, 255, calc(0.34 * var(--glass-tint, 1))) 0%, rgba(255, 255, 255, calc(0.14 * var(--glass-tint, 1))) 50%, rgba(255, 255, 255, calc(0.2 * var(--glass-tint, 1))) 100%);
   --glass-edge: rgba(255, 255, 255, 0.24);
-  --glass-shadow:
-    0 22px 60px rgba(0, 0, 0, 0.3),
-    0 2px 6px rgba(0, 0, 0, 0.12),
+  --glass-shadow-drop: 0 22px 60px rgba(0, 0, 0, 0.3), 0 2px 6px rgba(0, 0, 0, 0.12);
+  --glass-shadow-inset:
     inset 0 1px 0 rgba(255, 255, 255, 0.55),
     inset 0 -1px 0 rgba(255, 255, 255, 0.1),
     inset 1px 0 0 rgba(255, 255, 255, 0.12),
     inset -1px 0 0 rgba(255, 255, 255, 0.06);
+  --glass-shadow: var(--glass-shadow-drop), var(--glass-shadow-inset);
+  --console-radius: clamp(22px, 1.2cqw + 18px, 40px);
+
+  /* Backdrop blur radius: the backdrop is already soft, so a modest radius looks the same and costs much less. */
+  --glass-blur: 20px;
+  --glass-blur-small: 10px;
 
   --viz-a: rgb(var(--album-accent) / 0.75);
   --viz-b: #ffffff;
@@ -52,6 +57,30 @@
   backdrop-filter: blur(var(--glass-blur, 30px)) saturate(135%) brightness(1.04);
   border: 1px solid var(--glass-edge);
   box-shadow: var(--glass-shadow);
+}
+/* Small glass bits (keys, pills, badges) need only a small blur. */
+:root[data-theme='glass'] :is(.key, .pill, .knob-body, .m-info .quality, .panel-tabs .quality, .m-console .quality) {
+  backdrop-filter: blur(var(--glass-blur-small)) saturate(135%) brightness(1.04);
+}
+/* The control bar: a big backdrop-filter surface grows by its whole box-shadow, so its drop
+   shadow is painted by the slot behind it (below) and only the inset edge lines stay here.
+   Everything glass inside it sits on the bar's own blur, so it needs no blur of its own. */
+:root[data-theme='glass'] .m-console {
+  box-shadow: var(--glass-shadow-inset);
+  /* Parts inside the bar: a short drop shadow, so the bar's render surface stays close to its own size. */
+  --glass-shadow: 0 8px 20px rgba(0, 0, 0, 0.3), var(--glass-shadow-inset);
+}
+:root[data-theme='glass'] .slot-console { position: relative; }
+:root[data-theme='glass'] .slot-console::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--console-radius);
+  box-shadow: var(--glass-shadow-drop);
+  pointer-events: none;
+}
+:root[data-theme='glass'] .m-console :is(.key, .knob-body, .quality) {
+  backdrop-filter: none;
 }
 /* Specular highlight: light caught along the top-left edge. */
 :root[data-theme='glass'] :is(.sidebar-pill, .m-console, .surface, .key)::before {
@@ -116,7 +145,14 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 6px 18px rgba(0, 0, 0, 0.18);
 }
 :root[data-theme='glass'] .nav-item.active .icon { color: var(--accent); filter: drop-shadow(0 0 6px rgb(var(--album-accent) / 0.6)); }
-:root[data-theme='glass'] .nav-label { font-size: 11px; font-weight: 650; letter-spacing: 0.01em; }
+:root[data-theme='glass'] .nav-label {
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  text-align: center;
+  line-height: 1.15;
+  padding-inline: 4px;
+}
 :root[data-theme='glass'] .sidebar-edge {
   width: 22px;
   border-radius: 18px;
@@ -143,9 +179,14 @@
 :root[data-theme='glass'] .view-now-playing.narrow :is(.slot-cover, .slot-queue, .slot-lyrics) {
   height: 100%;
 }
-:root[data-theme='glass'] .view-now-playing.split :is(.slot-cover, .slot-queue, .slot-lyrics) {
+:root[data-theme='glass'] .view-now-playing.split :is(.slot-cover, .slot-queue) {
   width: 100%;
   justify-self: stretch;
+  align-self: stretch;
+}
+:root[data-theme='glass'] .view-now-playing.split .slot-lyrics {
+  width: calc(100% - 32px);
+  justify-self: center;
   align-self: stretch;
 }
 :root[data-theme='glass'] .view-now-playing.stacked :is(.slot-cover, .slot-queue, .slot-lyrics) {
@@ -154,8 +195,12 @@
 :root[data-theme='glass'] .view-now-playing.stacked .slot-cover {
   width: min(calc(100% - 32px), 100%);
 }
-:root[data-theme='glass'] .view-now-playing.stacked :is(.slot-queue, .slot-lyrics) {
-  width: min(calc(100% - 32px), 560px);
+:root[data-theme='glass'] .view-now-playing.stacked .slot-queue {
+  width: min(calc(100% - 32px), 380px);
+  align-self: stretch;
+}
+:root[data-theme='glass'] .view-now-playing.stacked .slot-lyrics {
+  width: calc(100% - 32px);
   align-self: stretch;
 }
 :root[data-theme='glass'] .view-now-playing.narrow .slot-beat {
@@ -302,7 +347,7 @@
 
 /* ---- Console ---- */
 
-:root[data-theme='glass'] .m-console { border-radius: 40px; }
+:root[data-theme='glass'] .m-console { border-radius: var(--console-radius); }
 
 :root[data-theme='glass'] .console-art {
   border-radius: 16px;
@@ -365,8 +410,8 @@
 /* The slide-out covers the beat meter and song info: the same glass, but much
    denser (backed by the backdrop's own colour) so what's behind it doesn't show through. */
 :root[data-theme='glass'] .dj-pill {
-  background: var(--glass-fill-strong), rgb(var(--album-bg, var(--album-base)) / 0.85);
-  backdrop-filter: blur(48px) saturate(140%) brightness(1.06);
+  background: var(--glass-fill-strong), rgb(var(--album-bg, var(--album-base)) / 0.93);
+  backdrop-filter: none;
   border: 1px solid var(--glass-edge);
   box-shadow: var(--glass-shadow);
 }
@@ -381,7 +426,7 @@
 :root[data-theme='glass'] .slot-console > .m-console {
   container-name: console;
   container-type: inline-size;
-  border-radius: clamp(22px, 1.2cqw + 18px, 40px);
+  border-radius: var(--console-radius);
   --bar-pad-y: clamp(8px, 0.3cqw + 7px, 12px);
   --bar-pad-x: clamp(10px, 0.8cqw + 7px, 16px);
   --bar-gap: clamp(6px, 2cqw - 1px, 24px);
@@ -537,12 +582,12 @@
   border-radius: 18px;
   color: #fff;
   background: linear-gradient(135deg, rgba(28, 26, 38, 0.78), rgba(18, 16, 26, 0.7));
-  backdrop-filter: blur(28px) saturate(150%);
+  backdrop-filter: blur(22px) saturate(150%);
 }
 :root[data-theme='glass'] .menu-item:hover:not(:disabled) { background: rgba(255, 255, 255, 0.14); }
 :root[data-theme='glass'] .menu-item { border-radius: 10px; font-weight: 600; }
 :root[data-theme='glass'] .player-panel { border-radius: 32px; }
-:root[data-theme='glass'] .player-panel .m-console { border-radius: 26px; }
+:root[data-theme='glass'] .player-panel .slot-console { --console-radius: 26px; }
 :root[data-theme='glass'] .player-panel .m-info .title { font-size: 20px; }
 /* In the side player the format sits right-aligned just under the cover. */
 :root[data-theme='glass'] .player-panel .cover-frame { border-radius: 20px; }

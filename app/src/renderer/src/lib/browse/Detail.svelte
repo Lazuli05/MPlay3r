@@ -10,6 +10,7 @@
   import Icon from '../ui/Icon.svelte'
   import Cover from './Cover.svelte'
   import { tilt } from '../ui/tilt'
+  import { eqBars } from '../ui/eqBars'
   import { openMenu, type MenuItem } from './Menu.svelte'
   import { queueItems } from './trackMenu'
 
@@ -148,6 +149,10 @@
   })
 
   const phone = bridge.platform === 'phone'
+  // Derived once: status is replaced ~10x/s while playing, but these only
+  // notify when the path / playing flag actually change, so rows stay idle.
+  const curPath = $derived(player.status.path)
+  const isPlaying = $derived(player.playing)
 
   function keyRow(e: KeyboardEvent, i: number): void {
     if (e.key === 'Enter') playFrom(i)
@@ -159,7 +164,7 @@
     <button class="pill detail-back" onclick={back}><Icon name="chevronLeft" size={16} /> {browse.artist ?? 'Back'}</button>
 
     <header class="detail-head">
-      <div class="detail-art" use:tilt={6}><Cover ids={coverIds} size={640} /></div>
+      <div class="detail-art" use:tilt={6}><Cover ids={coverIds} size={512} /></div>
       <div class="detail-info">
         <span class="detail-kind">{album ? 'Album' : 'Playlist'}</span>
         {#if renaming}
@@ -200,7 +205,7 @@
     {:else}
       <ol class="tracks">
         {#each tracks as t, i (t.id + ':' + i)}
-          {@const current = player.status.path === t.path}
+          {@const current = curPath === t.path}
           {@const showDisc = discs && album && (i === 0 || (tracks[i - 1].discNo ?? 1) !== (t.discNo ?? 1))}
           {#if showDisc}<li class="disc">Disc {t.discNo ?? 1}</li>{/if}
           <li
@@ -221,7 +226,7 @@
               oncontextmenu={(e) => rowMenu(e, t, i)}
             >
               <span class="track-no">
-                {#if current && player.playing}<span class="eq" aria-label="Playing"><i></i><i></i><i></i></span>
+                {#if current && isPlaying}<span class="eq" aria-label="Playing" use:eqBars><i></i><i></i><i></i></span>
                 {:else}{album ? (t.trackNo ?? i + 1) : i + 1}{/if}
               </span>
               <span class="track-title">
@@ -327,6 +332,9 @@
   .track-row {
     display: flex;
     align-items: center;
+    /* Off-screen rows of long albums/playlists skip style, layout and paint. */
+    content-visibility: auto;
+    contain-intrinsic-size: auto 40px;
   }
   .track-row.drag-over {
     box-shadow: inset 0 2px 0 var(--accent);
@@ -413,13 +421,10 @@
   }
   .eq i {
     width: 3px;
+    height: 12px;
+    transform-origin: bottom;
     background: var(--accent);
-    animation: eq 0.9s ease-in-out infinite alternate;
-  }
-  .eq i:nth-child(2) { animation-delay: -0.3s; }
-  .eq i:nth-child(3) { animation-delay: -0.6s; }
-  @keyframes eq {
-    from { height: 3px; }
-    to { height: 12px; }
+    transform: scaleY(0.25);
+    /* Moved by the eqBars action on the shared frame clock (see ui/eqBars.ts). */
   }
 </style>

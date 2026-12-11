@@ -194,6 +194,8 @@ struct Resampling {
     ratio: f64,
     /// Planar input waiting for a full resampler chunk.
     pending: Vec<Vec<f64>>,
+    /// Reused resampler output (planar), so no allocation per chunk.
+    outbuf: Vec<Vec<f64>>,
     /// Output frames still to drop (the resampler's start-up delay).
     skip: usize,
     in_total: u64,
@@ -216,8 +218,10 @@ impl Converter {
             let inner = SincFixedIn::<f64>::new(ratio, 1.0, params, RESAMPLE_CHUNK, in_ch)
                 .map_err(|e| format!("Could not create resampler: {e}"))?;
             let skip = inner.output_delay();
+            let outbuf = inner.output_buffer_allocate(true);
             Some(Resampling {
                 inner,
+                outbuf,
                 ratio,
                 pending: vec![Vec::with_capacity(RESAMPLE_CHUNK * 2); in_ch],
                 skip,
@@ -252,12 +256,23 @@ impl Converter {
         rs.in_total += (interleaved.len() / in_ch) as u64;
         while rs.pending[0].len() >= rs.inner.input_frames_next() {
             let n = rs.inner.input_frames_next();
-            let input: Vec<&[f64]> = rs.pending.iter().map(|ch| &ch[..n]).collect();
-            let output = rs.inner.process(&input, None).map_err(|e| e.to_string())?;
+            let mut output = std::mem::take(&mut rs.outbuf);
+            let produced = {
+                let input: Vec<&[f64]> = rs.pending.iter().map(|ch| &ch[..n]).collect();
+                rs.inner.process_into_buffer(&input, &mut output, None).map(|(_, o)| o)
+            };
             for ch in rs.pending.iter_mut() {
                 ch.drain(..n);
             }
-            emit(rs, &output, None, in_ch, out_ch, out);
+            let produced = match produced {
+                Ok(o) => o,
+                Err(e) => {
+                    rs.outbuf = output;
+                    return Err(e.to_string());
+                }
+            };
+            emit(rs, &output, produced, None, in_ch, out_ch, out);
+            rs.outbuf = output;
         }
         Ok(())
     }
@@ -271,13 +286,15 @@ impl Converter {
         if !rs.pending[0].is_empty() {
             let output = rs.inner.process_partial(Some(&rs.pending), None).map_err(|e| e.to_string())?;
             rs.pending.iter_mut().for_each(Vec::clear);
-            emit(rs, &output, Some(expected), in_ch, out_ch, out);
+            let frames = output.first().map_or(0, Vec::len);
+            emit(rs, &output, frames, Some(expected), in_ch, out_ch, out);
         }
         // Run empty input through until the delayed tail is out.
         let mut guard = 0;
         while rs.out_total < expected && guard < 16 {
             let output = rs.inner.process_partial(None::<&[Vec<f64>]>, None).map_err(|e| e.to_string())?;
-            emit(rs, &output, Some(expected), in_ch, out_ch, out);
+            let frames = output.first().map_or(0, Vec::len);
+            emit(rs, &output, frames, Some(expected), in_ch, out_ch, out);
             guard += 1;
         }
         Ok(())
@@ -297,12 +314,12 @@ impl Converter {
 fn emit(
     rs: &mut Resampling,
     planar: &[Vec<f64>],
+    frames: usize,
     limit: Option<u64>,
     in_ch: usize,
     out_ch: usize,
     out: &mut Vec<f32>,
 ) {
-    let frames = planar.first().map_or(0, Vec::len);
     for i in 0..frames {
         if rs.skip > 0 {
             rs.skip -= 1;

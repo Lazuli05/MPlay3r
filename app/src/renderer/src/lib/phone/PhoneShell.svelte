@@ -120,6 +120,9 @@
   .phone-track {
     display: flex;
     height: 100%;
+  }
+  /* Promoted to its own layer only while a finger is dragging it. */
+  :global(.swiping) .phone-track {
     will-change: transform;
   }
   .phone-page {

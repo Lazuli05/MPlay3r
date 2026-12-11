@@ -4,6 +4,7 @@
 import { SPECTRUM_BANDS, type EngineInfo, type EngineStatus } from '@shared/engine'
 import type { TrackMeta } from '@shared/meta'
 import { bridge } from '../engine/bridge'
+import { initialHandoff, takeAppHandoff } from '../engine/handoff'
 import { NEUTRAL, paletteFromImage, type Palette } from './palette'
 import { settings } from './settings.svelte'
 
@@ -78,6 +79,8 @@ class Player {
     void bridge.info().then((i) => (this.info = i))
     bridge.setVolume(settings.volume)
     bridge.onStatus((s) => {
+      // Idle heartbeats repeat the same status: don't re-render the UI for them.
+      if (s.state !== 'playing' && this.status.state !== 'playing' && sameStatus(this.status, s)) return
       this.status = s
       if (this.resumeAt && s.path === this.resumeAt.path && s.durationSecs > 0) {
         bridge.seek(this.resumeAt.secs)
@@ -92,6 +95,25 @@ class Player {
     // Saved as the window closes; localStorage writes are synchronous, so it
     // lands before the page goes away.
     addEventListener('pagehide', () => this.saveSession())
+    // When opened via browser handoff, adopt the live engine's queue without
+    // resetting or pausing playback.
+    if (initialHandoff && initialHandoff.queue.length > 0) {
+      this.adoptHandoff(initialHandoff.queue, initialHandoff.source)
+      return
+    }
+    if (bridge.host?.mode === 'app') {
+      // Check asynchronously whether we just reopened from the browser tab;
+      // if so, adopt its live queue instead of pausing/overwriting the engine.
+      void takeAppHandoff(() => bridge.host!.takeHandoff()).then((h) => {
+        if (h) {
+          this.adoptHandoff(h.queue, h.source)
+          return
+        }
+        this.restoreSession()
+      })
+      return
+    }
+    if (bridge.host?.mode === 'browser') return
     if (this.restoreSession()) return
     if (bridge.demo) {
       bridge.setQueue([], 0)
@@ -100,6 +122,12 @@ class Player {
         this.source = [...paths]
       })
     }
+  }
+
+  /** Adopts an active queue from an app <-> browser handoff without touching the engine. */
+  adoptHandoff(queue: string[], source: string[]): void {
+    this.queue = [...queue]
+    this.source = source.length > 0 ? [...source] : [...queue]
   }
 
   private saveSession(): void {
@@ -219,6 +247,49 @@ class Player {
     bridge.setUpcoming(rest)
   }
 
+  /** Removes a single entry at index `at` from the queue. */
+  removeAt(at: number): void {
+    if (at < 0 || at >= this.queue.length) return
+    const cur = this.status.index
+    const removed = this.queue[at]
+    const nextSource = [...this.source]
+    const si = nextSource.indexOf(removed)
+    if (si >= 0) nextSource.splice(si, 1)
+
+    // Upcoming track: update the upcoming list in place without interrupting playback.
+    if (cur >= 0 && at > cur) {
+      const head = this.queue.slice(0, cur + 1)
+      const rest = this.queue.slice(cur + 1).filter((_, k) => cur + 1 + k !== at)
+      this.queue = [...head, ...rest]
+      this.source = nextSource
+      bridge.setUpcoming(rest)
+      return
+    }
+
+    const nextQueue = this.queue.filter((_, k) => k !== at)
+    this.queue = nextQueue
+    this.source = nextSource
+    if (nextQueue.length === 0) {
+      bridge.stop()
+      bridge.setQueue([], 0)
+      return
+    }
+    const wasPlaying = this.playing
+    if (at < cur) {
+      // Played track removed: shift current index back by 1 and keep current position.
+      const pos = this.status.positionSecs
+      const nextIdx = cur - 1
+      if (pos > 0.25) this.resumeAt = { path: nextQueue[nextIdx], secs: pos }
+      bridge.setQueue(nextQueue, nextIdx)
+    } else {
+      // Current track removed: move to the next track (or the new last track).
+      const nextIdx = Math.min(Math.max(0, cur), nextQueue.length - 1)
+      bridge.setQueue(nextQueue, nextIdx)
+    }
+    if (wasPlaying) bridge.play()
+    else bridge.pause()
+  }
+
   /** Puts tracks straight after the current one. */
   playNext(paths: string[]): void {
     this.insertUpcoming(paths, true)
@@ -290,6 +361,39 @@ function shuffled<T>(list: T[]): T[] {
 }
 
 export const player = new Player()
+
+function sameStatus(a: EngineStatus, b: EngineStatus): boolean {
+  return (
+    a.state === b.state && a.index === b.index && a.path === b.path &&
+    a.positionSecs === b.positionSecs && a.durationSecs === b.durationSecs &&
+    a.volume === b.volume && a.error === b.error &&
+    JSON.stringify(a.format) === JSON.stringify(b.format) &&
+    JSON.stringify(a.output) === JSON.stringify(b.output)
+  )
+}
+
+let spectrumUsers = 0
+
+/**
+ * Asks the engine for spectrum data (player.bands, player.kick, player.snare)
+ * while something on screen needs it. Ref-counted: call it when a visualizer
+ * mounts and call the returned function when it goes away.
+ */
+export function useSpectrum(): () => void {
+  if (spectrumUsers++ === 0) bridge.setSpectrumDemand(true)
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    if (--spectrumUsers === 0) {
+      bridge.setSpectrumDemand(false)
+      // No more frames are coming: let the levels settle instead of sticking.
+      player.bands = new Float32Array(SPECTRUM_BANDS)
+      player.kick = 0
+      player.snare = 0
+    }
+  }
+}
 
 export function clock(secs: number): string {
   if (!Number.isFinite(secs) || secs < 0) secs = 0

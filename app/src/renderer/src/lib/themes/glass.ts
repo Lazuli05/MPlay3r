@@ -10,10 +10,12 @@ function g(spec: Omit<GridSpec, 'gap' | 'padding'> & Partial<GridSpec>): GridSpe
 
 /** Width of each side-by-side part, as a share of the band (the cover's size). */
 const SHARE: Record<string, number> = { queue: 0.8, cover: 1, lyrics: 0.9 }
-/** Size multipliers the user sets by dragging each part's corner (CSS variables). */
-const WIDTH_VAR: Record<string, string> = { queue: 'var(--np-queue-w, 1)', cover: 'var(--np-cover, 1)', lyrics: 'var(--np-lyrics-w, 1)' }
+/** Cover size multiplier set by dragging its corner (queue & lyrics resize height only). */
+const WIDTH_VAR: Record<string, string> = { queue: '1', cover: 'var(--np-cover, 1)', lyrics: '1' }
 const VIZ_ROW = 'clamp(36px, 10cqh, 110px)'
 const BEAT_ROW = 'clamp(18px, 3.6cqh, 30px)'
+/** Widest the queue should ever stretch, so timestamps stay close to song titles. */
+const MAX_QUEUE = '380px'
 
 /**
  * Wide: the parts sit on evenly spaced lines across the stage. With three,
@@ -31,10 +33,10 @@ function player(p: PlayerParts): ResponsiveGrid {
   const n = order.length
   const term = (m: string): string => `${SHARE[m]}`
   // Fixed amounts in the formulas below scale down with the window instead of
-  // staying fixed, so the one arrangement holds from the narrowest window to
-  // the widest and resizing is continuous (no switch to another layout).
-  const SIDE_ROOM = 'min(320px, 30cqw)'
-  const FLOOR = 'min(120px, 22cqw)'
+  // staying fixed, so the layout adapts smoothly without crushing any list.
+  const W = '(100cqw - 2 * var(--edge-x))'
+  const ROOM_2 = 'clamp(72px, 10cqw, 160px)'
+  const MIN_LIST = '240px'
   // The natural band: what fits at the parts' normal widths and inside row 1's
   // real height (even on short windows where the bottom rows take a larger share).
   // With three parts, divide the usable stage width by the sum of their shares
@@ -43,49 +45,54 @@ function player(p: PlayerParts): ResponsiveGrid {
   const rowH = 'min(62cqh, max(72px, 100cqh - 210px))'
   const band =
     n === 2
-      ? `min(${rowH}, calc((100cqw - ${SIDE_ROOM}) / (${term(order[0])} + ${term(order[1])})))`
+      ? `min(${rowH}, calc((${W} - ${ROOM_2}) / (${term(order[0])} + ${term(order[1])})))`
       : n > 2
-        ? `min(${rowH}, calc((100cqw - 2 * var(--edge-x) - 104px) / (${totalShare})))`
+        ? `min(${rowH}, calc((${W} - 104px) / (${totalShare})))`
         : n === 1
           ? `min(${rowH}, calc((100cqw - 120px) / ${term(order[0])}))`
           : rowH
   const want = (m: string): string => `${band} * ${SHARE[m]} * ${WIDTH_VAR[m]}`
 
-  // The cover is sized first, limited only by the window; the queue and lyrics
-  // each get what they ask for, capped by the room on their side of it. So the
-  // cover can squeeze them, but they never squeeze it or each other.
-  const W = '(100cqw - 2 * var(--edge-x))'
-  const line = `${W} / ${n + 1}`
+  // The cover is sized first (limited by the window and MIN_LIST for any
+  // neighbouring list). Lyrics always take the full available width; queue
+  // takes the full available width up to MAX_QUEUE so timestamps stay close.
   const GAP = 28
   const EDGE = 12
-  const MIN_HALF = 'min(90px, 10cqw)'
-  const at = (i: number): string => `${W} * ${((i + 1) / (n + 1)).toFixed(4)}`
   const sizes: Record<string, string> = {}
   const regions: Record<string, string> = {}
   if (n === 1) {
-    sizes[order[0]] = `min(${want(order[0])}, 100cqw - 120px)`
+    const m = order[0]
+    sizes[m] =
+      m === 'cover'
+        ? `min(${want('cover')}, 100cqw - 120px)`
+        : m === 'queue'
+          ? `min(${MAX_QUEUE}, 100cqw - 120px)`
+          : '100cqw - 120px'
   } else if (n === 2) {
     const c = order.indexOf('cover')
     if (c >= 0) {
-      sizes.cover = `min(${want('cover')}, 100cqw - ${SIDE_ROOM} - 2 * ${MIN_HALF})`
+      sizes.cover = `min(${want('cover')}, ${W} - ${ROOM_2} - ${MIN_LIST})`
       const o = order[1 - c]
-      sizes[o] = `max(${FLOOR}, min(${want(o)}, 100cqw - ${SIDE_ROOM} - var(--np-cover-size)))`
-    } else for (const m of order) sizes[m] = `max(${FLOOR}, min(${want(m)}, (100cqw - ${SIDE_ROOM}) / 2))`
+      const rest = `max(${MIN_LIST}, ${W} - ${ROOM_2} - var(--np-cover-size))`
+      sizes[o] = o === 'queue' ? `min(${MAX_QUEUE}, ${rest})` : rest
+    } else {
+      sizes.queue = `min(${MAX_QUEUE}, (${W} - ${ROOM_2}) / 2)`
+      sizes.lyrics = `max(${MIN_LIST}, ${W} - ${ROOM_2} - var(--np-queue-size))`
+    }
   } else if (n > 2) {
     // The cover first: as big as asked, leaving each part on either side at
     // least MIN_W (and the gaps), and inside the window.
     const ic = order.indexOf('cover')
     const cl = (ic + 1) / (n + 1)
-    // Each part beside the cover keeps at least this (less in a small window:
-    // three quarters of an equal share).
-    const MIN_W = `min(180px, (${W} - ${(n - 1) * GAP}px) / ${n} * 0.75)`
+    // Each part beside the cover keeps at least MIN_W so titles stay readable.
+    const MIN_W = `min(230px, (${W} - ${(n - 1) * GAP}px) / ${n} * 0.8)`
     const room = (dist: string, k: number): string => `${dist} - ${EDGE}px - ${k} * (${MIN_W} + ${GAP}px)`
     sizes.cover = `min(${want('cover')}, 2 * min(${room(`${W} * ${cl.toFixed(4)}`, ic)}, ${room(`${W} * ${(1 - cl).toFixed(4)}`, n - 1 - ic)}))`
     const C = 'var(--np-cover-size)'
     const coverL = `${W} * ${cl.toFixed(4)} - ${C} / 2`
     const coverR = `${W} * ${cl.toFixed(4)} + ${C} / 2`
-    // Each other part may use its share of the room between the window edge
-    // and the cover: centred on its line while it fits, sliding outward when not.
+    // Each other part fills its share of the room between the window edge and
+    // the cover (lyrics at full width, queue capped at MAX_QUEUE).
     const sides = [order.slice(0, ic), order.slice(ic + 1)]
     sides.forEach((parts, side) => {
       const lo0 = side === 0 ? `${EDGE}px` : `${coverR} + ${GAP}px`
@@ -95,7 +102,7 @@ function player(p: PlayerParts): ResponsiveGrid {
         const share = `((${hi0}) - (${lo0}) - ${(k - 1) * GAP}px) / ${k}`
         const lo = `${lo0} + (${share} + ${GAP}px) * ${j}`
         const hi = `${lo} + ${share}`
-        sizes[m] = `max(min(${FLOOR}, ${share}), min(${want(m)}, ${share}))`
+        sizes[m] = m === 'queue' ? `min(${MAX_QUEUE}, ${share})` : share
         const i = order.indexOf(m)
         const s = `var(--np-${m}-size)`
         regions[m] = `clamp(${lo}, ${W} * ${((i + 1) / (n + 1)).toFixed(4)} - ${s} / 2 + var(--np-nudge-${m}, 0px), ${hi} - ${s})`
@@ -121,8 +128,9 @@ function player(p: PlayerParts): ResponsiveGrid {
   for (const m of order) {
     const s = `var(--np-${m}-size)`
     if (n === 2) {
-      // Outer margins take 0.15 of the free space each, the gap between the rest.
-      const edge = `(100% - var(--np-${order[0]}-size) - var(--np-${order[1]}-size)) * 0.115`
+      // Distribute free space evenly between outer margins (26% each) and the
+      // centre gap (48%) so the two parts stay balanced without a wide canyon.
+      const edge = `max(16px, (100% - var(--np-${order[0]}-size) - var(--np-${order[1]}-size)) * 0.26)`
       vars[`--np-x-${m}`] = m === order[0] ? `calc(${edge})` : `calc(100% - ${s} - ${edge})`
     } else if (regions[m]) {
       vars[`--np-x-${m}`] = `calc(${regions[m]})`
@@ -181,9 +189,9 @@ function player(p: PlayerParts): ResponsiveGrid {
   })
 
   if (n === 3) {
-    // Half-screen / square-ish ratio (520..920px): album art top-left, queue
-    // beside it on the top-right, and lyrics spanning underneath.
-    const splitAreas = ['. cover queue .', '. lyrics lyrics .']
+    // Half-screen / square-ish ratio (520..960px): album art top-left, queue
+    // beside it on the top-right (capped at MAX_QUEUE), and full-width lyrics underneath.
+    const splitAreas = ['. cover queue .', 'lyrics lyrics lyrics lyrics']
     const splitRows: string[] = ['var(--split-cover)', 'minmax(0, 1fr)']
     if (p.beat) {
       splitAreas.push('. beat beat .')
@@ -197,7 +205,7 @@ function player(p: PlayerParts): ResponsiveGrid {
     splitRows.push('auto')
 
     const splitCover = 'clamp(150px, min(40cqw, 36cqh), 360px)'
-    const splitQueue = 'calc(min(100cqw - 2 * var(--edge-x) - 60px, 820px) - var(--split-cover))'
+    const splitQueue = `min(${MAX_QUEUE}, calc(100cqw - 2 * var(--edge-x) - 60px - var(--split-cover)))`
 
     const medium = g({
       columns: 'minmax(0, 1fr) var(--split-cover) var(--split-queue) minmax(0, 1fr)',
@@ -211,7 +219,7 @@ function player(p: PlayerParts): ResponsiveGrid {
     return { wide, medium, mediumBreakpoint: 960, narrow, breakpoint: 520 }
   }
 
-  return { wide, narrow, breakpoint: p.cover && p.queue ? 560 : 640 }
+  return { wide, narrow, breakpoint: 680 }
 }
 
 export const glass: ThemeDef = {

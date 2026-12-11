@@ -107,10 +107,18 @@
     align-items: stretch;
     max-height: calc(100vh - 16px);
     opacity: 0;
-    transition: opacity 0.3s ease;
+    /* Hidden once faded out: a closed dock sits off screen but its glass
+       (backdrop-filter) layer still widens every frame's damage rect to
+       cover the whole window while anything animates. */
+    visibility: hidden;
+    transition:
+      opacity 0.3s ease,
+      visibility 0s 0.3s;
   }
   .sidebar.open .sidebar-pill {
     opacity: 1;
+    visibility: visible;
+    transition: opacity 0.3s ease;
   }
   .sidebar-items {
     display: flex;

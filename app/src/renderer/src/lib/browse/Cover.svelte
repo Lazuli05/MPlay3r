@@ -5,11 +5,13 @@
   import { library } from '../state/library.svelte'
   import Icon from '../ui/Icon.svelte'
 
-  let { ids, size = 320, class: className = '' }: { ids: string[]; size?: number; class?: string } = $props()
+  let { ids, trackId = null, size = 320, class: className = '' }: { ids: string[]; trackId?: string | null; size?: number; class?: string } = $props()
 
   let failed = $state<Record<string, boolean>>({})
-  const shown = $derived(ids.length >= 4 ? ids.slice(0, 4) : ids.slice(0, 1))
-  const mosaic = $derived(shown.length === 4)
+  const shown = $derived(trackId ? [`t:${trackId}`] : ids.length >= 4 ? ids.slice(0, 4) : ids.slice(0, 1))
+  const mosaic = $derived(!trackId && shown.length === 4)
+  const urlFor = (key: string): string =>
+    key.startsWith('t:') ? library.trackCoverUrl(key.slice(2), size) : library.coverUrl(key, mosaic ? size / 2 : size)
 </script>
 
 <!-- No art: a faint CD outline with the note in its middle. -->
@@ -34,7 +36,7 @@
           {@render none(mosaic || size <= 160)}
         {:else}
           <img
-            src={library.coverUrl(id, mosaic ? size / 2 : size)}
+            src={urlFor(id)}
             alt=""
             loading="lazy"
             decoding="async"

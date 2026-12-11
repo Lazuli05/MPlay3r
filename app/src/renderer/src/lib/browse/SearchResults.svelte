@@ -61,7 +61,7 @@
             title={t.path}
           >
             <span class="s-art">
-              <Cover ids={album ? [album.id] : []} size={96} />
+              <Cover ids={album ? [album.id] : []} trackId={t.id} size={96} />
             </span>
             <span class="s-name">{t.title}</span>
             <span class="s-meta">{[t.artist ?? album?.artist, album?.title].filter(Boolean).join(' · ')}</span>

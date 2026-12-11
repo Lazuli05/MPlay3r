@@ -4,6 +4,7 @@ import type { TrackMeta } from '@shared/meta'
 import type { LibrarySnapshot, PlayStat, Playlist, ScanProgress } from '@shared/library'
 import type { DjRequest, DjResult, DjStatus } from '@shared/dj'
 import type { RemoteStatus } from '@shared/remote'
+import type { HandoffState } from '@shared/handoff'
 
 function command<K extends EngineCommand>(name: K) {
   return (...args: Parameters<EngineCommands[K]>): Promise<void> =>
@@ -22,6 +23,7 @@ const api = {
     status: (): Promise<EngineStatus> => ipcRenderer.invoke('engine:status'),
     onStatus: (listener: (status: EngineStatus) => void) => subscribe('engine:status', listener),
     onSpectrum: (listener: (bands: Float32Array) => void) => subscribe('engine:spectrum', listener),
+    setSpectrumDemand: (on: boolean): Promise<void> => ipcRenderer.invoke('engine:spectrum-demand', on),
     setQueue: command('setQueue'),
     setUpcoming: command('setUpcoming'),
     play: command('play'),
@@ -73,6 +75,10 @@ const api = {
     pauseAnalysis: (): Promise<void> => ipcRenderer.invoke('dj:pause-analysis'),
     resumeAnalysis: (): Promise<void> => ipcRenderer.invoke('dj:resume-analysis'),
     onStatus: (listener: (status: DjStatus) => void) => subscribe('dj:status', listener)
+  },
+  host: {
+    openInBrowser: (handoff: HandoffState): Promise<void> => ipcRenderer.invoke('host:open-in-browser', handoff),
+    takeHandoff: (): Promise<HandoffState | null> => ipcRenderer.invoke('host:take-handoff')
   }
 }
 

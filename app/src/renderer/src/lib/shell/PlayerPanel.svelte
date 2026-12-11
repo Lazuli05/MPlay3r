@@ -197,7 +197,11 @@
     padding: 16px 16px 16px 40px;
     min-height: 0;
     opacity: 0;
-    transition: translate 0.42s cubic-bezier(0.2, 0.9, 0.2, 1), opacity 0.3s ease;
+    /* Hidden once faded out: a closed panel sits off screen, but its glass
+       (backdrop-filter) layer would still widen every frame's damage rect to
+       cover the whole window while anything animates. */
+    visibility: hidden;
+    transition: translate 0.42s cubic-bezier(0.2, 0.9, 0.2, 1), opacity 0.3s ease, visibility 0s 0.42s;
   }
   /* Not pinned: it floats over the albums and slides off the right edge. */
   .player-panel:not(.pinned) {
@@ -210,6 +214,8 @@
   }
   .player-panel.open {
     opacity: 1;
+    visibility: visible;
+    transition: translate 0.42s cubic-bezier(0.2, 0.9, 0.2, 1), opacity 0.3s ease;
     translate: 0 0;
   }
   .player-panel.pinned {

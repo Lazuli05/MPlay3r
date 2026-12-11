@@ -94,9 +94,9 @@ impl Scope {
         let n = n.min(len);
         out.clear();
         let start = (self.pos + len - n) % len;
-        for i in 0..n {
-            out.push(self.buf[(start + i) % len]);
-        }
+        let first = n.min(len - start);
+        out.extend_from_slice(&self.buf[start..start + first]);
+        out.extend_from_slice(&self.buf[..n - first]);
     }
 
     pub fn clear(&mut self) {

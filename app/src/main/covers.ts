@@ -24,32 +24,58 @@ export function registerCoverScheme(): void {
 /** Fetches a library server's cover for one of its tracks. */
 export type RemoteCover = (trackPath: string, size: number) => Promise<Buffer | null>
 
+/** Shared cover lookup used by both muq-cover:// and the local browser host. */
+export async function readCover(
+  library: Library,
+  cacheDir: string,
+  kind: 'album' | 'track',
+  id: string,
+  wantedSize: number,
+  remoteCover: RemoteCover
+): Promise<Buffer | null> {
+  if (!/^[0-9a-f]{16}$/.test(id)) return null
+  const size = SIZES.find((s) => s >= wantedSize) ?? SIZES[SIZES.length - 1]
+  return kind === 'track'
+    ? trackCoverFor(library, cacheDir, id, size, remoteCover)
+    : coverFor(library, cacheDir, id, size, remoteCover)
+}
+
 export function handleCovers(library: Library, cacheDir: string, remoteCover: RemoteCover): void {
   // Requests for the same cover at the same time share one read.
   const pending = new Map<string, Promise<Buffer | null>>()
 
-  // Remove cached cover thumbnails for albums that were deleted from the library.
+  // Remove cached cover thumbnails for albums/tracks that were deleted from the library.
   library.on('changed', (snap) => {
-    const valid = new Set<string>(snap.albums.map((a: { id: string }) => a.id))
-    void pruneCovers(cacheDir, valid)
+    const validAlbums = new Set<string>(snap.albums.map((a: { id: string }) => a.id))
+    const validTracks = new Set<string>(snap.tracks.map((t: { id: string }) => t.id))
+    void pruneCovers(cacheDir, validAlbums, validTracks)
   })
-  const initialAlbums = library.snapshot().albums
-  if (initialAlbums.length > 0) {
-    void pruneCovers(cacheDir, new Set(initialAlbums.map((a) => a.id)))
+  const initialSnap = library.snapshot()
+  if (initialSnap.albums.length > 0) {
+    void pruneCovers(
+      cacheDir,
+      new Set(initialSnap.albums.map((a) => a.id)),
+      new Set(initialSnap.tracks.map((t) => t.id))
+    )
   }
 
   protocol.handle(COVER_SCHEME, async (request) => {
     const url = new URL(request.url)
-    const albumId = url.pathname.replace(/^\//, '')
+    const id = url.pathname.replace(/^\//, '')
     const wanted = Number(url.searchParams.get('s') ?? 320)
     const size = SIZES.find((s) => s >= wanted) ?? SIZES[SIZES.length - 1]
-    if (url.hostname !== 'album' || !/^[0-9a-f]{16}$/.test(albumId)) {
+    const kind = url.hostname
+    if ((kind !== 'album' && kind !== 'track') || !/^[0-9a-f]{16}$/.test(id)) {
       return new Response(null, { status: 400 })
     }
-    const key = `${albumId}-${size}`
+    const key = `${kind}-${id}-${size}`
     let job = pending.get(key)
     if (!job) {
-      job = coverFor(library, cacheDir, albumId, size, remoteCover).finally(() => pending.delete(key))
+      job = (
+        kind === 'track'
+          ? trackCoverFor(library, cacheDir, id, size, remoteCover)
+          : coverFor(library, cacheDir, id, size, remoteCover)
+      ).finally(() => pending.delete(key))
       pending.set(key, job)
     }
     const data = await job
@@ -58,6 +84,51 @@ export function handleCovers(library: Library, cacheDir: string, remoteCover: Re
       headers: { 'content-type': 'image/jpeg', 'cache-control': 'max-age=31536000' }
     })
   })
+}
+
+async function trackCoverFor(library: Library, cacheDir: string, trackId: string, size: number, remoteCover: RemoteCover): Promise<Buffer | null> {
+  const track = library.track(trackId)
+  if (!track) return null
+  if (isRemotePath(track.path)) return remoteCover(track.path, size)
+
+  const cached = join(cacheDir, `t-${trackId}-${size}.jpg`)
+  try {
+    return await readFile(cached)
+  } catch {
+    // not cached yet
+  }
+
+  // Read this track's own embedded art first (essential for mixed/genre folders
+  // where each file belongs to a different release), else fall back to album art.
+  let original: Buffer | null = null
+  try {
+    const { common } = await parseFile(track.path, { duration: false, skipPostHeaders: true })
+    const pic = common.picture?.find((p) => /front/i.test(p.type ?? '')) ?? common.picture?.[0]
+    if (pic) original = Buffer.from(pic.data)
+  } catch {
+    // fall back to album cover
+  }
+  if (!original) return coverFor(library, cacheDir, track.albumId, size, remoteCover)
+
+  const jpeg = resizeCover(original, size)
+  if (!jpeg) return coverFor(library, cacheDir, track.albumId, size, remoteCover)
+  try {
+    await mkdir(cacheDir, { recursive: true })
+    await writeFile(cached, jpeg)
+  } catch {
+    // cache is best effort
+  }
+  return jpeg
+}
+
+function resizeCover(original: Buffer, size: number): Buffer | null {
+  const img = nativeImage.createFromBuffer(original)
+  if (img.isEmpty()) return null
+  const { width, height } = img.getSize()
+  const scaled = Math.max(width, height) > size
+    ? img.resize(width >= height ? { width: size, quality: 'best' } : { height: size, quality: 'best' })
+    : img
+  return scaled.toJPEG(88)
 }
 
 async function coverFor(library: Library, cacheDir: string, albumId: string, size: number, remoteCover: RemoteCover): Promise<Buffer | null> {
@@ -77,13 +148,8 @@ async function coverFor(library: Library, cacheDir: string, albumId: string, siz
 
   const original = await findCover(library, album.trackIds)
   if (!original) return null
-  const img = nativeImage.createFromBuffer(original)
-  if (img.isEmpty()) return null
-  const { width, height } = img.getSize()
-  const scaled = Math.max(width, height) > size
-    ? img.resize(width >= height ? { width: size, quality: 'best' } : { height: size, quality: 'best' })
-    : img
-  const jpeg = scaled.toJPEG(88)
+  const jpeg = resizeCover(original, size)
+  if (!jpeg) return null
   try {
     await mkdir(cacheDir, { recursive: true })
     await writeFile(cached, jpeg)
@@ -121,8 +187,12 @@ async function findCover(library: Library, trackIds: string[]): Promise<Buffer |
   return null
 }
 
-/** Deletes cached cover JPEGs whose albumId is no longer in the library. */
-export async function pruneCovers(cacheDir: string, validAlbumIds: Set<string>): Promise<void> {
+/** Deletes cached cover JPEGs whose albumId or trackId is no longer in the library. */
+export async function pruneCovers(
+  cacheDir: string,
+  validAlbumIds: Set<string>,
+  validTrackIds?: Set<string>
+): Promise<void> {
   let entries: string[]
   try {
     entries = await readdir(cacheDir)
@@ -130,14 +200,16 @@ export async function pruneCovers(cacheDir: string, validAlbumIds: Set<string>):
     return
   }
   for (const name of entries) {
-    const m = /^([0-9a-f]{16})-\d+\.jpg$/.exec(name)
-    if (!m) continue
-    if (!validAlbumIds.has(m[1])) {
-      try {
-        await unlink(join(cacheDir, name))
-      } catch {
-        // already gone or locked
+    const albumMatch = /^([0-9a-f]{16})-\d+\.jpg$/.exec(name)
+    if (albumMatch) {
+      if (!validAlbumIds.has(albumMatch[1])) {
+        try { await unlink(join(cacheDir, name)) } catch { /* already gone or locked */ }
       }
+      continue
+    }
+    const trackMatch = /^t-([0-9a-f]{16})-\d+\.jpg$/.exec(name)
+    if (trackMatch && validTrackIds && !validTrackIds.has(trackMatch[1])) {
+      try { await unlink(join(cacheDir, name)) } catch { /* already gone or locked */ }
     }
   }
 }

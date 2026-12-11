@@ -19,11 +19,15 @@
   import { installTones, setToneSource } from './lib/state/tones'
   import { tweenVar } from './lib/ui/tweenVar'
   import { bridge } from './lib/engine/bridge'
+  import { applyHandoffStorage, initialHandoff, takeAppHandoff } from './lib/engine/handoff'
   import PhoneShell from './lib/phone/PhoneShell.svelte'
 
   /** The phone gets its own layout: pages swiped side to side. */
   const phone = bridge.platform === 'phone'
   if (phone) document.documentElement.classList.add('phone')
+
+  /** Shown in the browser tab if window.close() was blocked after switching back to the app. */
+  let handedOff = $state(false)
 
   $effect(() => installTones())
 
@@ -37,6 +41,19 @@
   })
 
   onMount(() => {
+    if (initialHandoff) {
+      if (initialHandoff.view) settings.view = initialHandoff.view
+      if (initialHandoff.detail !== undefined) browse.detail = initialHandoff.detail
+    } else if (bridge.host?.mode === 'app') {
+      void takeAppHandoff(() => bridge.host!.takeHandoff()).then((h) => {
+        if (!h) return
+        applyHandoffStorage(h.storage)
+        settings.reload()
+        browse.reload()
+        if (h.view) settings.view = h.view
+        if (h.detail !== undefined) browse.detail = h.detail
+      })
+    }
     player.start()
     library.start()
     dj.start()
@@ -125,7 +142,15 @@
 
 <!-- On Now Playing the docks float over the page, so showing or hiding them
      never moves the player. Other pages make room for a pinned sidebar. -->
-{#if phone}
+{#if handedOff}
+<div class="shell handed-off">
+  <Backdrop />
+  <div class="handed-off-card surface">
+    <h2>Opened in MPlay3r</h2>
+    <p class="muted">Playback continued in the desktop app. You can close this tab.</p>
+  </div>
+</div>
+{:else if phone}
 <div class="shell phone-root" class:album-tint={theme.def.albumTint}>
   <Backdrop />
   <PhoneShell />
@@ -137,7 +162,7 @@
 {:else}
 <div class="shell" class:sidebar-pinned={settings.sidebarPinned && settings.view !== 'now-playing' && !narrowWindow} class:album-tint={theme.def.albumTint}>
   <Backdrop />
-  <Sidebar forceFloat={narrowWindow} />
+  <Sidebar forceFloat={narrowWindow} onHandedOff={() => (handedOff = true)} />
   {#if settings.view === 'now-playing'}<OptionsDock />{/if}
   <main class="stage">
     {#if settings.view === 'now-playing'}
@@ -192,5 +217,25 @@
   }
   .shell.sidebar-pinned .stage {
     padding-left: var(--sidebar-space, 110px);
+  }
+  .handed-off {
+    display: grid;
+    place-items: center;
+    padding: 24px;
+  }
+  .handed-off-card {
+    position: relative;
+    z-index: 1;
+    max-width: 380px;
+    padding: 24px 28px;
+    border-radius: 24px;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .handed-off-card h2,
+  .handed-off-card p {
+    margin: 0;
   }
 </style>

@@ -1,12 +1,12 @@
 <script lang="ts">
-  // A diagonal ↔ handle in the bottom-right corner of a Now Playing part; it
-  // shows while the mouse is over the part. Dragging resizes the part (the
-  // cover stays square and centred; the queue and lyrics change width and
-  // height). Double-click puts it back to its normal size.
+  // Resize handle for Now Playing parts, shown on hover. The cover scales
+  // squarely from its inner bottom corner; queue and lyrics resize height only
+  // from a vertical handle centred along their bottom edge. Double-click resets.
   import { tick, untrack } from 'svelte'
   import { settings } from '../state/settings.svelte'
 
   let { part }: { part: 'cover' | 'queue' | 'lyrics' } = $props()
+  const heightOnly = $derived(part !== 'cover')
 
   const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v))
 
@@ -14,10 +14,9 @@
   // once it fills its row's height even though its slot can keep widening.
   const target = (s: HTMLElement): HTMLElement => (part === 'cover' ? (s.querySelector<HTMLElement>('.cover-frame') ?? s) : s)
 
-  // The handle sits on that thing's bottom-right corner.
   let handle = $state<HTMLDivElement>()
-  // On the inner corner, the one facing the middle: a part on the right half
-  // has it bottom-left, clear of the side player that opens at the right edge.
+  // For the cover: sits on the inner bottom corner (bottom-left when the cover
+  // is on the right half of the window, clear of the right-edge dock).
   let corner = $state({ side: -6, bottom: -6, left: false })
   $effect(() => {
     const s = handle?.parentElement
@@ -25,17 +24,19 @@
     const place = (): void => {
       const p = s.getBoundingClientRect()
       const t = target(s).getBoundingClientRect()
-      const left = untrack(() => (start ? corner.left : part !== 'cover' && t.left + t.width / 2 > window.innerWidth / 2))
+      const left = untrack(() => (start ? corner.left : t.left + t.width / 2 > window.innerWidth / 2 + 8))
       corner = { side: left ? t.left - p.left - 6 : p.right - t.right - 6, bottom: p.bottom - t.bottom - 6, left }
     }
     const ro = new ResizeObserver(place)
     ro.observe(s)
     ro.observe(target(s))
     s.addEventListener('pointerenter', place)
+    window.addEventListener('resize', place)
     place()
     return () => {
       ro.disconnect()
       s.removeEventListener('pointerenter', place)
+      window.removeEventListener('resize', place)
     }
   })
 
@@ -43,18 +44,13 @@
 
   function get(): [number, number] {
     if (part === 'cover') return [settings.npCover, settings.npCover]
-    if (part === 'queue') return [settings.npQueueW, settings.npQueueH]
-    return [settings.npLyricsW, settings.npLyricsH]
+    if (part === 'queue') return [1, settings.npQueueH]
+    return [1, settings.npLyricsH]
   }
   function set(w: number, h: number): void {
     if (part === 'cover') settings.npCover = w
-    else if (part === 'queue') {
-      settings.npQueueW = w
-      settings.npQueueH = h
-    } else {
-      settings.npLyricsW = w
-      settings.npLyricsH = h
-    }
+    else if (part === 'queue') settings.npQueueH = h
+    else settings.npLyricsH = h
   }
 
   // The layout keeps parts inside the stage, so past some point a bigger value
@@ -88,9 +84,9 @@
       // Centred both ways, so the corner moves half as far as the size grows.
       a = b = clamp(start.a * (1 + (dx + dy) / start.h), 0.5, 3)
     } else {
-      // Centred on its line both ways: the corner moves half the size change.
-      a = clamp(start.a * (1 + (2 * dx) / start.w), 0.5, 4)
-      b = clamp(start.b * (1 + (2 * dy) / start.h), 0.4, 1.6)
+      // Centred vertically: dragging the bottom edge moves half the height change.
+      a = 1
+      b = clamp(start.b * (1 + (2 * dy) / start.h), 0.4, 2.2)
     }
     a = round(Math.min(a, most.a))
     b = round(Math.min(b, most.b))
@@ -100,7 +96,7 @@
     if (mine !== step || !start) return
     const box = slot.getBoundingClientRect()
     // Grew the value but not the part: hold it at the last value that did.
-    const stuckA = a > shown.a && box.width <= shown.w + 0.5
+    const stuckA = part === 'cover' && a > shown.a && box.width <= shown.w + 0.5
     const stuckB = part !== 'cover' && b > shown.b && box.height <= shown.h + 0.5
     if (stuckA) most.a = shown.a
     if (stuckB) most.b = shown.b
@@ -119,22 +115,29 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   bind:this={handle}
-  style:right={corner.left ? null : `${corner.side}px`}
-  style:left={corner.left ? `${corner.side}px` : null}
+  style:right={heightOnly || corner.left ? null : `${corner.side}px`}
+  style:left={heightOnly ? '50%' : corner.left ? `${corner.side}px` : null}
   style:bottom="{corner.bottom}px"
   class="np-resize"
   class:dragging={start}
-  class:on-left={corner.left}
-  title="Drag to resize · double-click to reset"
+  class:on-left={!heightOnly && corner.left}
+  class:height-only={heightOnly}
+  title={heightOnly ? 'Drag to resize height · double-click to reset' : 'Drag to resize · double-click to reset'}
   onpointerdown={down}
   onpointermove={move}
   onpointerup={up}
   onpointercancel={up}
   ondblclick={() => set(1, 1)}
 >
-  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-    <path d="M4 12 12 4M4 12V8M4 12h4M12 4H8M12 4v4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
-  </svg>
+  {#if heightOnly}
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <path d="M8 2.5v11M5 5.5 8 2.5l3 3M5 10.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+  {:else}
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <path d="M4 12 12 4M4 12V8M4 12h4M12 4H8M12 4v4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+  {/if}
 </div>
 
 <style>
@@ -152,6 +155,10 @@
   }
   .np-resize.on-left svg {
     transform: scaleX(-1);
+  }
+  .np-resize.height-only {
+    translate: -50% 0;
+    cursor: ns-resize;
   }
   .np-resize {
     position: absolute;

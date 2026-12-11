@@ -119,6 +119,9 @@
 /* ---- The bar under the other pages ----
    The same control bar in its phone page layout: cover, song, play and next. */
 
+:root.phone .phone-page .layout:not(.view-now-playing) .slot-console {
+  --console-radius: 18px;
+}
 :root.phone .phone-page .layout:not(.view-now-playing) .slot-console .m-console {
   border-radius: 18px;
 }

@@ -18,6 +18,11 @@ pub struct Analyzer {
     window_sum: f32,
     buf: Vec<Complex<f32>>,
     samples: Vec<f32>,
+    /// FFT scratch, reused between calls.
+    scratch: Vec<Complex<f32>>,
+    /// Bin ranges per band for the last (rate, count) asked for.
+    edges: Vec<(usize, usize)>,
+    edges_key: (u32, usize),
 }
 
 impl Analyzer {
@@ -28,7 +33,12 @@ impl Analyzer {
             .map(|i| 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / (FFT_SIZE - 1) as f32).cos())
             .collect();
         let window_sum = window.iter().sum();
-        Self { fft, window, window_sum, buf: vec![Complex::default(); FFT_SIZE], samples: Vec::with_capacity(FFT_SIZE) }
+        Self { window, window_sum, buf: vec![Complex::default(); FFT_SIZE], samples: Vec::with_capacity(FFT_SIZE),
+            scratch: vec![Complex::default(); fft_scratch_len(&fft)],
+            edges: Vec::new(),
+            edges_key: (0, 0),
+            fft,
+        }
     }
 
     /// Scratch space for the caller to fill with the newest `FFT_SIZE` samples.
@@ -44,24 +54,38 @@ impl Analyzer {
         for (i, slot) in self.buf.iter_mut().enumerate() {
             *slot = Complex::new(self.samples[i] * self.window[i], 0.0);
         }
-        self.fft.process(&mut self.buf);
+        self.fft.process_with_scratch(&mut self.buf, &mut self.scratch);
 
-        let bin_hz = rate as f64 / FFT_SIZE as f64;
-        let max_hz = MAX_HZ.min(rate as f64 / 2.0);
-        let last_bin = FFT_SIZE / 2 - 1;
+        if self.edges_key != (rate, count) {
+            let bin_hz = rate as f64 / FFT_SIZE as f64;
+            let max_hz = MAX_HZ.min(rate as f64 / 2.0);
+            let last_bin = FFT_SIZE / 2 - 1;
+            self.edges = (0..count)
+                .map(|b| {
+                    let lo = MIN_HZ * (max_hz / MIN_HZ).powf(b as f64 / count as f64);
+                    let hi = MIN_HZ * (max_hz / MIN_HZ).powf((b + 1) as f64 / count as f64);
+                    let k_lo = ((lo / bin_hz).floor() as usize).clamp(1, last_bin);
+                    let k_hi = ((hi / bin_hz).ceil() as usize).clamp(k_lo + 1, last_bin + 1);
+                    (k_lo, k_hi)
+                })
+                .collect();
+            self.edges_key = (rate, count);
+        }
         let norm = 2.0 / self.window_sum as f64;
-        (0..count)
-            .map(|b| {
-                let lo = MIN_HZ * (max_hz / MIN_HZ).powf(b as f64 / count as f64);
-                let hi = MIN_HZ * (max_hz / MIN_HZ).powf((b + 1) as f64 / count as f64);
-                let k_lo = ((lo / bin_hz).floor() as usize).clamp(1, last_bin);
-                let k_hi = ((hi / bin_hz).ceil() as usize).clamp(k_lo + 1, last_bin + 1);
-                let peak = self.buf[k_lo..k_hi].iter().map(|c| c.norm()).fold(0.0f32, f32::max);
+        let buf = &self.buf;
+        self.edges
+            .iter()
+            .map(|&(k_lo, k_hi)| {
+                let peak = buf[k_lo..k_hi].iter().map(|c| c.norm_sqr()).fold(0.0f32, f32::max).sqrt();
                 let db = 20.0 * (peak as f64 * norm + 1e-12).log10();
                 ((db + FLOOR_DB) / FLOOR_DB).clamp(0.0, 1.0)
             })
             .collect()
     }
+}
+
+fn fft_scratch_len(fft: &Arc<dyn Fft<f32>>) -> usize {
+    fft.get_inplace_scratch_len()
 }
 
 impl Default for Analyzer {

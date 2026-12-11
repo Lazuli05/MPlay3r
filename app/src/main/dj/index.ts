@@ -184,8 +184,11 @@ export class DjService {
     return [...out]
   }
 
-  registerIpc(): void {
-    ipcMain.handle('dj:recommend', async (_event, rawReq: unknown): Promise<DjResult> => {
+  registerIpc(
+    handle: (channel: string, fn: (...args: unknown[]) => unknown) => void = (ch, fn) =>
+      ipcMain.handle(ch, (_e, ...args) => fn(...args))
+  ): void {
+    handle('dj:recommend', async (rawReq: unknown): Promise<DjResult> => {
       const req = parseRequest(rawReq)
       this.analysis.prioritise(this.expandSeedAlbumPaths(req.seed.paths))
       const hours = req.options?.noRepeatHours ?? 6
@@ -197,7 +200,7 @@ export class DjService {
       })
     })
 
-    ipcMain.handle('dj:change-genre', async (_event, rawReq: unknown): Promise<DjResult> => {
+    handle('dj:change-genre', async (rawReq: unknown): Promise<DjResult> => {
       const req = parseRequest(rawReq)
       const hours = req.options?.noRepeatHours ?? 6
       const recentHistoryPaths = await this.recentHistory(hours)
@@ -212,7 +215,7 @@ export class DjService {
       return res
     })
 
-    ipcMain.handle('dj:random-seed', async (): Promise<string | null> => {
+    handle('dj:random-seed', async (): Promise<string | null> => {
       const recentHistoryPaths = await this.recentHistory(24)
       const picked = randomSeed({
         catalogue: this.ensureCatalogue(),
@@ -223,9 +226,9 @@ export class DjService {
       return picked
     })
 
-    ipcMain.handle(
+    handle(
       'dj:record-play',
-      (_event, path: unknown, source: unknown, skipped: unknown, seed?: unknown): void => {
+      (path: unknown, source: unknown, skipped: unknown, seed?: unknown): void => {
         if (!isString(path) || path.length === 0) throw new Error('dj:record-play needs path')
         if (source !== 'dj' && source !== 'user') throw new Error('dj:record-play invalid source')
         const isSkipped = Boolean(skipped)
@@ -240,17 +243,17 @@ export class DjService {
       }
     )
 
-    ipcMain.handle('dj:status', (): DjStatus => this.analysis.status())
+    handle('dj:status', (): DjStatus => this.analysis.status())
 
-    ipcMain.handle('dj:analyse', async (_event, force?: unknown): Promise<void> => {
+    handle('dj:analyse', async (force?: unknown): Promise<void> => {
       await this.analysis.analyse(Boolean(force))
     })
 
-    ipcMain.handle('dj:pause-analysis', (): void => {
+    handle('dj:pause-analysis', (): void => {
       this.analysis.pause()
     })
 
-    ipcMain.handle('dj:resume-analysis', (): void => {
+    handle('dj:resume-analysis', (): void => {
       this.analysis.resume()
     })
   }
