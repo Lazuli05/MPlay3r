@@ -159,7 +159,8 @@ function tickSpectrum(): void {
 /** The spectrum timer only exists while something is playing and someone is drawing it. */
 function syncSpectrum(): void {
   const want = lastState === 'playing' && ((spectrumDemand && windowVisible()) || !!webHost?.hasClients)
-  if (want && !spectrumTimer) spectrumTimer = setInterval(tickSpectrum, 16)
+  // The renderer draws at most 30 fps. Leave a little room for timer jitter.
+  if (want && !spectrumTimer) spectrumTimer = setInterval(tickSpectrum, 30)
   else if (!want && spectrumTimer) {
     clearInterval(spectrumTimer)
     spectrumTimer = null

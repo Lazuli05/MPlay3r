@@ -32,22 +32,31 @@ const bars: Visualizer = {
   name: 'Bars',
   draw(ctx, w, h, all, c, state) {
     ctx.clearRect(0, 0, w, h)
-    const bands = resample(all, settings.vizBars)
+    const bands = resample(all, settings.vizBars, state)
     const n = bands.length
     const gap = Math.max(2, Math.round(w / n / 4.5))
     const bw = (w - gap * (n - 1)) / n
     ctx.fillStyle = gradient(state, ctx, 'bars', 0, h, 0, 0, c)
     // Glow: a soft wider copy underneath (canvas shadowBlur is far costlier).
     ctx.globalAlpha = 0.22
-    for (let i = 0; i < n; i++) {
-      const bh = Math.max(2, bands[i] * h * 0.92)
-      roundRect(ctx, i * (bw + gap) - 2, h - bh - 2, bw + 4, bh + 2, Math.min(bw / 2 + 2, 6))
+    // Batch non-overlapping rectangles. On narrow screens paint alternate
+    // glows separately so their overlapping edges still blend.
+    const stride = gap < 4 ? 2 : 1
+    for (let start = 0; start < stride; start++) {
+      ctx.beginPath()
+      for (let i = start; i < n; i += stride) {
+        const bh = Math.max(2, bands[i] * h * 0.92)
+        roundRect(ctx, i * (bw + gap) - 2, h - bh - 2, bw + 4, bh + 2, Math.min(bw / 2 + 2, 6))
+      }
+      ctx.fill()
     }
     ctx.globalAlpha = 1
+    ctx.beginPath()
     for (let i = 0; i < n; i++) {
       const bh = Math.max(2, bands[i] * h * 0.92)
       roundRect(ctx, i * (bw + gap), h - bh, bw, bh, Math.min(bw / 2, 4))
     }
+    ctx.fill()
   }
 }
 
@@ -57,14 +66,16 @@ const trail: Visualizer = {
     // The trail is redrawn from recent frames each time. (Fading the canvas
     // in place never quite reaches zero and leaves a haze with hard edges.)
     ctx.clearRect(0, 0, w, h)
-    const history = (state.history ??= []) as Float32Array[]
+    if (state.width !== w || state.height !== h) {
+      state.width = w
+      state.height = h
+      state.history = []
+    }
+    const history = state.history as Path2D[]
     // Settings > Trail length: how many recent frames are kept; older ones are fainter.
-    // Old frames' arrays are reused rather than allocating a new one each frame.
-    let slot: Float32Array | undefined
-    while (history.length >= Math.max(1, settings.vizTrail)) slot = history.shift()
-    if (!slot || slot.length !== bands.length) slot = new Float32Array(bands.length)
-    slot.set(bands)
-    history.push(slot)
+    // Build each curve once, then reuse it as it fades.
+    while (history.length >= Math.max(1, settings.vizTrail)) history.shift()
+    history.push(line(w, h, bands))
 
     ctx.strokeStyle = gradient(state, ctx, 'trail', 0, 0, w, 0, c)
     ctx.lineJoin = 'round'
@@ -77,44 +88,42 @@ const trail: Visualizer = {
         // Glow: a wide faint stroke under the line.
         ctx.globalAlpha = 0.25
         ctx.lineWidth = 7
-        line(ctx, w, h, history[f])
-        ctx.stroke()
+        ctx.stroke(history[f])
       }
       ctx.globalAlpha = newest ? 1 : age * age * 0.45
       ctx.lineWidth = newest ? 2.2 : 1.4
-      line(ctx, w, h, history[f])
-      ctx.stroke()
+      ctx.stroke(history[f])
     }
     ctx.globalAlpha = 1
   }
 }
 
-function line(ctx: CanvasRenderingContext2D, w: number, h: number, bands: Float32Array): void {
+function line(w: number, h: number, bands: Float32Array): Path2D {
   const n = bands.length
   const x = (i: number): number => (i / (n - 1)) * w
   const y = (i: number): number => h - 4 - bands[i] * (h - 10)
-  ctx.beginPath()
+  const ctx = new Path2D()
   ctx.moveTo(x(0), y(0))
   for (let i = 1; i < n - 1; i++) {
     ctx.quadraticCurveTo(x(i), y(i), (x(i) + x(i + 1)) / 2, (y(i) + y(i + 1)) / 2)
   }
   ctx.lineTo(x(n - 1), y(n - 1))
+  return ctx
 }
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
-  ctx.beginPath()
   ctx.roundRect(x, y, w, h, [r, r, 0, 0])
-  ctx.fill()
 }
 
 export const VISUALIZERS: Record<VizVariant, Visualizer> = { bars, trail }
 export const VIZ_ORDER: VizVariant[] = ['bars', 'trail']
 
 /** Averages the analyser's bands down (or spreads them up) to `n` bars. */
-function resample(bands: Float32Array, n: number): Float32Array {
+function resample(bands: Float32Array, n: number, state: Record<string, unknown>): Float32Array {
   const m = bands.length
   if (!n || n === m) return bands
-  const out = new Float32Array(n)
+  let out = state.bars as Float32Array | undefined
+  if (out?.length !== n) state.bars = out = new Float32Array(n)
   for (let i = 0; i < n; i++) {
     const a = (i * m) / n
     const b = ((i + 1) * m) / n

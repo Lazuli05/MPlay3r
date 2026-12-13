@@ -521,7 +521,7 @@
   border-radius: inherit;
   background: #fff;
   box-shadow: 0 0 8px rgb(var(--album-accent) / 0.8);
-  opacity: clamp(0, calc(var(--level, 0) * var(--n) - var(--i)), 1);
+  opacity: var(--lit, 0);
 }
 
 /* ---- Pages ---- */

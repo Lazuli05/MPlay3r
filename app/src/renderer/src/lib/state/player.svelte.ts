@@ -24,11 +24,12 @@ const IDLE: EngineStatus = {
 
 class Player {
   info = $state<EngineInfo | null>(null)
-  status = $state<EngineStatus>(IDLE)
+  // Status arrives as complete snapshots, including frequent position updates.
+  status = $state.raw<EngineStatus>(IDLE)
   meta = $state<TrackMeta | null>(null)
   palette = $state<Palette>(NEUTRAL)
   queue = $state<string[]>([])
-  /** Spectrum bands 0..1, updated ~60 times a second while playing. Not reactive on purpose: canvases read it each frame. */
+  /** Spectrum bands 0..1. Not reactive on purpose: canvases read them each frame. */
   bands: Float32Array = new Float32Array(SPECTRUM_BANDS)
   /** Beat levels 0..1, decaying after each hit. Not reactive; read per frame. */
   kick = 0
@@ -36,16 +37,14 @@ class Player {
 
   playing = $derived(this.status.state === 'playing')
   hasTrack = $derived(this.status.path !== null)
-  /** The audio format, e.g. "FLAC · 24-bit / 96 kHz · Exclusive". */
+  /** Compact source label, e.g. "FLAC" or "MP3 320 kbps". */
   quality = $derived.by(() => {
     const fmt = this.status.format
     if (!fmt) return ''
-    const parts = [fmt.codec.toUpperCase()]
-    const khz = fmt.sampleRate / 1000
-    const rate = `${Number.isInteger(khz) ? khz : khz.toFixed(1)} kHz`
-    parts.push(fmt.bitsPerSample ? `${fmt.bitsPerSample}-bit / ${rate}` : rate)
-    if (this.status.output?.exclusive) parts.push('Exclusive')
-    return parts.join(' · ')
+    const codec = fmt.codec.toUpperCase()
+    if (codec !== 'MP3' || this.meta?.path !== this.status.path) return codec
+    const kbps = this.meta?.bitrateKbps
+    return kbps && kbps > 0 ? `MP3 ${kbps} kbps` : codec
   })
 
   /** The queue in the order it was given, for turning shuffle back off. */
@@ -55,6 +54,7 @@ class Player {
   private resumeAt: { path: string; secs: number } | null = null
   private kickAvg = 0
   private snareAvg = 0
+  private lastBeatTime = 0
   private queueReplacedListeners = new Set<() => void>()
   private manualNavListeners = new Set<() => void>()
 
@@ -176,8 +176,11 @@ class Player {
     }
     const meta = await bridge.meta(path)
     if (this.metaFor !== path) return
+    const sameCover = this.meta?.cover === meta.cover
     this.meta = meta
-    this.palette = await paletteFromImage(meta.cover)
+    if (sameCover) return
+    const palette = await paletteFromImage(meta.cover)
+    if (this.meta?.cover === meta.cover) this.palette = palette
   }
 
   /** Onset detection: a band is "hit" when it jumps above its running average. */
@@ -191,12 +194,18 @@ class Player {
     }
     const low = avg(0, 0.1)
     const mid = avg(0.38, 0.62)
-    this.kickAvg += (low - this.kickAvg) * 0.08
-    this.snareAvg += (mid - this.snareAvg) * 0.08
+    // Keep the original 60 Hz response across different spectrum update rates.
+    const now = performance.now()
+    const steps = this.lastBeatTime ? Math.max(0.25, Math.min(4, (now - this.lastBeatTime) * 0.06)) : 1
+    this.lastBeatTime = now
+    const blend = 1 - Math.pow(0.92, steps)
+    const decay = Math.pow(0.86, steps)
+    this.kickAvg += (low - this.kickAvg) * blend
+    this.snareAvg += (mid - this.snareAvg) * blend
     const kickHit = Math.max(0, (low - this.kickAvg) * 6)
     const snareHit = Math.max(0, (mid - this.snareAvg) * 7)
-    this.kick = Math.min(1, Math.max(this.kick * 0.86, kickHit))
-    this.snare = Math.min(1, Math.max(this.snare * 0.86, snareHit))
+    this.kick = Math.min(1, Math.max(this.kick * decay, kickHit))
+    this.snare = Math.min(1, Math.max(this.snare * decay, snareHit))
   }
 
   async open(): Promise<void> {

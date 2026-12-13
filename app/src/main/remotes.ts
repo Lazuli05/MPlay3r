@@ -6,6 +6,7 @@ import { readFile, rename, writeFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { FeatureInput } from '@shared/dj/recommend'
 import type { TrackMeta } from '@shared/meta'
+import { coverDataUrl } from './meta'
 import { cleanUrl, probeServer, RemoteLibrary, splitRemotePath, type RemoteSource, type RemoteStatus } from '@shared/remote'
 
 const POLL_MS = 5 * 60_000
@@ -140,7 +141,7 @@ async function dataUrl(url: string): Promise<string | null> {
     const res = await fetch(url)
     if (!res.ok) return null
     const type = res.headers.get('content-type') ?? 'image/jpeg'
-    return `data:${type};base64,${Buffer.from(await res.arrayBuffer()).toString('base64')}`
+    return coverDataUrl(Buffer.from(await res.arrayBuffer()), type)
   } catch {
     return null
   }

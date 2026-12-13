@@ -8,6 +8,7 @@ export interface LyricLine {
 
 export interface TrackMeta {
   path: string
+  bitrateKbps?: number
   title: string
   artist: string | null
   album: string | null

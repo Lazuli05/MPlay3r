@@ -1,6 +1,5 @@
 <script lang="ts">
-  // Kick and snare levels as rising segments. Updated straight on the element
-  // every frame through CSS variables, so it costs no re-renders.
+  // Kick and snare levels as rising segments.
   import { onMount } from 'svelte'
   import { player, useSpectrum } from '../../state/player.svelte'
   import { onFrame } from '../../ui/frameClock'
@@ -18,17 +17,24 @@
   }
 
   onMount(() => {
-    // Every write here restyles, lays out and recomposites the whole window, so
-    // it was the app's biggest CPU cost when written every display refresh.
-    // Now it runs on the window's shared ~30 fps clock (so it lands in the same
-    // frames as the visualizer and other meters) and writes only when what is
-    // shown changes (snapped to quarter segments).
-    const steps = segments * 4
+    // Avoid invalidating every segment via a shared inherited CSS variable.
+    // Only the segments crossed by the moving edge need a new opacity.
+    const levels = new WeakMap<Element, number>()
+    function paint(meter: Element | null, value: number): void {
+      if (!meter) return
+      const level = Math.round(value * segments * 4) / 4
+      const old = levels.get(meter) ?? 0
+      if (level === old) return
+      levels.set(meter, level)
+      const end = Math.ceil(Math.max(old, level))
+      for (let i = Math.floor(Math.min(old, level)); i < end; i++) {
+        const segment = meter.children[i] as HTMLElement
+        segment.style.setProperty('--lit', String(Math.max(0, Math.min(1, level - i))))
+      }
+    }
     let last = 0
     let kick = 0
     let snare = 0
-    let shownL = -1
-    let shownR = -1
     let onScreen = true
     let release: (() => void) | null = null
     /** Fast attack, slower release; rates are per 60 Hz frame, scaled to the real step. */
@@ -36,7 +42,6 @@
       const rate = target > shown ? 0.6 : 0.18
       return shown + (target - shown) * (1 - Math.pow(1 - rate, frames))
     }
-    const snap = (v: number): number => Math.round(v * steps) / steps
     let unsub: (() => void) | null = null
     const schedule = (): void => {
       unsub ??= onFrame((now) => {
@@ -56,16 +61,10 @@
       kick = ease(kick, live ? player.kick : 0, frames)
       snare = ease(snare, live ? player.snare : 0, frames)
       if (!live && kick < 0.002 && snare < 0.002) kick = snare = 0
-      const l = snap(kick)
-      const r = snap(snare)
-      if (l !== shownL || r !== shownR) {
-        shownL = l
-        shownR = r
-        if (side === 'both') {
-          el.style.setProperty('--level-l', String(l))
-          el.style.setProperty('--level-r', String(r))
-        } else el.style.setProperty('--level', String(side === 'left' ? l : r))
-      }
+      if (side === 'both') {
+        paint(el.querySelector('.beat-left'), kick)
+        paint(el.querySelector('.beat-right'), snare)
+      } else paint(el, side === 'left' ? kick : snare)
       // Stop once silent and settled; sync() restarts on playback.
       if (live || kick || snare) return true
       last = 0
@@ -119,8 +118,8 @@
   onclick={cycle}
 >
   {#if side === 'both'}
-    {#if settings.beatKick}<span class="beat-half beat-left" style="--level: var(--level-l)">{@render meter(segments)}</span>{/if}
-    {#if settings.beatSnare}<span class="beat-half beat-right" style="--level: var(--level-r)">{@render meter(segments)}</span>{/if}
+    {#if settings.beatKick}<span class="beat-half beat-left">{@render meter(segments)}</span>{/if}
+    {#if settings.beatSnare}<span class="beat-half beat-right">{@render meter(segments)}</span>{/if}
   {:else}
     {@render meter(segments)}
   {/if}
