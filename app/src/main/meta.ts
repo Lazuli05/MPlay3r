@@ -4,7 +4,7 @@ import { readFile, readdir } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
 import { nativeImage } from 'electron'
 import { createHash } from 'node:crypto'
-import { parseFile } from 'music-metadata'
+import { readAudio } from './audioInfo'
 import { parseLrc, titleFromPath, type LyricLine, type TrackMeta } from '@shared/meta'
 
 const COVER_NAMES = ['cover', 'folder', 'front', 'album', 'albumart']
@@ -38,8 +38,8 @@ export async function readTrackMeta(path: string): Promise<TrackMeta> {
   }
 
   try {
-    const { common, format } = await parseFile(path, { duration: false, skipPostHeaders: true })
-    if (format.bitrate) meta.bitrateKbps = Math.round(format.bitrate / 1000)
+    const { common, bitrateKbps } = await readAudio(path, false)
+    meta.bitrateKbps = bitrateKbps
     meta.title = common.title?.trim() || meta.title
     meta.artist = common.artist ?? common.artists?.join(', ') ?? null
     meta.album = common.album ?? null

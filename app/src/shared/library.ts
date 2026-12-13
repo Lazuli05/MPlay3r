@@ -2,6 +2,7 @@
 // play statistics and playlists. Built in the main process, sent to the UI.
 
 export interface LibTrack {
+  bitrateKbps?: number
   /** Stable id: hash of the path. */
   id: string
   path: string
@@ -56,6 +57,7 @@ export interface ScanProgress {
 }
 
 export interface LibrarySnapshot {
+  skipped?: Array<{ path: string; reason: string }>
   folders: string[]
   tracks: LibTrack[]
   albums: LibAlbum[]

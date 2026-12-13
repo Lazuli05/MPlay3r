@@ -1,0 +1,6 @@
+.venv/
+.dev-data/
+__pycache__/
+*.pyc
+build/
+dist/

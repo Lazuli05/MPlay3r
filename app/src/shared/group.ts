@@ -7,6 +7,8 @@ import { sha1Hex } from './sha1'
 /** A track as a scanner read it, before grouping. */
 export interface IndexedTrack extends Omit<LibTrack, 'albumId'> {
   size: number
+  audioScanVersion?: number
+  scanIssue?: string
 }
 
 /** Stable id for a path or key (first 16 hex digits of its SHA-1). */

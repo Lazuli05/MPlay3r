@@ -185,6 +185,17 @@
               {library.snap.albums.length} albums · {library.snap.tracks.length} songs{scanned ? ` · checked ${scanned}` : ""}
             {/if}
           </p>
+          {#if library.snap.skipped?.length}
+            <details>
+              <summary>{library.snap.skipped.length} empty or incomplete files skipped</summary>
+              <ul class="dj-failed-list">
+                {#each library.snap.skipped as file (file.path)}
+                  <li><span class="dj-failed-path" title={file.path}>{file.path}</span>
+                    <span class="muted small">{file.reason}</span></li>
+                {/each}
+              </ul>
+            </details>
+          {/if}
         </section>
 
         <RemoteLibraries />

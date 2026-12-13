@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>MPlay3r Tagger</title>
+  <link rel="icon" href="tagger.png" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="style.css?v=3" />
+</head>
+<body>
+  <div id="app">
+    <header class="toolbar">
+      <div class="brand"><img class="logo" src="tagger.png" alt="" /> MPlay3r <b>Tagger</b></div>
+      <nav class="tabs" id="tabs">
+        <button data-tab="tagger" class="on">Tagger</button>
+        <button data-tab="soulseek">Soulseek <span class="dot" id="slsk-dot"></span></button>
+      </nav>
+      <div class="tools" id="tagger-tools">
+        <button class="tool" data-act="add-folder" title="Add a folder (Ctrl+O)">＋ Folder</button>
+        <button class="tool" data-act="add-files" title="Add files">＋ Files</button>
+        <span class="sep"></span>
+        <button class="tool" data-act="lookup" title="Look up the selection online (Ctrl+L)">⌕ Lookup</button>
+        <button class="tool" data-act="cancel-lookup" title="Stop lookups">■</button>
+        <span class="sep"></span>
+        <button class="tool primary" data-act="save" title="Save the selection (Ctrl+S)">⤓ Save</button>
+        <button class="tool caret" data-act="save-menu" title="Save only some parts">▾</button>
+        <span class="sep"></span>
+        <button class="tool" data-act="remove" title="Remove from the tagger (Delete)">✕ Remove</button>
+      </div>
+      <div class="spacer"></div>
+      <button class="tool ghost" data-act="history" title="Saved changes and undo">↺ History</button>
+      <button class="tool ghost" data-act="settings" title="Settings">⚙</button>
+    </header>
+
+    <main id="view-tagger" class="view on">
+      <section class="panes" id="panes">
+        <div class="pane" id="pane-files">
+          <div class="pane-head">
+            <h2>Files</h2><span class="count" id="files-count"></span>
+            <div class="spacer"></div>
+            <input class="filter" id="files-filter" placeholder="Filter" />
+          </div>
+          <div class="tree" id="files-tree" tabindex="0"></div>
+        </div>
+        <div class="vsplit" data-split="v"></div>
+        <div class="pane" id="pane-albums">
+          <div class="pane-head">
+            <h2>Albums</h2><span class="count" id="albums-count"></span>
+            <div class="spacer"></div>
+            <input class="filter" id="albums-filter" placeholder="Filter" />
+          </div>
+          <div class="tree" id="albums-tree" tabindex="0"></div>
+        </div>
+      </section>
+      <div class="hsplit" data-split="h"></div>
+      <section class="details" id="details"></section>
+    </main>
+
+    <main id="view-soulseek" class="view">
+      <section class="slsk-main">
+        <div class="slsk-search">
+          <div class="seg" id="slsk-mode">
+            <button data-mode="song">Song</button>
+            <button data-mode="album">Album</button>
+          </div>
+          <input id="slsk-q" placeholder="Artist - Title" autocomplete="off" spellcheck="false" />
+          <div class="seg" id="slsk-want">
+            <button data-want="flac">FLAC</button>
+            <button data-want="mp3">MP3 320</button>
+            <button data-want="either">Either</button>
+          </div>
+          <button class="tool" id="slsk-search-btn">Search</button>
+          <button class="tool primary" id="slsk-best-btn" title="Search and download the best match">⚡ Get best</button>
+          <button class="tool ghost" id="slsk-list-btn" title="Get the best match for a whole list of songs">☰ List…</button>
+        </div>
+        <div class="slsk-results-head">
+          <span id="slsk-summary" class="muted">Search for a song. “Get best” picks the best FLAC or MP3 320 automatically, downloads it, looks it up and puts it in the tagger.</span>
+          <div class="spacer"></div>
+          <label class="check" id="slsk-group-wrap"><input type="checkbox" id="slsk-group" checked /> Group by folder</label>
+          <label class="check" id="slsk-complete-wrap" hidden><input type="checkbox" id="slsk-complete" checked /> Whole tracklist only</label>
+          <label class="check"><input type="checkbox" id="slsk-showall" /> Show other formats</label>
+        </div>
+        <div class="slsk-results" id="slsk-results"></div>
+      </section>
+      <aside class="slsk-side">
+        <div class="card" id="slsk-account"></div>
+        <div class="pane-head"><h2>Downloads</h2><div class="spacer"></div>
+          <button class="tool ghost small" id="slsk-clear">Clear finished</button></div>
+        <div class="downloads" id="slsk-downloads"></div>
+      </aside>
+    </main>
+
+    <footer class="statusbar">
+      <span id="status-text"></span>
+      <div class="spacer"></div>
+      <span id="queue-text"></span>
+    </footer>
+  </div>
+
+  <div id="modal-root"></div>
+  <div id="menu-root"></div>
+  <div id="toasts"></div>
+  <audio id="preview" preload="none"></audio>
+  <script type="module" src="app.js?v=3"></script>
+</body>
+</html>

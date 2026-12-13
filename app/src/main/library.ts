@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { watch, type FSWatcher } from 'node:fs'
 import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { extname, join, relative, sep } from 'node:path'
-import { parseFile } from 'music-metadata'
+import { emptyAudio, isFrameAudio, readAudio } from './audioInfo'
 import {
   AUDIO_EXTENSIONS,
   type LibAlbum,
@@ -40,6 +40,7 @@ export class Library extends EventEmitter {
   private plays: Record<string, PlayStat> = {}
   private playlists: Playlist[] = []
   private scannedAt: number | null = null
+  private skipped: IndexedTrack[] = []
   private progress: ScanProgress = { running: false, done: 0, total: 0, current: null }
   private scanQueued = false
   private saveTimers = new Map<string, NodeJS.Timeout>()
@@ -138,6 +139,7 @@ export class Library extends EventEmitter {
     return {
       folders: [...this.folders],
       tracks: this.tracks,
+      skipped: this.skipped.map(t => ({ path: t.path, reason: t.scanIssue! })),
       albums: this.albums,
       plays: this.plays,
       playlists: this.playlists,
@@ -160,6 +162,11 @@ export class Library extends EventEmitter {
   /** Raw file size in bytes (used to keep music.db in step with index.json). */
   fileSize(path: string): number {
     return this.indexed.get(path)?.size ?? 0
+  }
+
+  // Keep these rows in music.db so a partial download doesn't erase play history.
+  skippedTracks(): IndexedTrack[] {
+    return this.skipped
   }
 
   private changed(): void {
@@ -295,7 +302,8 @@ export class Library extends EventEmitter {
 
       const todo = files.filter((f) => {
         const old = this.indexed.get(f.path)
-        return !old || old.size !== f.size || old.mtime !== f.mtime
+        return !old || old.size !== f.size || old.mtime !== f.mtime ||
+          (isFrameAudio(f.path) && old.audioScanVersion !== 1)
       })
       const hadChanges = removed.length > 0 || todo.length > 0 || this.scannedAt === null
       this.setProgress({ running: true, done: 0, total: todo.length, current: null })
@@ -364,7 +372,9 @@ export class Library extends EventEmitter {
   // ---- grouping ----
 
   private rebuild(): void {
-    const { tracks, albums } = groupAlbums([...this.indexed.values()])
+    const local = [...this.indexed.values()]
+    this.skipped = local.filter(t => t.scanIssue)
+    const { tracks, albums } = groupAlbums(local.filter(t => !t.scanIssue))
     for (const r of this.remote) {
       const g = groupAlbums(r.tracks, r.scope)
       tracks.push(...g.tracks)
@@ -454,8 +464,9 @@ async function readTrack(path: string, size: number, mtime: number): Promise<Ind
     mtime,
     size
   }
+  if (size === 0) return { ...base, scanIssue: emptyAudio, audioScanVersion: 1 }
   try {
-    const { common, format } = await parseFile(path, { duration: false, skipCovers: true, skipPostHeaders: true })
+    const { common, duration, bitrateKbps, issue } = await readAudio(path, true, size)
     return {
       ...base,
       title: common.title?.trim() || base.title,
@@ -466,7 +477,7 @@ async function readTrack(path: string, size: number, mtime: number): Promise<Ind
       discNo: common.discNumber ?? null,
       year: common.year ?? null,
       genre: common.genres?.length ? common.genres.join('; ') : null,
-      duration: format.duration ?? 0
+      duration, bitrateKbps, scanIssue: issue, audioScanVersion: 1
     }
   } catch {
     return base

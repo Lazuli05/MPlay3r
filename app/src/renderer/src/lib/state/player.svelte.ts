@@ -42,9 +42,9 @@ class Player {
     const fmt = this.status.format
     if (!fmt) return ''
     const codec = fmt.codec.toUpperCase()
-    if (codec !== 'MP3' || this.meta?.path !== this.status.path) return codec
+    if (!['MP3', 'FLAC'].includes(codec) || this.meta?.path !== this.status.path) return codec
     const kbps = this.meta?.bitrateKbps
-    return kbps && kbps > 0 ? `MP3 ${kbps} kbps` : codec
+    return kbps && kbps > 0 ? `${codec} ${kbps} kbps` : codec
   })
 
   /** The queue in the order it was given, for turning shuffle back off. */

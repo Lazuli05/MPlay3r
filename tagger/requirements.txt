@@ -1,0 +1,6 @@
+pywebview>=6.2,<7
+mutagen>=1.48,<2
+Pillow>=13,<14
+requests>=2.34,<3
+keyring>=25,<26
+aioslsk>=1.7,<2

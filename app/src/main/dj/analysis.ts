@@ -23,6 +23,8 @@ export class DjAnalysis extends EventEmitter {
   private syncing = false
   private resyncNeeded = false
   private closed = false
+  private skipped = new Set<string>()
+  private retried = new Set<string>()
 
   constructor(
     private readonly native: NativeDj,
@@ -114,7 +116,9 @@ export class DjAnalysis extends EventEmitter {
     this.syncing = true
     try {
       // Library servers analyse their own tracks.
-      const rows: NativeTrackRow[] = snap.tracks.filter((t) => !isRemotePath(t.path)).map((t) => ({
+      const skipped = this.library.skippedTracks()
+      this.skipped = new Set(skipped.map(t => t.path))
+      const rows: NativeTrackRow[] = [...snap.tracks, ...skipped].filter((t) => !isRemotePath(t.path)).map((t) => ({
         path: t.path,
         title: t.title,
         artist: t.artist ?? undefined,
@@ -154,7 +158,15 @@ export class DjAnalysis extends EventEmitter {
   private async enqueuePending(): Promise<void> {
     if (!this.native.available || !this.analyzer || this.closed) return
     try {
-      const pending = await this.native.pendingAnalysis(this.dbPath)
+      const paths = new Set(await this.native.pendingAnalysis(this.dbPath))
+      // Retry stale failures once per session without clearing successful analyses.
+      for (const row of this.features) {
+        if (row.error && !this.retried.has(row.path) && !this.skipped.has(row.path)) {
+          paths.add(row.path)
+          this.retried.add(row.path)
+        }
+      }
+      const pending = [...paths].filter(path => !this.skipped.has(path))
       if (pending.length > 0) {
         this.running = true
         this.analyzer.add(pending)
@@ -169,7 +181,7 @@ export class DjAnalysis extends EventEmitter {
   /** Moves important tracks (current queue, seed album) to the front of the analysis queue. */
   prioritise(paths: string[]): void {
     if (!this.analyzer || paths.length === 0) return
-    this.analyzer.prioritise(paths)
+    this.analyzer.prioritise(paths.filter(path => !this.skipped.has(path)))
   }
 
   /** Triggers analysis immediately; when `force` is true, clears cached features first. */
