@@ -26,11 +26,14 @@
 
 ## Install
 
-Download `MPlay3r-<version>-portable.exe` from the [latest release](https://github.com/Lazuli05/MPlay3r/releases/latest) and run it. Nothing needs installing. Add your music folders in Settings.
+Choose a Windows x64 download from the [latest release](https://github.com/Lazuli05/MPlay3r/releases/latest).
+
+- **Installer** — Run `MPlay3r-<version>-installer.exe` to install for your Windows account. It adds a desktop shortcut and a Start Menu entry you can find by searching for MPlay3r. To update, close the player and run the newer installer. It replaces the installed copy and keeps your library and settings.
+- **Portable** — Run `MPlay3r-<version>-portable.exe` directly. When switching to the installer, you can delete old portable EXEs yourself.
 
 The exe isn't code-signed, so Windows SmartScreen may warn you the first time. Choose **More info → Run anyway**.
 
-**Android:** install `MPlay3r-<version>-release.apk` from the same release. Android asks you to allow installs from your browser or file manager first.
+**Android:** install the APK from [v0.2.4](https://github.com/Lazuli05/MPlay3r/releases/tag/v0.2.4) or a newer release that includes one. Android asks you to allow installs from your browser or file manager first.
 
 **Library server:** see [server/README.md](server/README.md) for setting it up on a Raspberry Pi.
 
@@ -41,10 +44,12 @@ You need Node and Rust (with the MSVC toolchain on Windows).
 ```
 cd app
 npm install
-npm run dist        # portable exe in app/dist
+npm run dist        # Windows x64 installer and portable EXEs in app/dist on Windows
 npm run dist:fast   # unpacked build in app/dist/win-unpacked, for testing
 npm run dev:web     # browser preview at http://localhost:5180
 ```
+
+For Windows releases, keep the app ID (`app.mplay3r`), package name (`mplay3r`), and per-user install scope stable so the installer recognizes the previous version. Upload both EXEs from `app/dist` to the release.
 
 ## Project layout
 

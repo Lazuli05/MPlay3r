@@ -71,6 +71,12 @@
     "win": {
       "target": [
         {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
           "target": "portable",
           "arch": [
             "x64"
@@ -78,6 +84,16 @@
         }
       ],
       "icon": "build/icon.png"
+    },
+    "nsis": {
+      "artifactName": "MPlay3r-${version}-installer.${ext}",
+      "oneClick": true,
+      "perMachine": false,
+      "createStartMenuShortcut": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "MPlay3r",
+      "uninstallDisplayName": "MPlay3r",
+      "deleteAppDataOnUninstall": false
     },
     "portable": {
       "artifactName": "MPlay3r-${version}-portable.${ext}"
