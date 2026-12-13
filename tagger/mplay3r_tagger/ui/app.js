@@ -23,7 +23,7 @@ const S = {
   sel: new Set(),           // selected track ids
   selNodes: new Set(),      // selected node ids (folders / album groups) for highlighting
   anchor: null,
-  closedFiles: new Set(),
+  openFiles: new Set(),
   openAlbums: new Set(),
   filterFiles: '',
   filterAlbums: '',
@@ -182,13 +182,13 @@ function renderTrees () {
   } else {
     ft.innerHTML = MODEL.files.map((g) => {
       const f = g.folder
-      const open = !S.closedFiles.has(g.id)
+      const open = S.openFiles.has(g.id)
       const sel = S.selNodes.has(g.id)
       const head = `<div class="row group ${sel ? 'sel' : ''}" data-node="${esc(g.id)}" data-folder="${esc(f.id)}">
         <span class="tw ${open ? 'open' : ''}" data-toggle="files">▶</span>
         <span class="ico">${f.origin === 'soulseek' ? '⇣' : '▤'}</span>
         <span class="name" title="${esc(f.folder)}">${esc(f.origin === 'soulseek' ? 'Soulseek · ' + f.name : f.name)}</span>
-        <span class="sub">${g.all.length}</span><span class="grow"></span>${statusBadge(f)}</div>`
+        <span class="sub">${g.all.length}</span><span class="grow"></span>${statusBadge(f)}${foldParts(g.all)}</div>`
       if (!open) return head
       return head + g.tracks.map((t) => trackRow(t, 1, true)).join('')
     }).join('')
@@ -274,7 +274,7 @@ function onTreeClick (ev) {
   if (!row) { if (!ev.ctrlKey) { S.sel.clear(); S.selNodes.clear(); render() } return }
   if (tog) {
     const id = row.dataset.node
-    if (tog.dataset.toggle === 'files') S.closedFiles.has(id) ? S.closedFiles.delete(id) : S.closedFiles.add(id)
+    if (tog.dataset.toggle === 'files') S.openFiles.has(id) ? S.openFiles.delete(id) : S.openFiles.add(id)
     else S.openAlbums.has(id) ? S.openAlbums.delete(id) : S.openAlbums.add(id)
     render()
     return
@@ -302,9 +302,10 @@ function onTreeClick (ev) {
 function onTreeDbl (ev) {
   const row = ev.target.closest('.row')
   if (!row || ev.target.closest('[data-toggle]')) return
-  if (row.dataset.node && ev.currentTarget.id === 'albums-tree') {
+  if (row.dataset.node) {
     const id = row.dataset.node
-    S.openAlbums.has(id) ? S.openAlbums.delete(id) : S.openAlbums.add(id)
+    const set = ev.currentTarget.id === 'albums-tree' ? S.openAlbums : S.openFiles
+    set.has(id) ? set.delete(id) : set.add(id)
     render()
   } else if (row.dataset.track) {
     togglePreview(row.dataset.track)
@@ -712,13 +713,13 @@ function openSettings (section = 'tagging') {
       ${cb('embed_lyrics', 'Embed lyrics in the file')}`,
     files: `${cb('rename_files', 'Rename files')}
       ${txt('file_template', 'File name', 'Tokens: {track:02} {track} {disc} {title} {artist} {album} {albumartist} {year} {genre}')}
-      ${cb('move_files', 'Move files into the library folder', 'Files are saved to Library / folder pattern / file name. Soulseek downloads always move there.')}
+      ${cb('move_files', 'Move files into the library folder', 'Files are saved to Library / folder pattern / file name. Files in the Untagged folder always move there.')}
       ${txt('library_dir', 'Library folder', '', s, 'library_dir', '<button class="tool" data-pick="library_dir">Browse…</button>')}
       ${txt('folder_template', 'Folder pattern', 'Use / for subfolders, e.g. {albumartist}/{album} ({year})')}
       ${cb('rename_folders', 'When not moving: rename album folders in place')}
       ${txt('folder_rename_template', 'Folder name', '')}
       <div class="setting"><label>Example</label><span class="preview-path" id="path-preview"></span></div>`,
-    soulseek: `${txt('download_dir', 'Download folder', `Files wait here until they’re saved into the library. Default: ${esc(S.defaultDownloadDir)}`, s.soulseek, 'soulseek.download_dir', '<button class="tool" data-pick="soulseek.download_dir">Browse…</button>')}
+    soulseek: `${txt('download_dir', 'Untagged folder', `Downloads wait here, and open in the tagger at startup, until Save moves them into the library. Default: ${esc(S.defaultDownloadDir)}`, s.soulseek, 'soulseek.download_dir', '<button class="tool" data-pick="soulseek.download_dir">Browse…</button>')}
       <div class="setting"><label>Preferred format</label><select data-k="soulseek.preferred_format">${[['flac', 'FLAC'], ['mp3', 'MP3 320'], ['either', 'Either (FLAC first)']].map(([v, l]) => `<option value="${v}" ${s.soulseek.preferred_format === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       ${cb('auto_lookup', 'Look up finished downloads automatically', '', s.soulseek, 'soulseek.auto_lookup')}
       ${cb('auto_save', 'Save confident matches automatically', 'Tags, cover, lyrics and the move into the library happen without you pressing Save when the match is 80% or better.', s.soulseek, 'soulseek.auto_save')}
@@ -1034,7 +1035,6 @@ function onEvents (list) {
       case 'folder': {
         const had = S.folders.has(payload.id)
         S.folders.set(payload.id, payload)
-        if (!had && payload.origin === 'soulseek') S.closedFiles.delete('f:' + payload.id)
         tree = true
         break
       }

@@ -36,7 +36,7 @@ def default_music_dir() -> str:
 class SoulseekSettings:
     username: str = ""
     listen_port: int = 60000
-    download_dir: str = ""          # where files land while downloading; default <library>/_Soulseek
+    download_dir: str = ""          # the Untagged folder: downloads wait here until Save moves them into the library; default ~/Downloads/Untagged
     share_library: bool = False     # share the library folder with other Soulseek users
     upload_slots: int = 2
     preferred_format: str = "flac"  # flac | mp3 | either

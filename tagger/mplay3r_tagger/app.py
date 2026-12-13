@@ -26,7 +26,19 @@ from .writer import Journal, WriteQueue, build_job, run_job
 
 
 def default_download_dir() -> str:
-    return str(Path.home() / "Downloads" / "Soulseek")
+    return str(Path.home() / "Downloads" / "Untagged")
+
+
+def old_download_dir() -> Path:
+    return Path.home() / "Downloads" / "Soulseek"
+
+
+def _inside(path: str, root: str) -> bool:
+    try:
+        return os.path.commonpath([os.path.normcase(os.path.abspath(path)),
+                                   os.path.normcase(os.path.abspath(root))]) == os.path.normcase(os.path.abspath(root))
+    except ValueError:
+        return False
 
 
 class Controller:
@@ -52,6 +64,7 @@ class Controller:
         self.writer = WriteQueue(self.journal, lambda: self.emit("queue", self.writer.state()), self._job_done)
         self.slsk = Soulseek(self.emit, self._download_done)
         self.slsk.on_album_complete = self._album_done
+        self.untagged_loaded = False
         threading.Thread(target=self._event_pump, name="events", daemon=True).start()
         threading.Thread(target=self._lookup_loop, name="lookup-worker", daemon=True).start()
 
@@ -145,9 +158,45 @@ class Controller:
         with self.scan_lock:
             return self._merge_scan(groups, origin, hints, auto, album)
 
+    @property
+    def untagged_dir(self) -> str:
+        return self.settings.soulseek.download_dir or default_download_dir()
+
+    def load_untagged(self) -> None:
+        """List whatever is waiting in the Untagged folder. Files there always move
+        into the library on Save, even after the tagger was closed and reopened."""
+        if self.untagged_loaded:
+            return
+        self.untagged_loaded = True
+        root = Path(self.untagged_dir)
+        old = old_download_dir()
+        if not self.settings.soulseek.download_dir and old.is_dir() and not _inside(str(old), str(root)):
+            # Downloads from before the Untagged folder existed.
+            root.mkdir(parents=True, exist_ok=True)
+            for item in list(old.iterdir()):
+                if not (root / item.name).exists():
+                    try:
+                        shutil.move(str(item), str(root / item.name))
+                    except OSError:
+                        pass
+            try:
+                old.rmdir()
+            except OSError:
+                pass
+        if root.is_dir():
+            ids = self.add_paths([str(root)])
+            if ids:
+                self.toast(f"Loaded {len(ids)} folder(s) from Untagged")
+
     def _merge_scan(self, groups, origin, hints, auto, album):
         added_ids, new_tracks = [], {}
+        untagged = self.untagged_dir
         for folder, files in groups.items():
+            src, is_album = origin, album
+            if not src and _inside(folder, untagged):
+                # Loose songs sit in the Untagged root; albums get their own folder.
+                src = "soulseek"
+                is_album = os.path.normcase(os.path.abspath(folder)) != os.path.normcase(os.path.abspath(untagged))
             with self.lock:
                 existing = self.folders.get(folder)
                 known = {os.path.normcase(t.path) for t in existing.tracks if not t.error} if existing else set()
@@ -157,7 +206,7 @@ class Controller:
             if existing:
                 fresh = [read_track(Path(f)) for f in files]
                 for t in fresh:
-                    t.origin = origin
+                    t.origin = src
                 with self.lock:
                     retry = {os.path.normcase(t.path) for t in fresh}
                     existing.tracks[:] = [t for t in existing.tracks if os.path.normcase(t.path) not in retry]
@@ -165,8 +214,8 @@ class Controller:
                     planner.summarise(existing, self.settings)
                 fp = existing
             else:
-                fp = planner.scan_folder(folder, files, self.settings, self.lookup, origin)
-                if origin == "soulseek" and not album:
+                fp = planner.scan_folder(folder, files, self.settings, self.lookup, src)
+                if src == "soulseek" and not is_album:
                     fp.mixed = True
                 with self.lock:
                     self.folders[folder] = fp
@@ -332,7 +381,7 @@ class Controller:
         s = self.settings
         pw = password or settings_mod.get_soulseek_password(s.soulseek.username)
         shares = [s.library_dir] if s.soulseek.share_library and s.library_dir else []
-        return self.slsk.connect(s.soulseek.username, pw, s.soulseek.download_dir or default_download_dir(),
+        return self.slsk.connect(s.soulseek.username, pw, self.untagged_dir,
                                  s.soulseek.listen_port, s.soulseek.upload_slots, shares)
 
     def find_album(self, query: str) -> dict | None:
@@ -410,7 +459,7 @@ class Controller:
 
     def _album_done(self, job, files) -> None:
         """Gather the album's files (aioslsk saves them flat) into one folder, then tag it."""
-        base = self.settings.soulseek.download_dir or default_download_dir()
+        base = self.untagged_dir
         name = sanitize_component(job.title) or "Album"
         dest = Path(base) / name
         n = 2
@@ -497,6 +546,7 @@ class Api:
     # app
     def init(self):
         c = self._c
+        threading.Thread(target=c.load_untagged, name="untagged", daemon=True).start()
         return {
             "version": __version__, "settings": c.settings.to_dict(), "fields": list(FIELDS),
             "fieldLabels": FIELD_LABELS, "folders": [c.folder_view(f) for f in c.folders.values()],
