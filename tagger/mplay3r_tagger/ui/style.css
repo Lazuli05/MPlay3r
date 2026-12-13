@@ -176,7 +176,7 @@ h2 { margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-
 .part.saved { color: var(--good); }
 
 /* ---------- details ---------- */
-.details { display: grid; grid-template-columns: 250px 1fr 290px; gap: 10px; padding: 0 10px 10px; min-height: 0; }
+.details { display: grid; grid-template-columns: 250px 1fr 330px; gap: 10px; padding: 0 10px 10px; min-height: 0; }
 .dcard { background: var(--glass); border: 1px solid var(--line); border-radius: var(--radius); min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .dcard .pane-head { min-height: 34px; padding: 6px 10px; }
 .dbody { flex: 1; overflow: auto; padding: 10px; }
@@ -185,22 +185,57 @@ h2 { margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-
 .cover-box .lbl { font-size: 11px; color: var(--ink-3); font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
 .cover-img { aspect-ratio: 1; width: 100%; border-radius: 8px; object-fit: cover; background: var(--glass-2); display: grid; place-items: center; color: var(--ink-3); font-size: 11px; border: 1px solid var(--line); }
 .cover-box.use .cover-img { border-color: var(--accent-2); box-shadow: 0 0 0 1px var(--accent-2); }
+.cover-img.dim { opacity: 0.55; }
+.use-cov { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--ink-2); cursor: pointer; }
+.cover-state { font-size: 11.5px; color: var(--ink-2); line-height: 1.4; margin-top: 8px; }
+.cover-state .c-on { color: var(--accent-2); }
+.plan { display: flex; flex-direction: column; gap: 2px; }
+.step { display: flex; align-items: center; gap: 10px; padding: 5px 6px; border-radius: 7px; font-size: 12.5px; color: var(--ink-3); min-height: 30px; }
+.step.on { color: var(--ink); background: var(--glass); }
+.step .part { width: 20px; height: 20px; font-size: 11px; border: 1px solid var(--line-2); }
+.step .part.on { border-color: transparent; }
+.step-t { flex: 1; min-width: 0; }
+.step-t .target { margin-top: 3px; }
+.step input[type=checkbox] { flex: none; }
+.kv.about { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 11.5px; }
+.kv.about .path { color: var(--ink-2); font-size: 11px; }
 .cover-note { font-size: 11px; color: var(--ink-2); line-height: 1.35; }
 .cover-actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
 
-table.meta { width: 100%; border-collapse: collapse; table-layout: fixed; }
-table.meta th { text-align: left; font-size: 11px; color: var(--ink-3); font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; padding: 0 8px 6px; position: sticky; top: 0; background: #12151c; z-index: 1; }
-table.meta td { padding: 0 8px; height: 27px; border-top: 1px solid rgba(255,255,255,0.04); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-table.meta td.k { color: var(--ink-2); font-weight: 600; width: 128px; }
-table.meta td.chk { width: 26px; padding: 0 0 0 8px; }
-table.meta td.old { color: var(--ink-2); }
-table.meta tr.changed td.new { color: var(--accent); font-weight: 600; }
-table.meta tr.changed.off td.new { color: var(--ink-3); text-decoration: line-through; font-weight: 500; }
-table.meta tr.edited td.new { color: var(--mid); }
-table.meta td.new { cursor: text; }
-table.meta td.new input { width: 100%; padding: 2px 6px; height: 22px; }
-table.meta .mixed { color: var(--ink-3); font-style: italic; }
-.meta-wrap { flex: 1; overflow: auto; padding: 6px 2px 10px; }
+table.meta { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+table.meta th { text-align: left; font-size: 11px; color: var(--ink-3); font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; padding: 6px 8px; position: sticky; top: 0; background: #151820; z-index: 2; border-bottom: 1px solid var(--line); }
+table.meta td { padding: 4px 8px; height: 28px; border-top: 1px solid rgba(255,255,255,0.04); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+table.meta td.k { color: var(--ink-2); font-weight: 600; }
+table.meta td.chk { padding: 0 0 0 10px; }
+table.meta td.now { color: var(--ink-2); }
+table.meta td.after { cursor: text; }
+table.meta td.after input { width: 100%; padding: 2px 6px; height: 24px; }
+table.meta .mixed, table.meta .nil { color: var(--ink-3); font-style: italic; }
+table.meta tr.sec td { height: auto; padding: 12px 10px 5px; border-top: 0; white-space: normal; }
+table.meta tr.sec:first-child td { padding-top: 8px; }
+.sec-t { font-size: 12px; font-weight: 800; color: var(--ink); }
+.sec-n { font-size: 11px; font-weight: 800; color: var(--ink-3); margin-left: 6px; }
+.sec-note { font-size: 11.5px; color: var(--ink-3); margin-left: 10px; }
+tr.sec.will .sec-t { color: var(--accent); }
+tr.sec.sug .sec-t { color: var(--mid); }
+tr.sec.same .sec-t { color: var(--ink-2); }
+.linkish { background: none; border: 0; padding: 0 0 0 10px; color: var(--accent); font: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; }
+.linkish:hover { text-decoration: underline; }
+table.meta tr.will td { background: rgba(124, 196, 255, 0.05); }
+table.meta tr.will td.now { color: var(--ink-3); }
+table.meta tr.will td.after { color: var(--ink); font-weight: 600; }
+table.meta tr.will.remove td.after { color: var(--bad); }
+table.meta tr.will.yours td.after { color: var(--mid); }
+.kind { display: inline-block; font-size: 9.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; padding: 1px 5px; border-radius: 4px; margin-right: 8px; vertical-align: 1px; background: rgba(124,196,255,0.16); color: var(--accent); }
+.kind.add { background: rgba(111,227,161,0.15); color: var(--good); }
+.kind.remove { background: rgba(255,138,138,0.15); color: var(--bad); }
+.kind.yours { background: rgba(243,211,107,0.15); color: var(--mid); }
+table.meta tr.sug td { height: 40px; }
+table.meta tr.sug .kept { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; }
+table.meta tr.sug .suggestion { font-size: 11.5px; color: var(--mid); opacity: 0.85; overflow: hidden; text-overflow: ellipsis; }
+table.meta tr.same td.k, table.meta tr.same td.now { color: var(--ink-3); }
+table.meta tr:not(.sec):hover td { background: rgba(255,255,255,0.035); }
+.meta-wrap { flex: 1; overflow: auto; padding: 0 2px 10px; }
 .kv { display: grid; grid-template-columns: 96px 1fr; gap: 4px 10px; font-size: 12px; }
 .kv .k { color: var(--ink-3); }
 .kv .v { overflow-wrap: anywhere; user-select: text; }

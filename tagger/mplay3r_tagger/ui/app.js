@@ -44,7 +44,8 @@ const S = {
   downloads: [],
   bestState: null,
   defaultDownloadDir: '',
-  previewing: null
+  previewing: null,
+  showUnchanged: false
 }
 
 const CONFIDENT = 0.65
@@ -85,12 +86,13 @@ function render () {
 }
 
 // ------------------------------------------------------------------ parts / badges
+const PART_NAMES = { tags: 'T · Tags', cover: 'C · Cover', lyrics: 'L · Lyrics', rename: 'R · Rename / move' }
 function partsHtml (t) {
   if (t.error) return '<span class="badge" style="color:var(--bad)">error</span>'
   const p = new Set(t.pending)
   const saved = t.savedAt && !p.size
-  return `<span class="parts" title="${esc(partsTitle(t))}">${[['t', 'tags', 'T'], ['c', 'cover', 'C'], ['l', 'lyrics', 'L'], ['r', 'rename', 'R']].map(([c, k, l]) =>
-    `<span class="part ${c} ${p.has(k) ? 'on' : ''} ${saved ? 'saved' : ''}">${saved && c === 'r' ? '✓' : l}</span>`).join('')}</span>`
+  return `<span class="parts">${[['t', 'tags', 'T'], ['c', 'cover', 'C'], ['l', 'lyrics', 'L'], ['r', 'rename', 'R']].map(([c, k, l]) =>
+    `<span class="part ${c} ${p.has(k) ? 'on' : ''} ${saved ? 'saved' : ''}" title="${PART_NAMES[k]}: ${p.has(k) ? 'will change on save' : saved ? 'saved' : 'no change'}">${saved && c === 'r' ? '✓' : l}</span>`).join('')}</span>`
 }
 function partsTitle (t) {
   if (!t.pending.length) return t.savedAt ? 'Saved, nothing left to change' : 'No changes'
@@ -326,77 +328,132 @@ function renderDetails () {
   const d = $('#details')
   const { tracks } = selection()
   if (!tracks.length) {
-    d.innerHTML = `<div class="dcard" style="grid-column:1/-1"><div class="empty">Select files or an album to see and edit their tags.<br><span class="faint">Double-click a value in the “New” column to change it. Untick a row to keep the original. Double-click a track to hear it.</span></div></div>`
+    d.innerHTML = `<div class="dcard" style="grid-column:1/-1"><div class="empty">Select files or an album to see what Save will change.<br><span class="faint">Each tag shows what’s in the file now and what it will be after you save. Tick or untick a change to decide, or double-click a value to type your own. Double-click a track to hear it.</span></div></div>`
     return
   }
   const ts = tracks.map((x) => x.t)
   const first = ts[0]
+  const many = ts.length > 1
   const same = (fn) => { const v = fn(ts[0]); return ts.every((t) => fn(t) === v) ? { v, mixed: false } : { v: '', mixed: true } }
-  // cover card
+  const val = (x) => x.mixed ? '<span class="mixed">different per file</span>' : x.v ? esc(x.v) : '<span class="nil">empty</span>'
+  const fillOnly = S.settings?.fill_only
+
+  // ---- tags: sorted into what will change, what was suggested but left alone, and the rest
+  const fields = ts.some((t) => t.proposed.bitrate || t.current.bitrate) ? [...MAIN_FIELDS, 'bitrate'] : MAIN_FIELDS
+  const willChange = []
+  const suggested = []
+  const unchanged = []
+  for (const k of fields) {
+    const now = same((t) => t.current[k] || '')
+    const sug = same((t) => t.proposed[k] || '')
+    const changedIn = ts.filter((t) => (t.proposed[k] || '') !== (t.current[k] || ''))
+    const acc = ts.filter((t) => t.accepted.includes(k)).length
+    const edited = ts.some((t) => t.edited.includes(k))
+    const after = same((t) => (t.accepted.includes(k) ? t.proposed[k] : t.current[k]) || '')
+    const label = esc(S.labels[k] || k)
+    const editable = k !== 'bitrate'
+    const editing = S.editing === k
+    const afterCell = (inner) => editing
+      ? `<td class="after"><input id="edit-input" value="${esc(after.mixed ? '' : after.v)}" placeholder="${after.mixed ? 'Type to set every selected file' : ''}"></td>`
+      : `<td class="after" ${editable ? `data-edit="${k}"` : ''} title="${esc((after.mixed ? 'Different per file' : after.v || 'Empty') + (sug.v && sug.v !== after.v ? '\nSuggested: ' + sug.v : '') + (editable ? '\nDouble-click to type your own value' : ''))}">${inner}</td>`
+    if (!changedIn.length) {
+      if (!now.v && !now.mixed && k.startsWith('mb')) continue
+      unchanged.push(`<tr class="same" data-field="${k}"><td class="chk"></td><td class="k">${label}</td><td class="now" colspan="1">${val(now)}</td>${afterCell('<span class="faint">no change</span>')}</tr>`)
+      continue
+    }
+    const box = `<input type="checkbox" data-accept="${k}" ${acc === ts.length ? 'checked' : ''} ${acc && acc < ts.length ? 'data-indet="1"' : ''} title="${acc ? 'Untick to keep what’s in the file' : 'Tick to use the suggestion'}">`
+    if (acc) {
+      const kind = edited ? 'yours' : now.v || now.mixed ? (sug.v || sug.mixed ? 'change' : 'remove') : 'add'
+      const tagText = { yours: 'your edit', change: 'change', add: 'add', remove: 'remove' }[kind]
+      const part = acc < ts.length ? `<span class="faint"> · ${acc} of ${ts.length} files</span>` : ''
+      willChange.push(`<tr class="will ${kind}" data-field="${k}"><td class="chk">${box}</td><td class="k">${label}</td>
+        <td class="now" title="${esc(now.v)}">${val(now)}</td>
+        ${afterCell(`<span class="kind ${kind}">${tagText}</span>${val(after)}${part}`)}</tr>`)
+    } else {
+      const why = fillOnly && (now.v || now.mixed)
+        ? 'The file already has a value, so it’s kept. Tick to replace it.'
+        : 'Unticked, so the file keeps its value. Tick to use it.'
+      suggested.push(`<tr class="sug" data-field="${k}"><td class="chk">${box}</td><td class="k">${label}</td>
+        <td class="now" title="${esc(now.v)}">${val(now)}</td>
+        ${afterCell(`<div class="kept">${val(now)}</div><div class="suggestion" title="${esc(why)}">Suggested: ${val(sug)}</div>`)}</tr>`)
+    }
+  }
+  const sec = (cls, title, n, note = '', extra = '') => `<tr class="sec ${cls}"><td colspan="4"><span class="sec-t">${title}</span><span class="sec-n">${n}</span>${note ? `<span class="sec-note">${note}</span>` : ''}${extra}</td></tr>`
+  let body = ''
+  if (willChange.length) body += sec('will', 'Will change', willChange.length, 'Untick to keep the file’s value') + willChange.join('')
+  else body += sec('will', 'No tag changes', '', suggested.length ? 'Tick a suggestion below to use it' : 'Look the file up, or double-click a value to edit it')
+  if (suggested.length) body += sec('sug', 'Suggested, not used', suggested.length, fillOnly ? 'The file already had these. Tick one to replace it' : 'Tick one to use it') + suggested.join('')
+  body += sec('same', S.showUnchanged ? 'Unchanged' : 'Unchanged', unchanged.length, '', `<button class="linkish" data-act="toggle-unchanged">${S.showUnchanged ? 'Hide' : 'Show'}</button>`)
+  if (S.showUnchanged) body += unchanged.join('')
+  const metaCard = `<div class="dcard"><div class="pane-head"><h2>Tags</h2><span class="count">${many ? `${ts.length} files selected` : esc(first.fileName)}</span><span class="spacer"></span>
+      ${suggested.length ? '<button class="tool small ghost" data-act="accept-all" title="Use every suggestion, including ones that replace existing values">Use all suggestions</button>' : ''}
+      ${willChange.length ? '<button class="tool small ghost" data-act="reject-all" title="Untick every change: Save leaves the tags as they are">Change no tags</button>' : ''}</div>
+    <div class="meta-wrap"><table class="meta"><colgroup><col style="width:30px"><col style="width:120px"><col><col></colgroup>
+      <thead><tr><th></th><th>Tag</th><th>In the file now</th><th>After you save</th></tr></thead><tbody>${body}</tbody></table></div></div>`
+
+  // ---- cover
   const curCov = first.embeddedCover
   const prop = first.proposedCover
+  const useCov = ts.every((t) => t.useCover)
+  let coverState
+  if (!prop) coverState = '<span class="faint">No cover found online. Use Choose or From file to pick one.</span>'
+  else if (useCov) coverState = `<b class="c-on">Will ${first.hasCover ? 'replace' : 'add'} the cover.</b> ${esc(first.coverNote)}`
+  else if (/^Same art/.test(first.coverNote) && /keeping/.test(first.coverNote)) coverState = 'The cover found online is the same picture and no larger, so the file keeps its cover.'
+  else coverState = `Keeping the current cover. ${esc(first.coverNote)}`
   const coverCard = `<div class="dcard"><div class="pane-head"><h2>Cover</h2><span class="grow"></span></div><div class="dbody">
       <div class="covers">
         <div class="cover-box"><span class="lbl">Now</span>${curCov ? `<img class="cover-img" src="${esc(curCov)}">` : '<div class="cover-img">None</div>'}
           <span class="cover-note">${first.hasCover ? `${first.coverW}×${first.coverH}` : 'No cover'}</span></div>
-        <div class="cover-box ${first.useCover ? 'use' : ''}"><span class="lbl">New ${prop ? `<input type="checkbox" data-accept="__cover__" ${ts.every((t) => t.useCover) ? 'checked' : ''} title="Use this cover">` : ''}</span>
-          ${prop ? `<img class="cover-img" src="${esc(prop.url)}" data-act="choose-cover" title="Click to choose another cover">` : '<div class="cover-img" data-act="choose-cover" style="cursor:pointer">Choose…</div>'}
-          <span class="cover-note">${prop ? esc(first.coverNote) : ''}</span></div>
+        <div class="cover-box ${useCov && prop ? 'use' : ''}"><span class="lbl">Found</span>
+          ${prop ? `<img class="cover-img ${useCov ? '' : 'dim'}" src="${esc(prop.url)}" data-act="choose-cover" title="Click to choose another cover">` : '<div class="cover-img" data-act="choose-cover" style="cursor:pointer">Choose…</div>'}
+          ${prop ? `<label class="use-cov"><input type="checkbox" data-accept="__cover__" ${useCov ? 'checked' : ''}> Use this cover</label>` : ''}</div>
       </div>
+      <div class="cover-state">${coverState}</div>
       <div class="cover-actions"><button class="tool small" data-act="choose-cover">Choose…</button><button class="tool small" data-act="cover-file">From file…</button></div>
     </div></div>`
-  // metadata table
-  const fields = ts.some(t => t.proposed.bitrate || t.current.bitrate) ? [...MAIN_FIELDS, 'bitrate'] : MAIN_FIELDS
-  const rows = fields.map((k) => {
-    const old = same((t) => t.current[k] || '')
-    const neu = same((t) => (t.accepted.includes(k) || t.edited.includes(k)) ? t.proposed[k] : (t.proposed[k] ?? t.current[k] ?? ''))
-    const changed = ts.some((t) => (t.proposed[k] || '') !== (t.current[k] || ''))
-    const acc = ts.filter((t) => t.accepted.includes(k)).length
-    const edited = ts.some((t) => t.edited.includes(k))
-    if (!changed && !old.v && !old.mixed && k.startsWith('mb')) return ''
-    const editing = S.editing === k
-    const newCell = editing
-      ? `<input id="edit-input" value="${esc(neu.mixed ? '' : neu.v)}" placeholder="${neu.mixed ? '(different values — type to set all)' : ''}">`
-      : neu.mixed ? '<span class="mixed">(different)</span>' : esc(neu.v)
-    return `<tr class="${changed ? 'changed' : ''} ${changed && !acc ? 'off' : ''} ${edited ? 'edited' : ''}" data-field="${k}">
-      <td class="chk">${changed ? `<input type="checkbox" data-accept="${k}" ${acc === ts.length ? 'checked' : ''} ${acc && acc < ts.length ? 'data-indet="1"' : ''}>` : ''}</td>
-      <td class="k">${esc(S.labels[k] || k)}</td>
-      <td class="old" title="${esc(old.v)}">${old.mixed ? '<span class="mixed">(different)</span>' : esc(old.v)}</td>
-      <td class="new" ${k === 'bitrate' ? '' : `data-edit="${k}"`} title="${esc(neu.v)}">${newCell}</td></tr>`
-  }).join('')
-  const nChanges = ts.reduce((n, t) => n + t.accepted.length, 0)
-  const metaCard = `<div class="dcard"><div class="pane-head"><h2>Tags</h2><span class="count">${ts.length > 1 ? `${ts.length} files selected` : esc(first.fileName)}</span><span class="spacer"></span>
-      <button class="tool small ghost" data-act="accept-all">Accept all</button><button class="tool small ghost" data-act="reject-all">Keep originals</button></div>
-    <div class="meta-wrap"><table class="meta"><thead><tr><th style="width:26px"></th><th style="width:128px">Tag</th><th>Original</th><th>New</th></tr></thead><tbody>${rows}</tbody></table></div></div>`
-  // info card
+
+  // ---- what Save will do: one line per T/C/L/R part, so the letters explain themselves
+  const nTags = (t) => t.accepted.length
+  const tagFiles = ts.filter((t) => nTags(t)).length
   const lyr = first.lyrics
-  let lyrPill
-  if (lyr.proposed && lyr.proposed.hasText) lyrPill = `<span class="pill good">${lyr.proposed.synced ? 'Synced' : 'Plain'} lyrics found</span>`
-  else if (lyr.lrcSynced || lyr.embeddedSynced) lyrPill = '<span class="pill good">Has synced lyrics</span>'
-  else if (lyr.proposed && lyr.proposed.instrumental) lyrPill = '<span class="pill">Instrumental</span>'
-  else if (lyr.hasLrc || lyr.embedded) lyrPill = '<span class="pill">Has plain lyrics</span>'
-  else lyrPill = `<span class="pill warn">${lyr.proposed ? esc(lyr.proposed.note) : 'No lyrics'}</span>`
+  const lyrFound = lyr.proposed && lyr.proposed.hasText
+  const hasLyrics = lyr.lrcSynced || lyr.embeddedSynced || lyr.hasLrc || lyr.embedded
+  const useLyr = ts.every((t) => t.lyrics.use)
   const target = same((t) => t.target)
-  const info = ts.length === 1
-    ? `<div class="kv">
-        <span class="k">Format</span><span class="v">${esc(first.format)}${first.bitrate ? ` · ${first.bitrate} kbps` : ''}${first.sampleRate ? ` · ${first.sampleRate / 1000} kHz` : ''}${first.bitDepth ? ` · ${first.bitDepth}-bit` : ''}</span>
-        <span class="k">Length</span><span class="v">${fmtDur(first.duration) || 'Unknown'} · ${first.size ? fmtSize(first.size) : '0 bytes'}</span>
-        <span class="k">File</span><span class="v">${esc(first.path)}</span>
-        ${first.source ? `<span class="k">Matched</span><span class="v">${esc(first.source)} · ${Math.round(first.confidence * 100)}%</span>` : ''}
+  const moves = ts.some((t) => t.pending.includes('rename'))
+  const step = (cls, on, letter, text, ctl = '') => `<div class="step ${on ? 'on' : ''}"><span class="part ${cls} ${on ? 'on' : ''}">${letter}</span><div class="step-t">${text}</div>${ctl}</div>`
+  const tagsText = tagFiles
+    ? (many ? `Write tags in ${tagFiles} of ${ts.length} files` : `Write ${nTags(first)} tag${nTags(first) === 1 ? '' : 's'}`)
+    : 'Tags stay as they are'
+  const coverText = prop && useCov ? (first.hasCover ? 'Replace the cover' : 'Add the cover') : 'Cover stays as it is'
+  let lyrText
+  if (lyrFound) lyrText = useLyr ? `Add ${lyr.proposed.synced ? 'synced' : 'plain'} lyrics${lyr.proposed.source ? ` from ${esc(lyr.proposed.source)}` : ''}` : `${lyr.proposed.synced ? 'Synced' : 'Plain'} lyrics found, not used`
+  else if (lyr.proposed && lyr.proposed.instrumental) lyrText = 'Instrumental: no lyrics needed'
+  else lyrText = hasLyrics ? `Keeps its ${lyr.lrcSynced || lyr.embeddedSynced ? 'synced' : 'plain'} lyrics` : `<span class="faint">${lyr.proposed ? esc(lyr.proposed.note) : 'No lyrics found'}</span>`
+  const lyrCtl = `${lyrFound ? `<input type="checkbox" data-accept="__lyrics__" ${useLyr ? 'checked' : ''} title="Save these lyrics">` : ''}${!many ? '<button class="tool small ghost" data-act="lyrics">View…</button>' : ''}`
+  let moveText
+  if (!moves) moveText = 'File stays where it is, with the same name'
+  else if (target.mixed) moveText = 'Move and rename files into the library'
+  else moveText = `${first.origin === 'soulseek' ? 'Move into the library' : 'Rename or move'}<div class="target">${esc(target.v)}</div>`
+  const plan = step('t', tagFiles > 0, 'T', tagsText) + step('c', prop && useCov, 'C', coverText) + step('l', lyrFound && useLyr, 'L', lyrText, lyrCtl) + step('r', moves, 'R', moveText)
+  const about = !many
+    ? `<div class="kv about">
+        <span class="k">Format</span><span class="v">${esc(first.format)}${first.bitrate ? ` · ${first.bitrate} kbps` : ''}${first.sampleRate ? ` · ${first.sampleRate / 1000} kHz` : ''}${first.bitDepth ? ` · ${first.bitDepth}-bit` : ''} · ${fmtDur(first.duration) || '?'} · ${first.size ? fmtSize(first.size) : '0 bytes'}</span>
+        ${first.source ? `<span class="k">Matched</span><span class="v">${esc(first.source)}, ${Math.round(first.confidence * 100)}% sure</span>` : '<span class="k">Matched</span><span class="v faint">Not looked up yet</span>'}
+        <span class="k">Now at</span><span class="v path">${esc(first.path)}</span>
         ${first.lastResult ? `<span class="k">Last save</span><span class="v">${esc(first.lastResult)}</span>` : ''}
         ${first.error ? `<span class="k">Error</span><span class="v" style="color:var(--bad)">${esc(first.error)}</span>` : ''}
       </div>`
-    : `<div class="kv"><span class="k">Files</span><span class="v">${ts.length}</span><span class="k">Changes</span><span class="v">${nChanges} tag value(s)</span></div>`
-  const infoCard = `<div class="dcard"><div class="pane-head"><h2>File</h2><span class="spacer"></span>
-      ${ts.length === 1 ? `<button class="tool small ghost" data-act="preview" title="Play / stop (double-click a track)">${S.previewing === first.id ? '■ Stop' : '▶ Play'}</button>` : ''}</div>
-    <div class="dbody">${info}
-      <div class="lyr-status">${lyrPill}${lyr.proposed && lyr.proposed.hasText ? `<input type="checkbox" data-accept="__lyrics__" ${ts.every((t) => t.lyrics.use) ? 'checked' : ''} title="Save these lyrics">` : ''}<span class="spacer"></span>${ts.length === 1 ? '<button class="tool small" data-act="lyrics">Lyrics…</button>' : ''}</div>
-      ${target.mixed ? '<div class="kv" style="margin-top:8px"><span class="k">Saves to</span><span class="v faint">different places</span></div>' : target.v ? `<div class="kv" style="margin-top:8px"><span class="k">Saves to</span><span class="v target">${esc(target.v)}</span></div>` : ''}
-      <div class="cover-actions" style="margin-top:12px">
-        <button class="tool small" data-act="search-song">Find song…</button>
-        ${ts.length && trackById(first.id)?.f.release || ts.length > 1 ? '<button class="tool small" data-act="choose-release">Release…</button>' : '<button class="tool small" data-act="choose-release">Find album…</button>'}
+    : ''
+  const infoCard = `<div class="dcard"><div class="pane-head"><h2>When you save</h2><span class="spacer"></span>
+      ${!many ? `<button class="tool small ghost" data-act="preview" title="Play / stop (double-click a track)">${S.previewing === first.id ? '■ Stop' : '▶ Play'}</button>` : ''}</div>
+    <div class="dbody"><div class="plan">${plan}</div>
+      <div class="cover-actions">
         <button class="tool small primary" data-act="save">Save</button>
+        <button class="tool small" data-act="search-song">Find song…</button>
+        ${trackById(first.id)?.f.release || many ? '<button class="tool small" data-act="choose-release">Release…</button>' : '<button class="tool small" data-act="choose-release">Find album…</button>'}
       </div>
+      ${about}
     </div></div>`
   d.innerHTML = coverCard + metaCard + infoCard
   $$('[data-indet]', d).forEach((el) => { el.indeterminate = true })
@@ -448,6 +505,7 @@ async function act (name, ev) {
     }
     case 'cancel-lookup': await call('cancel_lookup'); break
     case 'save': return saveParts(['tags', 'cover', 'lyrics', 'rename'])
+    case 'toggle-unchanged': S.showUnchanged = !S.showUnchanged; renderDetails(); break
     case 'save-menu': {
       const r = ev.target.getBoundingClientRect()
       return menu(r.left, r.bottom + 4, [
