@@ -3,7 +3,10 @@ import sys
 from mplay3r_tagger.app import main
 
 if __name__ == "__main__":
-    if "--smoke-test" in sys.argv:
+    if len(sys.argv) == 3 and sys.argv[1] == "--player-pipe":
+        from mplay3r_tagger.player import serve
+        serve(sys.argv[2])
+    elif "--smoke-test" in sys.argv:
         import os
         import tempfile
 

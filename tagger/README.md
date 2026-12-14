@@ -3,6 +3,13 @@
 The Python app in `mplay3r_tagger/` scans music folders, edits tags and downloads
 songs and albums through Soulseek. Run `./run.ps1` from this directory for development.
 
+In **Auto**, search for `Artist - Album` or an album title, select a web release
+and check its tracklist. **Get Best** downloads a complete match in your chosen
+format, applies the selected release and moves it to your configured music library.
+Auto works independently of the Soulseek tab's auto-lookup and auto-save settings.
+If any track is uncertain, review the album in Tagger. **Browse folders** opens
+the same tracklist in Soulseek for manual selection.
+
 ## Windows release
 
 Use 64-bit Python 3.12, Microsoft Edge WebView2 and NSIS 3. The build also

@@ -206,7 +206,7 @@
           </div>
         {/if}
 
-        {#if empty}
+        {#if empty && !(browse.query.trim() && window.muq?.online)}
           <section class="surface panel welcome">
             <h2>No music folder yet</h2>
             <p class="muted">Pick the folders your music lives in under Settings → Library. They're scanned straight away and checked for changes each time the app opens.</p>

@@ -6,6 +6,7 @@ import type { HandoffState } from '@shared/handoff'
 import { isEngineCommand, loadEngine, type Engine } from './engine'
 import { readTrackMeta } from './meta'
 import { Library } from './library'
+import { registerOnline } from './online'
 import { handleCovers, readCover, registerCoverScheme } from './covers'
 import { setThumbar } from './thumbar'
 import { DjService } from './dj'
@@ -380,6 +381,7 @@ app.whenReady().then(async () => {
   })
   remotes.start()
   registerIpc()
+  if (process.platform === 'win32') registerOnline(library)
   dj.registerIpc(handle)
   createWindow()
   startPushing()

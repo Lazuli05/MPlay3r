@@ -16,16 +16,28 @@ from dataclasses import dataclass, field
 from pathlib import PureWindowsPath
 from typing import Callable
 
+from .models import AlbumCandidate
 from .textmatch import norm, sim
 
 log = logging.getLogger("mplay3r.soulseek")
 
 AUDIO = {"flac", "mp3"}
+# Fetched along with an album's audio when the folder has them. Optional: never fail the album.
+EXTRA = {"jpg", "jpeg", "png", "webp", "lrc"}
 # Words that mark a different version of a song, penalised unless the query asks for them.
 VERSION_WORDS = {"remix", "live", "instrumental", "karaoke", "cover", "acapella", "acoustic", "demo", "edit",
                  "slowed", "sped", "reverb", "nightcore", "8d", "mashup", "bootleg", "rmx", "vip", "flip", "extended",
                  "clean", "radio", "version", "tribute"}
 STALL_SECONDS = 90
+DEFER_RETRY = 30        # seconds between asking a peer again after "Too many files"
+# Not finished, failed or stopped: the file is still on its way.
+PENDING = ("queued", "connecting", "downloading", "switching", "waiting")
+
+
+def _refused(reason) -> bool:
+    """The peer's per-user queue limit, which means "ask again later", not "no"."""
+    r = str(reason or "").lower()
+    return "too many files" in r or "too many megabytes" in r
 
 
 @dataclass
@@ -87,9 +99,10 @@ class FolderHit:
     track_of: dict[str, int] = field(default_factory=dict)   # hit id -> tracklist index
     text: float = 0.0
     score: float = 0.0
+    extras: list[Hit] = field(default_factory=list)         # covers and .lrc from the full listing
 
     def to_dict(self) -> dict:
-        d = {k: v for k, v in self.__dict__.items() if k != "files"}
+        d = {k: v for k, v in self.__dict__.items() if k not in ("files", "extras")}
         d["files"] = [h.__dict__ for h in sorted(self.files, key=lambda h: (self.track_of.get(h.id, 999), h.name.lower()))]
         return d
 
@@ -110,6 +123,10 @@ class AlbumJob:
     local_dir: str = ""
     tracks: list[dict] = field(default_factory=list)
     started: float = field(default_factory=time.time)
+    auto_release: AlbumCandidate | None = None
+    import_status: str = ""
+    existing: dict[int, str] = field(default_factory=dict)
+    moved: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -121,7 +138,7 @@ class Download:
     name: str
     size: int
     quality: str
-    state: str = "queued"       # queued | connecting | downloading | complete | failed | aborted
+    state: str = "queued"       # queued | connecting | downloading | waiting | complete | failed | aborted
     progress: float = 0.0
     speed: float = 0.0
     local_path: str = ""
@@ -133,7 +150,65 @@ class Download:
     attempts: int = 1
     handed_off: bool = False
     group: str = ""             # AlbumJob id when this file is part of an album
+    files: set[str] = field(default_factory=set)    # every local path a transfer of this download wrote to
+    extra: bool = False         # a cover or .lrc riding along with an album: optional
+    deferred_since: float = 0.0     # first "Too many files" refusal not yet followed by a start
+    retry_at: float = 0.0
+    defer_reason: str = ""
     _transfer: object = None
+
+
+def _note_file(dl: Download, transfer) -> None:
+    """Remember where a transfer writes, so cancelling can delete it later. aioslsk
+    clears local_path when it removes a partial file itself, so record it early."""
+    if transfer is None:
+        return
+    is_download = getattr(transfer, "is_download", None)
+    if callable(is_download) and not is_download():
+        return      # an upload's local_path is a shared file, never ours to delete
+    path = getattr(transfer, "local_path", None)
+    if isinstance(path, str) and path:
+        dl.files.add(os.path.abspath(path))
+
+
+def _inside(path: str, root: str) -> bool:
+    try:
+        a, r = os.path.normcase(os.path.abspath(path)), os.path.normcase(os.path.abspath(root))
+        return a != r and os.path.commonpath([a, r]) == r
+    except ValueError:
+        return False
+
+
+def delete_download_files(paths, root: str, attempts: int = 10, wait: float = 0.3) -> tuple[list[str], list[str]]:
+    """Delete files a cancelled download wrote, then any folders that leaves empty.
+    Only regular files strictly inside the download root are touched; the root itself
+    and anything outside it are never removed. Returns (deleted, failed)."""
+    deleted, failed, parents = [], [], set()
+    for path in sorted({os.path.abspath(p) for p in paths if p}):
+        if not _inside(path, root) or os.path.islink(path) or not os.path.isfile(path):
+            continue
+        for i in range(attempts):
+            try:
+                os.remove(path)
+                deleted.append(path)
+                parents.add(os.path.dirname(path))
+                break
+            except FileNotFoundError:
+                break
+            except OSError:
+                if i == attempts - 1:       # still held open by the transfer
+                    failed.append(path)
+                else:
+                    time.sleep(wait)
+    # Deepest first, so nested folders empty out before their parents are checked.
+    for folder in sorted(parents, key=len, reverse=True):
+        while _inside(folder, root):
+            try:
+                os.rmdir(folder)            # only succeeds when the folder is empty
+            except OSError:
+                break
+            folder = os.path.dirname(folder)
+    return deleted, failed
 
 
 def _attr_map(fd) -> dict[int, int]:
@@ -337,6 +412,7 @@ class Soulseek:
         self.by_transfer: dict[int, Download] = {}
         self.albums: dict[str, AlbumJob] = {}
         self.on_album_complete: Callable[[AlbumJob, list[Download]], None] | None = None
+        self.peer_seen: dict[str, float] = {}       # user -> last time one of their uploads moved
         self.lock = threading.Lock()
 
     # ------------------------------------------------------------ loop
@@ -581,6 +657,7 @@ class Soulseek:
 
     def _fallback(self, dl: Download, reason: str):
         """Try the next source for the same song."""
+        _note_file(dl, dl._transfer)
         self.by_transfer.pop(id(dl._transfer), None)
         dl.speed, dl.place = 0.0, None
         if dl.alternatives:
@@ -608,7 +685,10 @@ class Soulseek:
             transfer = await self.client.transfers.download(dl.user, dl.path)
         except Exception as exc:
             if dl.state != "aborted":
-                self._fallback(dl, str(exc) or "Could not start download")
+                if _refused(exc):
+                    self._defer(dl, str(exc))
+                else:
+                    self._fallback(dl, str(exc) or "Could not start download")
                 self._emit_downloads()
             return
         if dl.state == "aborted":
@@ -625,7 +705,9 @@ class Soulseek:
         changed = False
         for transfer, _prev, snap in event.updates:
             dl = self.by_transfer.get(id(transfer))
-            if not dl or dl._transfer is not transfer or dl.state in ("aborted", "switching"):
+            if dl and dl._transfer is transfer:
+                _note_file(dl, transfer)
+            if not dl or dl._transfer is not transfer or dl.state in ("aborted", "switching", "waiting"):
                 continue
             changed = True
             st = snap.state
@@ -633,8 +715,11 @@ class Soulseek:
             dl.progress = (snap.bytes_transfered / size) if size else 0.0
             dl.speed = snap.speed or 0.0
             dl.last_progress = time.time()
+            if st in (TransferState.DOWNLOADING, TransferState.COMPLETE):
+                self.peer_seen[dl.user] = time.time()
             if st == TransferState.DOWNLOADING:
                 dl.state = "downloading"
+                dl.deferred_since = 0.0
             elif st == TransferState.INITIALIZING:
                 dl.state = "connecting"
             elif st == TransferState.QUEUED:
@@ -650,15 +735,92 @@ class Soulseek:
                 elif not dl.handed_off:
                     dl.handed_off = True
                     threading.Thread(target=self.on_complete, args=(dl,), daemon=True).start()
+                self._wake(dl.user)         # a place in their queue just opened
             elif st == TransferState.FAILED:
-                self._fallback(dl, snap.fail_reason or transfer.fail_reason or "Download failed")
+                reason = snap.fail_reason or transfer.fail_reason or "Download failed"
+                if _refused(reason):
+                    self._defer(dl, str(reason))
+                else:
+                    self._fallback(dl, reason)
+                    self._wake(dl.user)
             elif st == TransferState.ABORTED:
                 if dl.state != "aborted":
-                    self._fallback(dl, snap.abort_reason or "Aborted by peer")
+                    reason = snap.abort_reason or "Aborted by peer"
+                    if _refused(reason):
+                        self._defer(dl, str(reason))
+                    else:
+                        self._fallback(dl, reason)
+                        self._wake(dl.user)
             elif st == TransferState.INCOMPLETE:
                 dl.state = "queued"
         if changed:
             self._emit_downloads()
+
+    # ------------------------------------------------------------ deferral
+    def _defer(self, dl: Download, reason: str):
+        """The peer won't queue more files from us right now: wait and ask again, unless
+        they've refused for a long time with nothing of theirs moving."""
+        now = time.time()
+        _note_file(dl, dl._transfer)
+        dl.speed, dl.place = 0.0, None
+        if not dl.deferred_since:
+            dl.deferred_since = now
+        dl.defer_reason = reason
+        if self._peer_stalled(dl, now):
+            self._give_up(dl)
+            return
+        dl.state = "waiting"
+        dl.error = ""
+        dl.last_progress = now
+        dl.retry_at = now + DEFER_RETRY
+
+    def _give_up(self, dl: Download):
+        reason = dl.defer_reason or "Too many files"
+        dl.deferred_since = 0.0
+        dl.state = "queued"         # _fallback decides between another source and failed
+        self._fallback(dl, f"{reason} (they kept refusing)")
+
+    def _peer_stalled(self, dl: Download, now: float) -> bool:
+        """True when nothing accepted from this peer is still pending and they haven't
+        sent anything for STALL_SECONDS, so waiting for a free place is pointless."""
+        if self._peer_busy(dl.user, dl):
+            return False
+        return now - max(dl.deferred_since, self.peer_seen.get(dl.user, 0.0)) > STALL_SECONDS
+
+    def _peer_busy(self, user: str, skip: Download | None = None) -> bool:
+        """Something this peer accepted is still queued or transferring."""
+        return any(o is not skip and o.user == user and not o.deferred_since
+                   and o.state in ("queued", "connecting", "downloading") for o in list(self.downloads.values()))
+
+    def _wake(self, user: str, n: int = 1):
+        """Ask the peer again for up to n waiting files, audio before covers and lyrics."""
+        waiting = sorted((d for d in list(self.downloads.values()) if d.user == user and d.state == "waiting"),
+                         key=lambda d: (d.extra, d.retry_at))
+        for d in waiting[:n]:
+            d.state = "queued"
+            d.last_progress = time.time()
+            d.retry_at = time.time() + DEFER_RETRY
+            try:
+                asyncio.run_coroutine_threadsafe(self._start_async(d), self.loop)
+            except Exception:  # noqa: BLE001
+                d.state = "waiting"
+
+    def _check_deferred(self, now: float) -> bool:
+        """Watchdog step: give up on hopeless waits, ask again after the backoff."""
+        changed, due = False, {}
+        for dl in list(self.downloads.values()):
+            if dl.state != "waiting" or now < dl.retry_at:
+                continue
+            if self._peer_stalled(dl, now):
+                self._give_up(dl)
+                changed = True
+            else:
+                due.setdefault(dl.user, []).append(dl)
+        for user, items in due.items():
+            # With nothing of ours in their queue every waiting file probably fits.
+            self._wake(user, 1 if self._peer_busy(user) else len(items))
+            changed = True
+        return changed
 
     async def _watchdog(self, client):
         """Move on from sources that never start (offline user, long queue)."""
@@ -681,22 +843,40 @@ class Soulseek:
                     self._emit_downloads()
                 if dl.state == "queued" and dl._transfer is not None:
                     dl.place = getattr(dl._transfer, "place_in_queue", None)
+            if self._check_deferred(now):
+                self._emit_downloads()
             for job in list(self.albums.values()):
                 if job.state != "downloading":
                     continue
-                files = self._album_files(job)
-                if files and job.alternatives and all(d.state in ("queued", "connecting", "complete") for d in files) \
+                every = self._album_files(job)
+                files = [d for d in every if not d.extra]
+                extras = [d for d in every if d.extra and d.state in PENDING]
+                if files and extras and all(d.state == "complete" for d in files) \
+                        and now - max(d.last_progress for d in every) > STALL_SECONDS:
+                    # The album is here; covers or lyrics that won't come aren't worth waiting for.
+                    for d in extras:
+                        was, d.state = d.state, "aborted"
+                        if was != "waiting" and d._transfer is not None:
+                            try:
+                                await self.client.transfers.abort(d._transfer)
+                            except Exception:
+                                pass
+                    self._check_album(job)
+                    continue
+                if files and job.alternatives and all(d.state in ("queued", "connecting", "waiting", "complete") for d in files) \
                         and not any(d.state == "complete" for d in files) \
                         and min(now - d.last_progress for d in files) > STALL_SECONDS:
                     self._album_fallback(job, "Folder didn't start")
 
     # ------------------------------------------------------------ albums
     def download_album(self, folder: FolderHit, query: str, title: str, release_id: str = "",
-                       alternatives: list[FolderHit] | None = None, tracks: list[dict] | None = None) -> AlbumJob:
+                       alternatives: list[FolderHit] | None = None, tracks: list[dict] | None = None,
+                       auto_release: AlbumCandidate | None = None, existing=None) -> AlbumJob:
         if not self.client:
             raise RuntimeError("Not connected to Soulseek")
         job = AlbumJob(uuid.uuid4().hex[:10], query, title or folder.name, folder, release_id,
-                       list(alternatives or []), tracks=list(tracks or []))
+                       list(alternatives or []), tracks=list(tracks or []), auto_release=auto_release,
+                       existing=existing or {})
         with self.lock:
             for current in self.albums.values():
                 other = current.folder
@@ -714,25 +894,39 @@ class Soulseek:
         attempt = job.attempts
         self._emit_downloads()
         try:
-            files = self._call(self._full_listing(job.folder), 25)
+            # A single track should never pull down the other songs' sidecars.
+            files = None if job.auto_release and len(job.tracks) == 1 else self._call(self._full_listing(job.folder), 25)
         except Exception:  # noqa: BLE001
             files = None
         if job.state != "listing" or job.attempts != attempt:
             return
-        if files:
+        if job.auto_release:
+            # The directory listing may include bonus tracks or another encoding.
+            # Keep only the exact hits paired with the chosen edition in search.
+            job.folder.files = [h for h in job.folder.files if h.id in job.folder.track_of]
+            if job.existing:
+                stems = {h.path.rsplit(".", 1)[0].casefold() for h in job.folder.files}
+                job.folder.extras = [h for h in job.folder.extras
+                                     if h.ext != "lrc" or h.path.rsplit(".", 1)[0].casefold() in stems]
+        elif files:
             job.folder.files = files
         else:
             job.error = "Folder listing unavailable. Using the files returned by search."
         job.dl_ids = []
-        for h in job.folder.files:
+        # Audio first, so covers and lyrics don't use up the peer's per-user queue limit.
+        queue = [(h, False) for h in job.folder.files] + [(h, True) for h in getattr(job.folder, "extras", [])]
+        for h, extra in queue:
             if job.state != "listing" or job.attempts != attempt:
                 return
             dl = Download(uuid.uuid4().hex[:10], h.name, h.user, h.path, h.name, h.size,
-                          h.quality or _quality(h), group=job.id)
+                          h.quality or _quality(h), group=job.id, extra=extra)
             try:
                 self._start(dl)
             except Exception as e:  # noqa: BLE001
-                dl.state, dl.error = "failed", str(e)
+                if _refused(e):
+                    self._defer(dl, str(e))
+                else:
+                    dl.state, dl.error = "failed", str(e)
             with self.lock:
                 self.downloads[dl.id] = dl
                 if job.state == "listing" and job.attempts == attempt:
@@ -754,7 +948,7 @@ class Soulseek:
         dirs = {folder.folder} | {h.folder for h in folder.files}
         keep_ext = folder.ext if folder.format_ok else None
         tmpl = folder.files[0]
-        out, seen = [], set()
+        out, extras, seen = [], [], set()
         for d in sorted(dirs):
             res = await self.client.execute(PeerGetDirectoryContentCommand(folder.user, d), response=True, timeout=12)
             for dd in res or []:
@@ -764,7 +958,7 @@ class Soulseek:
                 for fd in dd.files:
                     name = PureWindowsPath(fd.filename).name
                     ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
-                    if ext not in AUDIO or (keep_ext and ext != keep_ext):
+                    if ext not in EXTRA and (ext not in AUDIO or (keep_ext and ext != keep_ext)):
                         continue
                     path = fd.filename if "\\" in fd.filename else base + "\\" + fd.filename
                     if PureWindowsPath(path).parent != PureWindowsPath(d):
@@ -777,7 +971,8 @@ class Soulseek:
                             int(fd.filesize), attrs.get(0, 0), attrs.get(1, 0), attrs.get(4, 0), attrs.get(5, 0),
                             bool(attrs.get(2, 0)), tmpl.free_slot, tmpl.speed, tmpl.queue)
                     h.quality = _quality(h)
-                    out.append(h)
+                    (extras if ext in EXTRA else out).append(h)
+        folder.extras = extras
         if not out:
             return None
         # A partial listing can contain new tracks and omit known matches.
@@ -790,20 +985,26 @@ class Soulseek:
     def _check_album(self, job: AlbumJob):
         if job.state not in ("downloading",):
             return
-        files = self._album_files(job)
+        every = self._album_files(job)
+        files = [d for d in every if not d.extra]      # covers and lyrics never fail the album
         if any(d.state == "failed" for d in files):
             bad = next(d for d in files if d.state == "failed")
             self._album_fallback(job, f"{bad.name}: {bad.error or 'failed'}")
             return
-        if files and all(d.state == "complete" for d in files):
+        if files and all(d.state == "complete" for d in files) and not any(d.state in PENDING for d in every):
+            files = every
             job.state = "complete"
+            if job.auto_release:
+                job.import_status = "Tagging"
             self._emit_downloads()
             if self.on_album_complete:
                 threading.Thread(target=self.on_album_complete, args=(job, files), daemon=True).start()
 
     def _album_fallback(self, job: AlbumJob, reason: str):
         for d in self._album_files(job):
-            if d.state not in ("complete", "failed", "aborted") and d._transfer is not None:
+            if d.state == "waiting":
+                d.state = "aborted"
+            elif d.state not in ("complete", "failed", "aborted") and d._transfer is not None:
                 d.state = "aborted"
                 try:
                     asyncio.run_coroutine_threadsafe(self.client.transfers.abort(d._transfer), self.loop)
@@ -825,7 +1026,9 @@ class Soulseek:
             job.alternatives = []
             job.state = "aborted"
             for d in self._album_files(job):
-                if d.state not in ("complete",) and d._transfer is not None and self.client:
+                if d.state == "waiting":
+                    d.state = "aborted"
+                elif d.state not in ("complete",) and d._transfer is not None and self.client:
                     d.state = "aborted"
                     try:
                         self._call(self.client.transfers.abort(d._transfer))
@@ -845,6 +1048,52 @@ class Soulseek:
             pass
         self._emit_downloads()
 
+    def cancel(self, dl_id: str, root: str) -> dict | None:
+        """Stop a download or album and delete every file it wrote under root: partial
+        files, finished tracks, and files left by sources it fell back from. The entry
+        leaves the list. Finished downloads already handed to the tagger are kept."""
+        job = self.albums.get(dl_id)
+        if job:
+            if job.state == "complete":
+                return None
+            name = job.title
+            job.alternatives = []
+            job.state = "aborted"
+            with self.lock:
+                # dl_ids only holds the current attempt; earlier folders' files belong here too
+                files = [d for d in self.downloads.values() if d.group == job.id]
+        else:
+            dl = self.downloads.get(dl_id)
+            if not dl or dl.handed_off or dl.group:
+                return None
+            name = dl.query
+            files = [dl]
+        for d in files:
+            d.alternatives = []
+            _note_file(d, d._transfer)      # before abort, which clears local_path
+            if d.local_path:
+                d.files.add(os.path.abspath(d.local_path))
+            was = d.state
+            d.state = "aborted"
+            if was not in ("complete", "failed", "aborted") and d._transfer is not None and self.client:
+                try:
+                    self._call(self.client.transfers.abort(d._transfer))
+                except Exception:
+                    pass
+        with self.lock:
+            self.albums.pop(dl_id, None)
+            for d in files:
+                self.downloads.pop(d.id, None)
+                self.by_transfer.pop(id(d._transfer), None)
+                if self.client and d._transfer is not None and self.loop:
+                    try:
+                        asyncio.run_coroutine_threadsafe(self.client.transfers.remove(d._transfer), self.loop)
+                    except Exception:
+                        pass
+        self._emit_downloads()
+        deleted, failed = delete_download_files(set().union(*(d.files for d in files)) if files else set(), root)
+        return {"name": name, "deleted": len(deleted), "failed": failed}
+
     def retry(self, dl_id: str) -> None:
         job = self.albums.get(dl_id)
         if job:
@@ -852,7 +1101,7 @@ class Soulseek:
                 return
             job.error = ""
             job.attempts += 1
-            if len(job.dl_ids) != len(job.folder.files):
+            if sum(1 for d in self._album_files(job) if not d.extra) != len(job.folder.files):
                 job.state = "listing"
                 self._start_album(job)
                 return
@@ -884,7 +1133,8 @@ class Soulseek:
 
     def clear_finished(self) -> None:
         with self.lock:
-            for k in [k for k, j in self.albums.items() if j.state in ("complete", "failed", "aborted")]:
+            for k in [k for k, j in self.albums.items() if j.state in ("complete", "failed", "aborted")
+                      and j.import_status not in ("Tagging", "Saving")]:
                 job = self.albums.pop(k)
                 for i in job.dl_ids:
                     d = self.downloads.get(i)
@@ -907,22 +1157,26 @@ class Soulseek:
             jobs = sorted(self.albums.values(), key=lambda j: -j.started)
         albums = []
         for j in jobs:
-            files = self._album_files(j)
+            files = [d for d in self._album_files(j) if not d.extra]     # the card counts tracks only
             size = sum(d.size for d in files) or j.folder.size
             got = sum(d.size * d.progress for d in files)
             done = sum(1 for d in files if d.state == "complete")
             active = [d for d in files if d.state == "downloading"]
             state = j.state
             if state == "downloading" and not active:
-                state = "queued" if any(d.state == "queued" for d in files) else "connecting"
+                state = "queued" if any(d.state in ("queued", "waiting") for d in files) else "connecting"
+            waiting = sum(1 for d in files if d.state == "waiting")
             albums.append({"id": j.id, "album": True, "query": j.query, "name": j.title, "user": j.folder.user,
                            "quality": j.folder.quality, "state": state, "progress": (got / size) if size else 0.0,
                            "speed": sum(d.speed for d in active), "size": size, "error": j.error,
                            "done": done, "total": len(files) or len(j.folder.files), "attempts": j.attempts,
                            "fallbacks": len(j.alternatives), "localPath": j.local_dir, "place": None,
-                           "started": j.started})
+                           "started": j.started, "importStatus": j.import_status,
+                           "note": f"{waiting} waiting for room in {j.folder.user}'s queue" if waiting
+                           and state not in ("complete", "failed", "aborted") else ""})
         singles = [{"id": d.id, "query": d.query, "user": d.user, "name": d.name, "size": d.size,
-                 "quality": d.quality, "state": d.state, "progress": d.progress, "speed": d.speed,
+                 "quality": d.quality, "state": "queued" if d.state == "waiting" else d.state,
+                 "note": f"Waiting for room in {d.user}'s queue" if d.state == "waiting" else "", "progress": d.progress, "speed": d.speed,
                  "error": d.error, "place": d.place, "attempts": d.attempts, "localPath": d.local_path,
                  "fallbacks": len(d.alternatives), "started": d.started} for d in items]
         return sorted(albums + singles, key=lambda x: -x["started"])

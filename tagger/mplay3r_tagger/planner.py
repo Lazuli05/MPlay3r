@@ -188,7 +188,7 @@ def _target_for(t: Track, fp: Folder, settings) -> str:
     return str(folder / name)
 
 
-def plan_targets(fp: Folder, settings) -> None:
+def plan_targets(fp: Folder, settings, album_dir: Path | None = None) -> None:
     taken: set[str] = set()
     for t in fp.tracks:
         if t.error or not t.include:
@@ -196,6 +196,8 @@ def plan_targets(fp: Folder, settings) -> None:
             taken.add(os.path.normcase(t.path))
             continue
         target = _target_for(t, fp, settings)
+        if album_dir is not None:
+            target = str(album_dir / Path(target).name)
         if os.path.normcase(target) == os.path.normcase(t.path):
             t.target_path = ""
             taken.add(os.path.normcase(t.path))
@@ -346,6 +348,14 @@ def match_folder(lookup: Lookup, fp: Folder, settings, status: Callable[[str], N
                                   "", f["albumArtist"] or f["artist"], f["album"], cancel)
             if c:
                 stage_cover(t, c, settings)
+    fetch_missing_lyrics(lookup, good, settings, status, cancel)
+    summarise(fp, settings)
+    matched = sum(1 for t in good if t.confidence >= CONFIDENT)
+    fp.status = "matched" if matched == len(good) else ("unmatched" if matched == 0 else "matched")
+    fp.note = "" if matched == len(good) else f"{len(good) - matched} unmatched"
+
+
+def fetch_missing_lyrics(lookup, good, settings, status, cancel=None):
     if settings.fetch_lyrics:
         need = [t for t in good if not t.proposed_lyrics and not t.lrc_synced and not t.embedded_lyrics_synced
                 and t.effective()["title"] and t.effective()["artist"]]
@@ -365,7 +375,3 @@ def match_folder(lookup: Lookup, fp: Folder, settings, status: Callable[[str], N
                 except Exception:
                     pass
             lookup.lyrics_misses.save()
-    summarise(fp, settings)
-    matched = sum(1 for t in good if t.confidence >= CONFIDENT)
-    fp.status = "matched" if matched == len(good) else ("unmatched" if matched == 0 else "matched")
-    fp.note = "" if matched == len(good) else f"{len(good) - matched} unmatched"

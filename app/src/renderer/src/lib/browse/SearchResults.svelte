@@ -8,6 +8,7 @@
   import { clock, player } from '../state/player.svelte'
   import Icon from '../ui/Icon.svelte'
   import Card from './Card.svelte'
+  import OnlineResults from './OnlineResults.svelte'
   import Cover from './Cover.svelte'
   import { openMenu } from './Menu.svelte'
   import { queueItems } from './trackMenu'
@@ -42,7 +43,7 @@
 </script>
 
 {#if res.order.length === 0}
-  <p class="muted">Nothing matches "{browse.query}".</p>
+  <p class="muted">No local matches for "{browse.query}".</p>
 {/if}
 
 {#each res.order as kind (kind)}
@@ -89,6 +90,13 @@
     {/if}
   </section>
 {/each}
+
+{#if window.muq?.online}
+  <section class="s-part">
+    <h2 class="s-head">Online Results</h2>
+    <OnlineResults api={window.muq.online} query={browse.query.trim()} />
+  </section>
+{/if}
 
 <style>
   .s-part {

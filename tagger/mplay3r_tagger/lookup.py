@@ -384,71 +384,8 @@ class Lookup:
                               genres, (col.get("copyright") or "")[:60], len(tracks), "", "", cover, 1.0, tracks)
 
     def search_albums(self, artist: str, album: str, track_count: int, settings, cancel=None) -> list[AlbumCandidate]:
-        artist, album = artist.strip(), album.strip()
-        if not artist and not album:
-            return []
-
-        def score(title, r_artist, tc, extra=0.0, w=(0.58, 0.30)):
-            a = sim(album, title) if album else 0.7
-            b = sim(artist, r_artist) if artist else 0.8
-            bonus = 0.12 if track_count > 0 and tc == track_count else 0.0
-            return min(1.0, a * w[0] + b * w[1] + bonus + extra)
-
-        def mb():
-            q = (f'release:"{_lucene(album)}"' + (f' AND artist:"{_lucene(artist)}"' if artist else "")) if album \
-                else f'artist:"{_lucene(artist)}"'
-            data = self.fetch_json(f"{MB}release", {"query": q, "limit": 10, "fmt": "json"}, cancel)
-            out, seen = [], set()
-            for r in (data or {}).get("releases") or []:
-                rid = r.get("id")
-                if not rid or rid in seen:
-                    continue
-                seen.add(rid)
-                rg = r.get("release-group") or {}
-                tc = int(r.get("track-count") or 0)
-                rel = (r.get("date") or "")[:4]
-                orig = (rg.get("first-release-date") or rel)[:4]
-                tcb = 0.0
-                if track_count > 0 and tc != track_count:
-                    tcb = max(0.0, 0.08 - abs(tc - track_count) * 0.015)  # partial credit for near counts
-                official = 0.05 if (r.get("status") or "").lower() == "official" else 0.0
-                s = score(r.get("title") or "", _mb_credit(r.get("artist-credit")), tc, tcb + official, (0.55, 0.30))
-                out.append(AlbumCandidate(
-                    f"mb:{rid}", "MusicBrainz", r.get("title") or "", _mb_credit(r.get("artist-credit")),
-                    (orig or rel) if settings.prefer_original_year else (rel or orig), orig or rel, [], "", tc, rid,
-                    rg.get("id") or "", f"https://coverartarchive.org/release/{rid}/front-250", s))
-            return out
-
-        def dz():
-            data = self.fetch_json(f"{DEEZER}search/album", {"q": f"{artist} {album}".strip(), "limit": 8}, cancel)
-            out = []
-            for a in (data or {}).get("data") or []:
-                tc = int(a.get("nb_tracks") or 0)
-                out.append(AlbumCandidate(
-                    f"dz:{a.get('id')}", "Deezer", a.get("title") or "", (a.get("artist") or {}).get("name") or "",
-                    "", "", [], "", tc, "", "", a.get("cover_medium") or a.get("cover_big") or "",
-                    score(a.get("title") or "", (a.get("artist") or {}).get("name") or "", tc)))
-            return out
-
-        def it():
-            data = self.fetch_json(f"{ITUNES}search", {"term": f"{artist} {album}".strip(), "entity": "album",
-                                                       "limit": 8}, cancel)
-            out = []
-            for a in (data or {}).get("results") or []:
-                if not a.get("collectionId"):
-                    continue
-                tc = int(a.get("trackCount") or 0)
-                y = (a.get("releaseDate") or "")[:4]
-                out.append(AlbumCandidate(
-                    f"it:{a['collectionId']}", "iTunes", a.get("collectionName") or "", a.get("artistName") or "",
-                    y, y, clean_genres([a.get("primaryGenreName") or ""], settings.max_genres), "", tc, "", "",
-                    (a.get("artworkUrl100") or "").replace("100x100bb", "300x300bb"),
-                    score(a.get("collectionName") or "", a.get("artistName") or "", tc)))
-            return out
-
-        allc = [c for group in self._parallel(mb, dz, it) for c in group]
-        allc.sort(key=lambda c: -c.score)
-        return allc[:18]
+        from .releases import search_albums
+        return search_albums(self, artist, album, track_count, settings, cancel)
 
     def resolve_album(self, cand_id: str, settings, cancel=None) -> AlbumCandidate | None:
         prefix, _, raw = cand_id.partition(":")

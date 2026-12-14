@@ -1,12 +1,18 @@
 ﻿import asyncio
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
-from mplay3r_tagger.soulseek import AlbumJob, Download, Soulseek
+from unittest.mock import patch
+
+from aioslsk.transfer.state import TransferState
+
+from mplay3r_tagger.app import album_moves
+from mplay3r_tagger.soulseek import AlbumJob, Download, Hit, Soulseek, delete_download_files
 from mplay3r_tagger.tags import discover
 
 
@@ -63,6 +69,302 @@ class TransferTests(unittest.TestCase):
         self.service.retry(dl.id)
         self.service._start.assert_called_once_with(dl)
 
+class CancelTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name) / "Untagged"
+        self.root.mkdir()
+        self.service = Soulseek(Mock(), Mock())
+        self.service.client = Mock()
+        self.service._call = Mock(return_value=None)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def file(self, *parts):
+        p = self.root.joinpath(*parts)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"x")
+        return p
+
+    @staticmethod
+    def transfer(path):
+        return SimpleNamespace(local_path=str(path) if path else None, is_download=lambda: True)
+
+    def test_deletes_only_listed_files_inside_root(self):
+        mine = self.file("song.flac")
+        other = self.file("someone else.flac")
+        outside = Path(self.tmp.name) / "library.flac"
+        outside.write_bytes(b"x")
+        deleted, failed = delete_download_files([str(mine), str(outside), str(self.root)], str(self.root))
+        self.assertEqual((deleted, failed), ([str(mine)], []))
+        self.assertTrue(other.exists())
+        self.assertTrue(outside.exists())
+        self.assertTrue(self.root.is_dir())
+
+    def test_removes_folders_left_empty_but_not_root(self):
+        a = self.file("Album", "CD1", "01.flac")
+        b = self.file("Album", "CD2", "01.flac")
+        keep = self.file("Other", "01.flac")
+        delete_download_files([str(a), str(b)], str(self.root))
+        self.assertFalse((self.root / "Album").exists())
+        self.assertTrue(keep.exists())
+        self.assertTrue(self.root.is_dir())
+        only = self.file("only.flac")
+        delete_download_files([str(only)], str(self.root))
+        self.assertTrue(self.root.is_dir())
+
+    def test_keeps_folder_with_other_files(self):
+        mine = self.file("Album", "01.flac")
+        theirs = self.file("Album", "cover.jpg")
+        delete_download_files([str(mine)], str(self.root))
+        self.assertTrue(theirs.exists())
+
+    def test_cancel_album_deletes_partial_finished_and_earlier_attempt_files(self):
+        done = self.file("01 Intro.flac")
+        partial = self.file("02 Song.flac")
+        earlier = self.file("01 Intro (1).flac")     # from a folder it fell back from
+        unrelated = self.file("03 Other.flac")
+        job = AlbumJob("job", "q", "Album", SimpleNamespace(user="peer", files=[], quality="FLAC", size=2),
+                       dl_ids=["a", "b"])
+        old = Download("old", "x", "peer", "p0", "n", 1, "FLAC", state="aborted", group="job")
+        old.files.add(str(earlier))
+        a = Download("a", "x", "peer", "p1", "n", 1, "FLAC", state="complete", group="job",
+                     local_path=str(done), _transfer=self.transfer(done))
+        t = self.transfer(partial)
+        b = Download("b", "x", "peer", "p2", "n", 1, "FLAC", state="downloading", group="job", _transfer=t)
+        self.service.albums["job"] = job
+        self.service.downloads.update({"old": old, "a": a, "b": b})
+        self.service.by_transfer[id(t)] = b
+        res = self.service.cancel("job", str(self.root))
+        self.assertEqual(res["deleted"], 3)
+        self.assertEqual(self.service._call.call_count, 1)     # only the active transfer is aborted
+        self.assertFalse(done.exists() or partial.exists() or earlier.exists())
+        self.assertTrue(unrelated.exists())
+        self.assertEqual((self.service.albums, self.service.downloads, self.service.by_transfer), ({}, {}, {}))
+        self.assertEqual(self.service.downloads_state(), [])
+
+    def test_progress_records_path_before_abort_clears_it(self):
+        from aioslsk.transfer.state import TransferState
+        partial = self.file("song.flac")
+        t = SimpleNamespace(local_path=str(partial), is_download=lambda: True, filesize=10)
+        dl = Download("d", "q", "peer", "p", "n", 10, "FLAC", _transfer=t)
+        self.service.downloads["d"] = dl
+        self.service.by_transfer[id(t)] = dl
+        snap = SimpleNamespace(state=TransferState.DOWNLOADING, bytes_transfered=1, speed=1)
+        asyncio.run(self.service._on_progress(SimpleNamespace(updates=[(t, None, snap)])))
+        t.local_path = None      # what aioslsk does when it aborts
+        res = self.service.cancel("d", str(self.root))
+        self.assertEqual(res["deleted"], 1)
+        self.assertFalse(partial.exists())
+
+    def test_upload_paths_are_never_recorded(self):
+        shared = self.file("shared.flac")
+        t = SimpleNamespace(local_path=str(shared), is_download=lambda: False)
+        dl = Download("d", "q", "peer", "p", "n", 10, "FLAC", _transfer=t)
+        self.service.downloads["d"] = dl
+        self.service.cancel("d", str(self.root))
+        self.assertTrue(shared.exists())
+
+    def test_finished_song_handed_to_tagger_is_kept(self):
+        song = self.file("song.flac")
+        dl = Download("d", "q", "peer", "p", "n", 1, "FLAC", state="complete", local_path=str(song), handed_off=True)
+        self.service.downloads["d"] = dl
+        self.assertIsNone(self.service.cancel("d", str(self.root)))
+        self.assertTrue(song.exists())
+        self.assertIn("d", self.service.downloads)
+
+
+def _hit(name, ext="mp3"):
+    return Hit(name, "peer", "Music\\Album\\" + name, name, "Music\\Album", ext, 10, 320, 0, 0, 0,
+               False, True, 0, 0, quality="MP3 320")
+
+
+class SoulseekCase(unittest.TestCase):
+    """A service whose transfers are fakes driven by progress events."""
+
+    def setUp(self):
+        self.service = Soulseek(Mock(), Mock())
+        self.service.client = Mock()
+        self.service._call = Mock(return_value=None)
+        self.service._full_listing = Mock(return_value=None)
+        self.transfers = {}
+        self.service._start = self.start
+        self.requests = []      # coroutines the service scheduled on its loop
+        p = patch("mplay3r_tagger.soulseek.asyncio.run_coroutine_threadsafe",
+                  side_effect=lambda coro, loop: self.requests.append(coro))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def tearDown(self):
+        for c in self.requests:
+            c.close()
+
+    def start(self, dl):
+        t = self.transfers.setdefault(dl.path, SimpleNamespace(
+            local_path=None, is_download=lambda: True, filesize=10, fail_reason=None, place_in_queue=None))
+        dl._transfer, dl.state, dl.last_progress = t, "queued", time.time()
+        self.service.by_transfer[id(t)] = dl
+
+    def event(self, dl, state, reason=None):
+        snap = SimpleNamespace(state=state, bytes_transfered=10 if state == TransferState.COMPLETE else 0,
+                               speed=0, fail_reason=reason, abort_reason=reason)
+        asyncio.run(self.service._on_progress(SimpleNamespace(updates=[(dl._transfer, None, snap)])))
+
+    def run_requests(self):
+        self.service.client.transfers.download = AsyncMock(side_effect=lambda user, path: self.transfers[path])
+        pending, self.requests = self.requests, []
+        for c in pending:
+            asyncio.run(c)
+
+    def album(self, n=3, extras=()):
+        folder = SimpleNamespace(user="peer", folder="Music\\Album", files=[_hit(f"{i:02} Song.mp3") for i in range(1, n + 1)],
+                                 extras=list(extras), quality="MP3 320", size=10 * n)
+        job = self.service.download_album(folder, "q", "Album")
+        return job, [self.service.downloads[i] for i in job.dl_ids]
+
+class DeferTests(SoulseekCase):
+    """Peers that cap how many files one user may queue answer "Too many files"."""
+
+    def test_refused_album_file_waits_then_album_finishes(self):
+        job, (a, b, c) = self.album()
+        self.event(c, TransferState.FAILED, "Too many files")
+        self.assertEqual((c.state, job.state), ("waiting", "downloading"))
+        card = self.service.downloads_state()[0]
+        self.assertEqual((card["state"], card["total"]), ("queued", 3))
+        self.assertIn("waiting", card["note"])
+        self.event(a, TransferState.COMPLETE)       # frees a place: ask for c again
+        self.assertEqual(c.state, "queued")
+        self.run_requests()
+        self.event(b, TransferState.COMPLETE)
+        self.event(c, TransferState.COMPLETE)
+        self.assertEqual(job.state, "complete")
+
+    def test_megabytes_limit_and_refused_start_also_wait(self):
+        job, (a, b) = self.album(2)
+        self.event(b, TransferState.FAILED, "Too Many Megabytes")
+        self.assertEqual(b.state, "waiting")
+        dl = Download("s", "song", "peer", "p", "n", 10, "MP3", state="queued")
+        self.service.downloads["s"] = dl
+        self.service.client.transfers.download = AsyncMock(side_effect=RuntimeError("Too many files"))
+        asyncio.run(self.service._start_async(dl))
+        self.assertEqual(dl.state, "waiting")
+
+    def test_single_song_waits_instead_of_switching_source(self):
+        dl = Download("s", "song", "peer", "Music\\a.mp3", "a.mp3", 10, "MP3",
+                      alternatives=[_hit("other.mp3")])
+        self.start(dl)
+        self.service.downloads["s"] = dl
+        self.event(dl, TransferState.FAILED, "Too many files")
+        self.assertEqual((dl.state, dl.user, len(dl.alternatives)), ("waiting", "peer", 1))
+        self.assertEqual(self.service.downloads_state()[0]["state"], "queued")
+
+    def test_backoff_asks_again_while_peer_is_busy(self):
+        job, (a, b, c) = self.album()
+        self.event(c, TransferState.FAILED, "Too many files")
+        c.retry_at = time.time() - 1
+        c.deferred_since = time.time() - 10 * 60    # long wait, but a and b are still in their queue
+        self.service._check_deferred(time.time())
+        self.assertEqual(c.state, "queued")
+        self.assertEqual(len(self.requests), 1)
+
+    def test_gives_up_when_peer_keeps_refusing_and_nothing_moves(self):
+        dl = Download("s", "song", "peer", "Music\\a.mp3", "a.mp3", 10, "MP3")
+        self.start(dl)
+        self.service.downloads["s"] = dl
+        self.event(dl, TransferState.FAILED, "Too many files")
+        dl.deferred_since = dl.retry_at = time.time() - 200
+        self.service._check_deferred(time.time())
+        self.assertEqual(dl.state, "failed")
+        self.assertIn("Too many files", dl.error)
+        # with another source available it moves on to that instead
+        alt = Download("t", "song", "peer", "Music\\b.mp3", "b.mp3", 10, "MP3", alternatives=[_hit("x.mp3")])
+        self.start(alt)
+        self.service.downloads["t"] = alt
+        self.event(alt, TransferState.FAILED, "Too many files")
+        alt.deferred_since = alt.retry_at = time.time() - 200
+        self.service._check_deferred(time.time())
+        self.assertEqual((alt.state, alt.name), ("switching", "x.mp3"))
+
+    def test_cancel_drops_waiting_files(self):
+        with tempfile.TemporaryDirectory() as root:
+            job, (a, b, c) = self.album()
+            self.event(c, TransferState.FAILED, "Too many files")
+            self.service.cancel(job.id, root)
+            self.assertEqual(c.state, "aborted")
+            self.service._wake("peer", 10)
+            self.assertEqual(self.requests, [])
+            self.assertEqual(self.service.downloads, {})
+
+
+class AlbumExtrasTests(SoulseekCase):
+
+    def test_extras_are_queued_after_audio_and_never_fail_the_album(self):
+        job, files = self.album(2, [_hit("cover.jpg", "jpg"), _hit("01 Song.lrc", "lrc")])
+        self.assertEqual([d.extra for d in files], [False, False, True, True])
+        a, b, cover, lrc = files
+        self.event(cover, TransferState.FAILED, "File not shared.")
+        self.event(lrc, TransferState.FAILED, "Too many files")
+        self.assertEqual((cover.state, lrc.state, job.state), ("failed", "waiting", "downloading"))
+        card = self.service.downloads_state()[0]
+        self.assertEqual((card["done"], card["total"]), (0, 2))
+        self.event(a, TransferState.COMPLETE)
+        self.event(b, TransferState.COMPLETE)
+        self.assertEqual(job.state, "downloading")      # the lyrics are on their way
+        self.run_requests()
+        self.event(lrc, TransferState.COMPLETE)
+        self.assertEqual(job.state, "complete")
+        self.assertEqual(self.service.downloads_state()[0]["total"], 2)
+
+    def test_extras_that_never_come_do_not_hold_the_album(self):
+        job, (a, cover) = self.album(1, [_hit("cover.jpg", "jpg")])
+        self.event(a, TransferState.COMPLETE)
+        cover.last_progress = a.last_progress = time.time() - 200
+        self.service.client.transfers.abort = AsyncMock()
+        client = self.service.client
+
+        sleeps = []
+
+        def sleep(_):
+            if sleeps:
+                self.service.client = None      # stop after one pass
+            sleeps.append(1)
+        with patch("mplay3r_tagger.soulseek.asyncio.sleep", AsyncMock(side_effect=sleep)):
+            asyncio.run(self.service._watchdog(client))
+        self.assertEqual((cover.state, job.state), ("aborted", "complete"))
+
+    def test_listing_keeps_covers_and_lyrics_but_filters_audio_format(self):
+        listing = [SimpleNamespace(name="Music\\Album", files=[
+            SimpleNamespace(filename=n, filesize=1, attributes=[])
+            for n in ("01 Song.flac", "01 Song.mp3", "01 Song.lrc", "cover.JPG", "notes.txt")])]
+        folder = SimpleNamespace(user="peer", folder="Music\\Album", files=[_hit("01 Song.flac", "flac")],
+                                 ext="flac", format_ok=True, extras=[])
+        service = Soulseek(Mock(), Mock())
+        service.client = Mock()
+        service.client.execute = AsyncMock(return_value=listing)
+        out = asyncio.run(service._full_listing(folder))
+        self.assertEqual([h.name for h in out], ["01 Song.flac"])
+        self.assertEqual(sorted(h.name for h in folder.extras), ["01 Song.lrc", "cover.JPG"])
+
+
+class AlbumMoveTests(unittest.TestCase):
+    def test_lyrics_follow_track_name_and_covers_never_overwrite(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dest = Path(tmp) / "flat", Path(tmp) / "Album"
+            src.mkdir()
+            dest.mkdir()
+            (dest / "cover.jpg").write_bytes(b"old")
+
+            def dl(remote, local, extra=False):
+                (src / local).write_bytes(b"x")
+                return SimpleNamespace(path="Music\\Album\\" + remote, local_path=str(src / local), extra=extra)
+            files = [dl("cover.jpg", "cover (1).jpg", True), dl("01 Song.lrc", "01 Song (2).lrc", True),
+                     dl("01 Song.mp3", "01 Song (1).mp3")]
+            moves = {Path(s).name: t.name for s, t in album_moves(files, dest)}
+            self.assertEqual(moves, {"01 Song (1).mp3": "01 Song (1).mp3", "01 Song (2).lrc": "01 Song (1).lrc",
+                                     "cover (1).jpg": "cover (1).jpg"})
+
+
 class FolderSearchTests(unittest.TestCase):
     def setUp(self):
         from mplay3r_tagger.soulseek import SearchState, Hit
@@ -95,9 +397,9 @@ class FolderSearchTests(unittest.TestCase):
         self.service._call = lambda coro, timeout: asyncio.run(coro)
         self.service._start = Mock()
         self.service.download_album(folder, "Artist", "Album")
-        self.assertEqual({c.args[0].name for c in self.service._start.call_args_list},
-                         {"1.mp3", "2.mp3", "6.mp3"})
-        self.assertEqual(self.service._start.call_count, 3)
+        names = [c.args[0].name for c in self.service._start.call_args_list]
+        self.assertEqual(set(names[:3]), {"1.mp3", "2.mp3", "6.mp3"})
+        self.assertEqual(names[3:], ["cover.jpg"])      # optional extras go after the audio
         with self.assertRaisesRegex(RuntimeError, "already queued"):
             self.service.download_album(folder, "Artist", "Album")
 
@@ -151,6 +453,160 @@ class AudioScanTests(unittest.TestCase):
             self.assertEqual(read_track(mp3).current["bitrate"], "192")
             self.assertEqual(c.journal.rollback(sid), (1, []))
             self.assertEqual(read_track(flac).current["bitrate"], "")
+
+
+class AutoAlbumTests(unittest.TestCase):
+    def setUp(self):
+        import threading
+        from mplay3r_tagger.app import Api, Controller
+        from mplay3r_tagger.models import AlbumCandidate, ReleaseTrack
+        from mplay3r_tagger.settings import Settings
+        from mplay3r_tagger.writer import Journal
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.c = c = Controller.__new__(Controller)
+        from mplay3r_tagger.local_library import LocalLibrary
+        c.local = LocalLibrary()
+        c.release_titles = {}
+        env = patch.dict(os.environ, MUQ_DATA_DIR=temp.name)
+        env.start()
+        self.addCleanup(env.stop)
+        c.lock, c.scan_lock = threading.RLock(), threading.Lock()
+        c.folders, c.auto_writes, c.album_cands = {}, {}, {}
+        c.settings = Settings(library_dir=str(self.root / "Music"))
+        c.settings.soulseek.download_dir = str(self.root / "Untagged")
+        c.settings.soulseek.auto_lookup = c.settings.soulseek.auto_save = False
+        c.journal = Journal(self.root / "journal")
+        c.emit, c.push, c.writer, c.slsk, c.lookup = Mock(), Mock(), Mock(), Mock(), Mock()
+        c.server = Mock()
+        c.lookup.best_cover.return_value = None
+        c.lookup.pool.submit.return_value.result.return_value = SimpleNamespace(text="Test lyric", synced=False)
+        self.api = Api(c)
+        self.release = AlbumCandidate("dz:42", "Deezer", "Night", "Artist", "2024", "2024",
+                                      [], "", 1, "", "", "", 1, [ReleaseTrack("Starlight", "Artist", 1, 1, 1, 1, 3)])
+        c.lookup.resolve_album.return_value = self.release
+
+    def test_selected_release_pinned_for_manual_and_automatic_search(self):
+        c = self.c
+
+        self.api.preview_release("dz:42")
+        c.slsk.search.return_value = 7
+        self.assertEqual(self.api.selected_album("dz:42", "either", True)["ticket"], 7)
+        c.slsk.download_album.assert_not_called()
+        c.slsk.best_albums.return_value = [Mock(free_slot=True), Mock()]
+        with patch("mplay3r_tagger.app.time.time", side_effect=[0, 9, 9]), patch("mplay3r_tagger.app.time.sleep"):
+            self.api.selected_album("dz:42", "either")
+        self.assertIs(c.slsk.download_album.call_args.kwargs["auto_release"], self.release)
+        self.assertEqual(c.slsk.set_album.call_args.args[1]["tracks"][0]["title"], "Starlight")
+        c.lookup.search_albums.assert_not_called()
+        with self.assertRaises(ValueError):
+            self.api.selected_album("dz:invalid", "flac")
+
+    def complete_download(self, title):
+        import shutil
+        import subprocess
+        if not shutil.which("ffmpeg"):
+            self.skipTest("Audio fixture requires ffmpeg")
+        path = self.root / "01 - Starlight.flac"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=duration=3",
+                        "-metadata", "title=" + title, "-metadata", "album=Old", str(path)], check=True)
+        job = AlbumJob("job", "q", "Artist - Night", Mock(), auto_release=self.release)
+        self.c._collect_album(job, [SimpleNamespace(path=path.name, local_path=str(path))])
+        return job
+
+    def test_auto_writes_tags_and_moves_to_music(self):
+        from mplay3r_tagger.writer import run_job
+        from mplay3r_tagger.tags import read_track
+        job = self.complete_download("Starlight")
+        write = self.c.writer.add.call_args.args[0]
+        run_job(write, self.c.journal)
+        self.c._job_done(write)
+        self.assertEqual(job.import_status, "In library")
+        path = self.root / "Music" / "Artist - Night" / "01 - Starlight.flac"
+        self.assertTrue(path.exists())
+        self.assertEqual(read_track(path).current["album"], "Night")
+        self.assertFalse(self.c.settings.soulseek.auto_save)
+
+    def test_mismatch_stays_untagged(self):
+        job = self.complete_download("Entirely Different")
+        self.c.writer.add.assert_not_called()
+        self.assertEqual(job.import_status, "Review in Tagger")
+        self.assertTrue(list((self.root / "Untagged").rglob("*.flac")))
+
+    def test_group_before_limit_and_preserve_distinct_editions(self):
+        c = self.c
+        c.lookup._parallel.side_effect = lambda *funcs: [f() for f in funcs]
+        rows = [{"id": str(i), "title": "Night", "artist-credit": [{"name": "Artist"}],
+                 "country": "JP", "disambiguation": "limited edition cassette"} for i in range(21)]
+        rows[-1]["disambiguation"] = "deluxe edition"
+        c.lookup.fetch_json.side_effect = [{"releases": rows},
+            {"data": [{"id": 42, "title": "Night (Deluxe Edition)", "artist": {"name": "Artist"}}]},
+            {"results": [{"collectionId": 3, "collectionName": "Night", "artistName": "Someone else"}]}]
+        albums = self.api.web_releases("Night")
+        self.assertEqual({(x["title"], x["artist"]) for x in albums},
+                         {("Night", "Artist"), ("Night (Deluxe Edition)", "Artist"), ("Night", "Someone else")})
+        self.assertEqual(len(albums), 3)
+        c.lookup.fetch_json.side_effect = [None, None, None]
+        with self.assertRaises(ConnectionError):
+            self.api.web_releases("Offline")
+
+    def test_complete_partial_album_without_redownloading_existing_song(self):
+        import json
+        import shutil
+        import subprocess
+        from mplay3r_tagger.models import ReleaseTrack
+        from mplay3r_tagger.player import selection
+        from mplay3r_tagger.tags import read_track
+        from mplay3r_tagger.writer import run_job
+        if not shutil.which("ffmpeg"):
+            self.skipTest("Audio fixture requires ffmpeg")
+        c = self.c
+        full = self.release
+        full.tracks[0].total = full.track_count = 2
+        full.tracks.append(ReleaseTrack("Moonrise", "Artist", 2, 2, 1, 1, 3))
+        single, query = selection(full, 1)
+        self.assertEqual((query, len(single.tracks), single.tracks[0].number), ("Artist - Moonrise", 1, 2))
+        old = self.root / "Music" / "Loose" / "star.flac"
+        old.parent.mkdir(parents=True)
+        new = self.root / "02 - Moonrise.flac"
+        for path, title in [(old, "Starlight"), (new, "Moonrise")]:
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=duration=3",
+                            "-metadata", "artist=Artist", "-metadata", "album=Night",
+                            "-metadata", "title=" + title, str(path)], check=True)
+        index = self.root / "library" / "index.json"
+        index.parent.mkdir()
+        index.write_text(json.dumps({"folders": [c.settings.library_dir], "tracks": [
+            {"path": str(old), "artist": "Artist", "album": "Night"}]}))
+        preview = self.api.preview_release(full.id)
+        self.assertTrue(preview["tracks"][0]["owned"])
+        self.assertFalse(preview["tracks"][1].get("owned"))
+        before = old.read_bytes()
+        c.slsk.best_albums.return_value = [Mock(free_slot=True), Mock()]
+        with patch("mplay3r_tagger.app.time.time", side_effect=[0, 9, 9]), patch("mplay3r_tagger.app.time.sleep"):
+            self.api.selected_album(full.id, "flac")
+        args = c.slsk.download_album.call_args
+        self.assertEqual([t["title"] for t in args.args[5]], ["Moonrise"])
+        self.assertEqual(old.read_bytes(), before)
+        job = AlbumJob("job", query, "Artist - Night", Mock(), **args.kwargs)
+        c._collect_album(job, [SimpleNamespace(path=new.name, local_path=str(new))])
+        write = c.writer.add.call_args.args[0]
+        run_job(write, c.journal)
+        c._job_done(write)
+        self.assertEqual(job.import_status, "In library")
+        files = sorted((self.root / "Music").rglob("*.flac"))
+        self.assertEqual([p.name for p in files], ["01 - Starlight.flac", "02 - Moonrise.flac"])
+        self.assertEqual(files[0].parent, files[1].parent)
+        self.assertEqual(job.moved, {str(old): str(files[0])})
+        for path in files:
+            tagged = read_track(path)
+            self.assertEqual(tagged.current["trackTotal"], "2")
+            self.assertEqual(tagged.embedded_lyrics, "Test lyric")
+        self.assertTrue(self.api.selected_album(full.id, "flac")["owned"])
+        self.assertTrue(self.c.get_best_album(query, "flac", single)["owned"])
+        c.slsk.search.assert_called_once()
+        self.assertEqual(c.journal.rollback(c.journal.list()[0]["id"]), (2, []))
+        self.assertTrue(old.exists())
 
 
 class LayoutTests(unittest.TestCase):

@@ -1,0 +1,91 @@
+import { randomBytes } from 'node:crypto'
+import { spawn } from 'node:child_process'
+import { createServer, type Socket } from 'node:net'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { app, ipcMain, net } from 'electron'
+import type { Library } from './library'
+
+// One private Windows pipe per player. No web-host RPC or renderer access to
+// Tagger credentials, file paths, process arguments or arbitrary Tagger APIs.
+let connection: Promise<Socket> | undefined
+let sequence = 0
+const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>()
+
+function connect(): Promise<Socket> {
+  if (connection) return connection
+  connection = new Promise((resolve, reject) => {
+    const name = 'mplay3r-' + randomBytes(16).toString('hex')
+    const server = createServer()
+    const timer = setTimeout(() => fail(new Error('Tagger did not start in time.')), 30000)
+    function fail(error: Error): void {
+      clearTimeout(timer)
+      server.close()
+      connection = undefined
+      reject(error)
+    }
+    server.once('error', fail)
+    server.listen('\\\\.\\pipe\\' + name, () => {
+      const dir = join(app.getAppPath(), '..', 'tagger')
+      const exe = app.isPackaged ? join(process.resourcesPath, 'MPlay3r-Tagger.exe') : join(dir, '.venv', 'Scripts', 'python.exe')
+      const args = app.isPackaged ? [] : [join(dir, 'launcher.py')]
+      const child = spawn(exe, [...args, '--player-pipe', name], {
+        windowsHide: true, stdio: 'ignore', env: { ...process.env, MUQ_DATA_DIR: app.getPath('userData') }
+      })
+      const stopped = (): void => fail(new Error('Could not start the Tagger worker.'))
+      child.once('error', stopped)
+      child.once('exit', stopped)
+      server.once('connection', (socket) => {
+        clearTimeout(timer)
+        server.close()
+        child.off('exit', stopped)
+        child.unref()
+        socket.on('error', () => socket.destroy())
+        socket.once('close', () => {
+          connection = undefined
+          for (const request of pending.values()) request.reject(new Error('Tagger disconnected. Please retry.'))
+          pending.clear()
+        })
+        createInterface({ input: socket }).on('line', (line) => {
+          try {
+            const { id, result, error } = JSON.parse(line)
+            const request = pending.get(id)
+            pending.delete(id)
+            if (error) request?.reject(new Error(error))
+            else request?.resolve(result)
+          } catch {
+            socket.destroy()
+          }
+        })
+        resolve(socket)
+      })
+    })
+  })
+  return connection
+}
+
+async function request(method: string, value: unknown, index?: unknown): Promise<unknown> {
+  if (!net.isOnline()) throw new Error('You’re offline. Reconnect to search and download music.')
+  if (typeof value !== 'string' || !value.trim() || value.length > 300) throw new Error('Invalid search or release')
+  if (index != null && !Number.isSafeInteger(index)) throw new Error('Invalid track')
+  const socket = await connect()
+  const id = ++sequence
+  return new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject })
+    socket.write(JSON.stringify({ id, method, value, index }) + '\n')
+  })
+}
+
+export function registerOnline(library: Library): void {
+  ipcMain.handle('online:search', (_, query) => request('search', query))
+  ipcMain.handle('online:tracks', (_, id) => request('tracks', id))
+  ipcMain.handle('online:download', async (_, id, index) => {
+    const previous = { ...library.snapshot().plays }
+    const { folder, moved } = await request('download', id, index) as { folder: string; moved: Record<string, string> }
+    if (typeof folder !== 'string' || !folder) throw new Error('Missing Tagger library folder')
+    library.relocateTracks(moved, previous)
+    if (library.snapshot().folders.some(f => folder === f || folder.startsWith(f + '\\'))) await library.scan()
+    else await library.addFolder(folder)
+  })
+  app.once('will-quit', () => { void connection?.then(socket => socket.end(), () => {}) })
+}

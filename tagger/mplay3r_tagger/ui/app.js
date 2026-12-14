@@ -851,7 +851,102 @@ function openSettings (section = 'tagging') {
 }
 
 // ------------------------------------------------------------------ soulseek view
+const auto = { request: 0, release: null, busy: false, message: '' }
+
+function renderAuto () {
+  const online = S.slsk.status === 'online'
+  const disabled = !online || !auto.release || auto.busy
+  $('#auto-best').disabled = $('#auto-browse').disabled = disabled
+  if (auto.release?.tracks.every(t => t.owned)) $('#auto-best').disabled = true
+  $$('#auto-want button').forEach(b => b.classList.toggle('on', b.dataset.want === S.want))
+  $('#auto-status').textContent = auto.message || (!online
+    ? 'Sign in to Soulseek to browse folders or download a release.'
+    : 'Get Best downloads, tags and saves the album to ' + (S.settings.library_dir || 'your music library'))
+}
+
+async function searchWeb (event) {
+  event.preventDefault()
+  const query = $('#auto-q').value.trim()
+  if (!query) return
+  const request = ++auto.request
+  auto.release = null
+  auto.message = ''
+  renderAuto()
+  $('#auto-count').textContent = 'Searching…'
+  const list = $('#auto-list')
+  list.replaceChildren()
+  $('#auto-preview').innerHTML = '<div class="empty">Choose a release to see its tracks.</div>'
+  try {
+    const items = await api.web_releases(query)
+    if (request !== auto.request) return
+    $('#auto-count').textContent = items.length ? String(items.length) : 'No results. Try a shorter album name.'
+    list.innerHTML = items.map(c => `<button class="cand" aria-pressed="false" data-release="${esc(c.id)}">
+      ${c.cover_url ? `<img src="${esc(c.cover_url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">` : '<span class="ph"></span>'}
+      <span class="info"><span class="t">${esc(c.title)}</span><span class="s">${esc(c.artist)}</span>
+      <span class="s">${esc([c.year, c.track_count && c.track_count + ' tracks', c.owned && c.owned + ' in library'].filter(Boolean).join(' · '))}</span></span>
+      </button>`).join('')
+  } catch (e) {
+    if (request === auto.request) $('#auto-count').textContent = e.message
+  }
+}
+
+async function previewRelease (event) {
+  const row = event.target.closest('[data-release]')
+  if (!row) return
+  const request = ++auto.request
+  auto.release = null
+  auto.message = ''
+  renderAuto()
+  $$('#auto-list button').forEach(b => b.setAttribute('aria-pressed', b === row))
+  const box = $('#auto-preview')
+  box.scrollTop = 0
+  box.textContent = 'Loading tracks…'
+  try {
+    const r = await api.preview_release(row.dataset.release)
+    if (request !== auto.request) return
+    auto.release = r
+    box.innerHTML = `<h3>${esc(r.title)}</h3><div class="muted">${esc([r.artist, r.year, r.source].filter(Boolean).join(' · '))}</div>
+      ${r.tracks.map(t => `<div class="auto-track"><span class="muted">${t.disc > 1 ? t.disc + '.' : ''}${esc(t.number)}</span>
+      <span>${esc(t.title)}</span><span class="spacer"></span><span class="muted">${t.owned ? 'In library' : fmtDur(t.duration)}</span></div>`).join('')}`
+    renderAuto()
+  } catch (e) {
+    if (request === auto.request) box.textContent = e.message
+  }
+}
+
+async function getRelease (browse) {
+  const release = auto.release
+  if (!release || auto.busy) return
+  auto.busy = true
+  auto.message = browse ? 'Opening folders…' : 'Finding a complete copy of ' + release.title + '…'
+  renderAuto()
+  try {
+    const r = await api.selected_album(release.id, S.want, browse)
+    if (release !== auto.release) return
+    if (browse) {
+      auto.message = ''
+      S.mode = 'album'
+      $('#slsk-q').value = r.query
+      $('#slsk-q').placeholder = 'Artist - Album'
+      S.bestState = null
+      S.openFolders.clear()
+      S.ticket = r.ticket
+      S.results = null
+      switchTab('soulseek')
+      for (const ms of [0, 2500, 6000, 12000, 20000]) setTimeout(fetchResults, ms)
+    } else {
+      auto.message = r.owned ? 'Already in your library.' : r.ok ? 'Follow ' + release.title + ' in Downloads.' : 'No complete match. Try another format or browse folders.'
+    }
+  } catch (e) {
+    if (release === auto.release) auto.message = e.message
+  } finally {
+    auto.busy = false
+    renderAuto()
+  }
+}
+
 function renderSlsk () {
+  renderAuto()
   const acc = $('#slsk-account')
   const st = S.slsk
   if (st.status === 'online') {
@@ -1015,25 +1110,36 @@ function renderAlbumResults (box, r) {
   box.innerHTML = head + `<div class="folders">${body}</div>`
 }
 
+// Cancel stops the transfer and deletes its files; the first click asks, the second does it.
+const cancelArmed = new Set()
+const cancelBusy = new Set()
+function dlCancel (d) {
+  if (cancelBusy.has(d.id)) return '<button class="tool small ghost" disabled>Cancelling…</button>'
+  const armed = cancelArmed.has(d.id)
+  return `<button class="tool small${armed ? ' danger' : ' ghost'}" data-cancel="${esc(d.id)}" title="Stop and delete the files this download already saved">${armed ? 'Delete files?' : 'Cancel'}</button>`
+}
+
 function renderDownloads () {
   const box = $('#slsk-downloads')
   const items = S.downloads
   if (!items.length) { box.innerHTML = '<div class="empty">Nothing downloading.</div>'; return }
-  const label = { queued: 'Queued', connecting: 'Connecting', downloading: 'Downloading', complete: 'Done', failed: 'Failed', aborted: 'Stopped', switching: 'Switching source' }
   box.innerHTML = items.map((d) => {
+    const label = { queued: 'Queued', connecting: 'Connecting', downloading: 'Downloading', complete: esc(d.importStatus || 'Done'), failed: 'Failed', aborted: 'Stopped', switching: 'Switching source' }
     const place = d.state === 'queued' && d.place ? ` · #${d.place} in their queue` : ''
     const pct = Math.round(d.progress * 100)
     if (d.album) {
       return `<div class="dl album"><div class="top"><span class="badge ${d.quality.startsWith('FLAC') ? 'flac' : 'mp3'}">${esc(d.quality)}</span><span class="badge alb">Album</span><span class="n" title="${esc(d.query)}">${esc(d.name)}</span>
-      ${d.state === 'complete' ? (d.localPath ? `<button class="tool small" data-show="${esc(d.localPath)}">Show</button>` : '') : ['failed', 'aborted'].includes(d.state) ? `<button class="tool small" data-retry="${esc(d.id)}">Retry</button>` : `<button class="tool small ghost" data-abort="${esc(d.id)}" title="Stop">✕</button>`}</div>
+      ${d.state === 'complete' ? (d.localPath ? `<button class="tool small" data-show="${esc(d.localPath)}">Show</button>` : '') : ['failed', 'aborted'].includes(d.state) ? `<button class="tool small" data-retry="${esc(d.id)}">Retry</button>${dlCancel(d)}` : `${dlCancel(d)}<button class="tool small ghost" data-abort="${esc(d.id)}" title="Stop (keep what's downloaded so you can retry)">✕</button>`}</div>
       ${['downloading', 'connecting', 'queued', 'listing'].includes(d.state) ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}
       <div class="meta"><span class="st ${d.state}">${d.state === 'listing' ? 'Listing folder' : (label[d.state] || d.state)}${d.state === 'downloading' ? ` ${pct}%` : ''}</span><span>${d.done}/${d.total} files</span><span>${esc(d.user)}</span><span>${fmtSize(d.size)}</span>${d.speed && d.state === 'downloading' ? `<span>${fmtSpeed(d.speed)}</span>` : ''}${d.attempts > 1 ? `<span>try ${d.attempts}</span>` : ''}${d.fallbacks ? `<span>${d.fallbacks} backup folder(s)</span>` : ''}</div>
+      ${d.note ? `<div class="meta">${esc(d.note)}</div>` : ''}
       ${d.error && d.state !== 'complete' ? `<div class="err">${esc(d.error)}</div>` : ''}</div>`
     }
     return `<div class="dl"><div class="top"><span class="badge ${d.quality.startsWith('FLAC') ? 'flac' : 'mp3'}">${esc(d.quality)}</span><span class="n" title="${esc(d.name)}">${esc(d.query)}</span>
-      ${d.state === 'complete' ? `<button class="tool small" data-show="${esc(d.localPath)}">Show</button>` : ['failed', 'aborted'].includes(d.state) ? `<button class="tool small" data-retry="${esc(d.id)}">Retry</button>` : `<button class="tool small ghost" data-abort="${esc(d.id)}" title="Stop">✕</button>`}</div>
+      ${d.state === 'complete' ? `<button class="tool small" data-show="${esc(d.localPath)}">Show</button>` : ['failed', 'aborted'].includes(d.state) ? `<button class="tool small" data-retry="${esc(d.id)}">Retry</button>${dlCancel(d)}` : `${dlCancel(d)}<button class="tool small ghost" data-abort="${esc(d.id)}" title="Stop (keep what's downloaded so you can retry)">✕</button>`}</div>
       ${['downloading', 'connecting', 'queued'].includes(d.state) ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}
       <div class="meta"><span class="st ${d.state}">${label[d.state] || d.state}${d.state === 'downloading' ? ` ${pct}%` : ''}</span><span>${esc(d.user)}</span><span>${fmtSize(d.size)}</span>${d.speed && d.state === 'downloading' ? `<span>${fmtSpeed(d.speed)}</span>` : ''}<span>${place}</span>${d.attempts > 1 ? `<span>try ${d.attempts}</span>` : ''}</div>
+      ${d.note ? `<div class="meta">${esc(d.note)}</div>` : ''}
       ${d.error && d.state !== 'complete' ? `<div class="err">${esc(d.error)}</div>` : ''}</div>`
   }).join('')
 }
@@ -1171,9 +1277,14 @@ function switchTab (tab) {
   S.tab = tab
   $$('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab))
   $('#view-tagger').classList.toggle('on', tab === 'tagger')
-  $('#view-soulseek').classList.toggle('on', tab === 'soulseek')
-  $('#tagger-tools').style.visibility = tab === 'tagger' ? 'visible' : 'hidden'
-  if (tab === 'soulseek') { renderSlsk(); setTimeout(() => $('#slsk-q').focus(), 0) }
+  $('#view-soulseek').classList.toggle('on', tab !== 'tagger')
+  $('#auto-main').hidden = tab !== 'auto'
+  $('#manual-main').hidden = tab !== 'soulseek'
+  $('#tagger-tools').style.display = tab === 'tagger' ? '' : 'none'
+  if (tab !== 'tagger') {
+    renderSlsk()
+    $(tab === 'auto' ? '#auto-q' : '#slsk-q').focus()
+  }
 }
 
 async function boot () {
@@ -1236,6 +1347,14 @@ async function boot () {
     }
   })
   // Soulseek
+  $('#auto-search').onsubmit = searchWeb
+  $('#auto-list').onclick = previewRelease
+  $('#auto-best').onclick = () => getRelease(false)
+  $('#auto-browse').onclick = () => getRelease(true)
+  $('#auto-want').onclick = e => {
+    const button = e.target.closest('[data-want]')
+    if (button) { S.want = button.dataset.want; auto.message = ''; renderAuto() }
+  }
   $('#slsk-want').addEventListener('click', (e) => { const b = e.target.closest('[data-want]'); if (b) { S.want = b.dataset.want; renderSlsk(); if (S.results) fetchResults() } })
   $('#slsk-mode').addEventListener('click', (e) => {
     const b = e.target.closest('[data-mode]'); if (!b) return
@@ -1296,11 +1415,33 @@ async function boot () {
   })
   $('#slsk-downloads').addEventListener('click', (e) => {
     const a = e.target.closest('[data-abort]')
+    const c = e.target.closest('[data-cancel]')
+    if (c) {
+      const id = c.dataset.cancel
+      if (cancelArmed.has(id)) {
+        cancelArmed.delete(id)
+        cancelBusy.add(id)
+        renderDownloads()
+        call('slsk_cancel', id).finally(() => { cancelBusy.delete(id); renderDownloads() })
+      } else {
+        cancelArmed.add(id)
+        renderDownloads()
+        setTimeout(() => { if (cancelArmed.delete(id)) renderDownloads() }, 4000)
+      }
+    }
     const r = e.target.closest('[data-retry]')
     const s = e.target.closest('[data-show]')
     if (a) call('slsk_abort', a.dataset.abort)
     if (r) call('slsk_retry', r.dataset.retry)
     if (s) {
+      const album = [...S.folders.values()].find(f => f.folder === s.dataset.show)
+      if (album) {
+        switchTab('tagger')
+        S.sel = new Set(album.tracks.map(t => t.id))
+        S.selNodes.clear()
+        render()
+        return
+      }
       const found = allTracks().find(({ t }) => t.path === s.dataset.show || t.lastResult && t.path.endsWith(s.dataset.show.split('\\').pop()))
       switchTab('tagger')
       if (found) { S.sel = new Set([found.t.id]); S.selNodes.clear(); render() }

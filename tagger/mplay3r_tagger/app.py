@@ -17,9 +17,10 @@ from . import planner
 from . import settings as settings_mod
 from .covers import CoverStore
 from .lookup import Aborted, Lookup
+from .local_library import LocalLibrary, album_folder
 from .models import FIELD_LABELS, FIELDS, AlbumCandidate, Folder, SongCandidate, Track, to_jsonable
 from .server import MediaServer
-from .soulseek import Soulseek, parse_entry, split_query
+from .soulseek import AlbumJob, Soulseek, parse_entry, split_query
 from .textmatch import sanitize_component
 from .tags import discover, read_track
 from .writer import Journal, WriteQueue, build_job, run_job
@@ -41,14 +42,47 @@ def _inside(path: str, root: str) -> bool:
         return False
 
 
+def album_moves(files, dest: Path) -> list[tuple[str, Path]]:
+    """Where each finished file of an album goes inside dest. aioslsk saves flat and may add
+    " (1)" to names, so a track's .lrc takes the track's final name (the tagger then keeps
+    them together when it renames). Covers and lyrics never overwrite an existing file."""
+    audio = [d for d in files if not getattr(d, "extra", False)]
+    multi = len({d.path.rsplit("\\", 2)[-2] for d in audio if "\\" in d.path}) > 1
+    out, taken, stem_of = [], set(), {}
+
+    def remote_key(d):      # same remote folder and name without extension
+        head, _, name = d.path.rpartition("\\")
+        return head.lower(), name.rsplit(".", 1)[0].lower()
+
+    for d in sorted(files, key=lambda d: getattr(d, "extra", False)):
+        if not d.local_path or not os.path.exists(d.local_path):
+            continue
+        fname = Path(d.local_path).name
+        if multi:       # CD1/CD2 files often share names: keep them apart
+            fname = f"{sanitize_component(d.path.rsplit(chr(92), 2)[-2])} - {fname}"
+        if not getattr(d, "extra", False):
+            stem_of[remote_key(d)] = Path(fname).stem
+        elif fname.lower().endswith(".lrc") and remote_key(d) in stem_of:
+            fname = stem_of[remote_key(d)] + ".lrc"
+        target = dest / fname
+        if getattr(d, "extra", False):
+            n = 2
+            while target.exists() or os.path.normcase(str(target)) in taken:
+                target = dest / f"{Path(fname).stem} ({n}){Path(fname).suffix}"
+                n += 1
+        taken.add(os.path.normcase(str(target)))
+        out.append((d.local_path, target))
+    return out
+
+
 class Controller:
-    def __init__(self):
+    def __init__(self, *, headless=False):
         self.data = settings_mod.data_dir()
         self.settings = settings_mod.load_settings()
-        self.covers = CoverStore(self.data / "cover-cache")
+        self.covers = CoverStore(self.data / ("player-covers" if headless else "cover-cache"))
         self.covers.clear()
         self.lookup = Lookup(self.covers, self.data)
-        self.server = MediaServer(self.covers)
+        self.server = None if headless else MediaServer(self.covers)
         self.journal = Journal(self.data / "backups")
         self.folders: dict[str, Folder] = {}
         self.lock = threading.RLock()
@@ -60,17 +94,22 @@ class Controller:
         self.lookup_busy = ""
         self.lookup_pending: set[str] = set()
         self.album_cands: dict[str, AlbumCandidate] = {}
+        self.release_titles = {}
+        self.local = LocalLibrary()
+        self.auto_writes: dict[str, AlbumJob] = {}
         self.song_cands: dict[str, SongCandidate] = {}
         self.writer = WriteQueue(self.journal, lambda: self.emit("queue", self.writer.state()), self._job_done)
         self.slsk = Soulseek(self.emit, self._download_done)
         self.slsk.on_album_complete = self._album_done
         self.untagged_loaded = False
-        threading.Thread(target=self._event_pump, name="events", daemon=True).start()
-        threading.Thread(target=self._lookup_loop, name="lookup-worker", daemon=True).start()
+        if not headless:
+            threading.Thread(target=self._event_pump, name="events", daemon=True).start()
+            threading.Thread(target=self._lookup_loop, name="lookup-worker", daemon=True).start()
 
     # ------------------------------------------------------------ events
     def emit(self, kind: str, payload) -> None:
-        self.events.put((kind, payload))
+        if self.server:
+            self.events.put((kind, payload))
 
     def _event_pump(self):
         while True:
@@ -139,7 +178,8 @@ class Controller:
         }
 
     def push(self, fp: Folder):
-        self.emit("folder", self.folder_view(fp))
+        if self.server:
+            self.emit("folder", self.folder_view(fp))
 
     def find_track(self, tid: str) -> tuple[Folder, Track] | tuple[None, None]:
         with self.lock:
@@ -339,8 +379,24 @@ class Controller:
         return n
 
     def _job_done(self, job):
+        download = self.auto_writes.pop(job.id, None)
+        if download:
+            if job.status == "done" and not job.failed and len(job.results) == len(job.tracks):
+                download.local_dir = str(Path(job.results[0]["final"]).parent)
+                download.moved = {r["path"]: r["final"] for r in job.results
+                                  if r["path"] in download.existing.values() and r["path"] != r["final"]}
+                self.local.remember(download.auto_release, (r["final"] for r in job.results))
+                download.import_status = "In library"
+                self.toast(f"Added {download.title} to your library")
+            else:
+                download.import_status = "Review in Tagger"
+            self.slsk._emit_downloads()
         fp = self.folders.get(job.folder_id)
         if not fp:
+            return
+        if job.status == "cancelled":
+            fp.status = "matched"
+            self.push(fp)
             return
         by_path = {r["path"]: r for r in job.results}
         with self.lock:
@@ -399,11 +455,15 @@ class Controller:
                 full = None
             if full and full.tracks:
                 self.album_cands[full.id] = full
-                return {"id": full.id, "title": full.title, "artist": full.artist, "year": full.year,
-                        "source": full.source, "cover": full.cover_url, "trackCount": len(full.tracks),
-                        "tracks": [{"title": t.title, "duration": t.duration, "number": t.number, "disc": t.disc}
-                                   for t in full.tracks]}
+                return self.album_info(full)
         return None
+
+    @staticmethod
+    def album_info(full):
+        return {"id": full.id, "title": full.title, "artist": full.artist, "year": full.year,
+                "source": full.source, "cover": full.cover_url, "trackCount": len(full.tracks),
+                "tracks": [{"title": t.title, "duration": t.duration, "number": t.number, "disc": t.disc}
+                           for t in full.tracks]}
 
     def slsk_search(self, query: str, want: str, mode: str = "song") -> int:
         mode, query = parse_entry(query, mode)
@@ -418,10 +478,19 @@ class Controller:
             return self.get_best_album(query, want)
         return self.get_best_song(query, want)
 
-    def get_best_album(self, query: str, want: str) -> dict:
+    def get_best_album(self, query: str, want: str, selected: AlbumCandidate | None = None) -> dict:
+        album = self.album_info(selected) if selected else None
+        existing = {}
+        if selected:
+            existing = {i: t.path for i, t in self.local.matches(selected, self.settings).items()}
+            album["tracks"] = [t for i, t in enumerate(album["tracks"]) if i not in existing]
+            album["trackCount"] = len(album["tracks"])
+            if not album["tracks"]:
+                return {"ok": True, "owned": True}
         ticket = self.slsk.search(query, want, mode="album")
-        self.emit("slsk-best", {"query": query, "ticket": ticket, "state": "searching", "mode": "album"})
-        album = self.find_album(query)
+        if not selected:
+            self.emit("slsk-best", {"query": query, "ticket": ticket, "state": "searching", "mode": "album"})
+            album = self.find_album(query)
         self.slsk.set_album(ticket, album)
         deadline = time.time() + 20
         best = []
@@ -432,15 +501,17 @@ class Controller:
                 if len(best) >= 2 and best[0].free_slot:
                     break
         if not best:
-            self.emit("slsk-best", {"query": query, "ticket": ticket, "state": "none", "mode": "album"})
+            if not selected:
+                self.emit("slsk-best", {"query": query, "ticket": ticket, "state": "none", "mode": "album"})
             why = "with the whole tracklist " if album else ""
             self.toast(f"No {self._want_label(want)} folder {why}found for “{query}”", "warn")
             return {"ok": False, "ticket": ticket}
         title = f"{album['artist']} - {album['title']}" if album else query
         job = self.slsk.download_album(best[0], query, title, album["id"] if album else "", best[1:],
-                                       album["tracks"] if album else None)
-        self.emit("slsk-best", {"query": query, "ticket": ticket, "state": "downloading", "download": job.id,
-                                "mode": "album"})
+                                       album["tracks"] if album else None, auto_release=selected, existing=existing)
+        if not selected:
+            self.emit("slsk-best", {"query": query, "ticket": ticket, "state": "downloading", "download": job.id,
+                                    "mode": "album"})
         return {"ok": True, "ticket": ticket, "download": job.id}
 
     def download_folder(self, ticket: int, folder_id: str) -> bool:
@@ -458,33 +529,68 @@ class Controller:
         return True
 
     def _album_done(self, job, files) -> None:
+        try:
+            self._collect_album(job, files)
+        except Exception as exc:
+            job.import_status = "Import failed"
+            self.slsk._emit_downloads()
+            self.toast(f"Could not import {job.title}: {exc}", "error")
+
+    def _collect_album(self, job, files):
         """Gather the album's files (aioslsk saves them flat) into one folder, then tag it."""
         base = self.untagged_dir
         name = sanitize_component(job.title) or "Album"
         dest = Path(base) / name
         n = 2
-        while dest.exists() and any(dest.iterdir()):
+        while str(dest) in self.folders or (dest.exists() and any(dest.iterdir())):
             dest = Path(base) / f"{name} ({n})"
             n += 1
         dest.mkdir(parents=True, exist_ok=True)
-        disc_dirs = {d.path.rsplit("\\", 2)[-2] for d in files if "\\" in d.path}
-        multi = len(disc_dirs) > 1
-        for d in files:
-            if not d.local_path or not os.path.exists(d.local_path):
-                continue
-            fname = Path(d.local_path).name
-            if multi:       # CD1/CD2 files often share names: keep them apart
-                fname = f"{sanitize_component(d.path.rsplit(chr(92), 2)[-2])} - {fname}"
-            target = dest / fname
+        for src, target in album_moves(files, dest):
             try:
-                shutil.move(d.local_path, target)
+                shutil.move(src, target)
             except OSError:
                 continue
         job.local_dir = str(dest)
         self.slsk._emit_downloads()
         self.toast(f"Downloaded {job.title}")
         ids = self.add_paths([str(dest)], origin="soulseek", album=True)
-        if self.settings.soulseek.auto_lookup:
+        if job.auto_release:
+            fp = self.folders.get(ids[0]) if len(ids) == 1 else None
+            if fp:
+                if job.existing:
+                    # Only join verified local files after the missing audio arrived.
+                    # Keep the staging directory as the writer's sidecar source.
+                    local = self.local.matches(job.auto_release, self.settings)
+                    if any(i not in local or local[i].path != path for i, path in job.existing.items()):
+                        raise ValueError("Library files changed during download. Review in Tagger.")
+                    for i in job.existing:
+                        local[i].origin = "soulseek"
+                        fp.tracks.append(local[i])
+                planner.apply_album(self.lookup, fp, job.auto_release, self.settings, force=True)
+                planner.plan_targets(fp, self.settings, album_folder(job.auto_release, self.settings))
+                fp.status = "matched"
+                self.push(fp)
+                if (len(fp.tracks) == len(job.auto_release.tracks) and self.settings.library_dir
+                        and all(t.release_index >= 0 and t.confidence >= 0.8
+                                and _inside(t.target_path or t.path, self.settings.library_dir)
+                                and (t.path not in job.existing.values() or job.existing.get(t.release_index) == t.path)
+                                for t in fp.tracks)):
+                    planner.fetch_missing_lyrics(self.lookup, fp.tracks, self.settings,
+                                                 lambda text: self.emit("status", {"text": text}))
+                    write = build_job(fp, {"tags", "cover", "lyrics", "rename"}, self.settings)
+                    if write:
+                        job.import_status = "Saving"
+                        self.auto_writes[write.id] = job
+                        fp.status = "saving"
+                        self.writer.add(write)
+                        self.push(fp)
+                        self.slsk._emit_downloads()
+                        return
+            job.import_status = "Review in Tagger"
+            self.slsk._emit_downloads()
+            self.toast(f"Could not verify every track in {job.title}. Check Untagged before saving.", "warn")
+        elif self.settings.soulseek.auto_lookup:
             for fid in ids:
                 self.queue_lookup(fid, auto_save=self.settings.soulseek.auto_save, release=job.release_id)
 
@@ -619,9 +725,41 @@ class Api:
         fp = c.folders.get(folder_id)
         n = len([t for t in fp.tracks if not t.error]) if fp else 0
         cands = c.lookup.search_albums(artist, album, n, c.settings)
-        for x in cands:
-            c.album_cands[x.id] = x
         return to_jsonable(cands)
+
+    def preview_release(self, cand_id):
+        c = self._c
+        full = c.lookup.resolve_album(cand_id, c.settings)
+        if not full or not full.tracks or full.id != cand_id:
+            raise ValueError("Could not load this tracklist. Try another release.")
+        full.title = c.release_titles.get(cand_id, full.title)
+        c.album_cands[cand_id] = full
+        info = c.album_info(full)
+        for i in c.local.matches(full, c.settings):
+            info["tracks"][i]["owned"] = True
+        return info
+
+    def web_releases(self, query):
+        from .releases import search_albums
+        c = self._c
+        albums = search_albums(c.lookup, *split_query(query), 0, c.settings, distinct=True)
+        c.local.refresh()
+        c.release_titles.update({a.id: a.title for a in albums})
+        return [dict(to_jsonable(a), owned=sum(p.is_file() for p in c.local.paths(a))) for a in albums]
+
+    def selected_album(self, cand_id, want, browse=False):
+        c = self._c
+        full = c.album_cands.get(cand_id)
+        if not full or not full.tracks:
+            raise ValueError("Select a release again to load its tracks.")
+        query = " - ".join(filter(None, (full.artist, full.title)))
+        if browse:
+            ticket = c.slsk.search(query, want, mode="album")
+            c.slsk.set_album(ticket, c.album_info(full))
+            return {"ticket": ticket, "query": query}
+        if not c.settings.library_dir:
+            raise ValueError("Choose a music library folder in Settings first.")
+        return c.get_best_album(query, want, full)
 
     def use_album(self, folder_id, cand_id, force=False):
         c = self._c
@@ -915,6 +1053,20 @@ class Api:
 
     def slsk_abort(self, dl_id):
         self._c.slsk.abort(dl_id)
+        return True
+
+    def slsk_cancel(self, dl_id):
+        """Stop a download and delete what it already wrote to the Untagged folder."""
+        res = self._c.slsk.cancel(dl_id, self._c.untagged_dir)
+        if res is None:
+            self._c.toast("That download already finished, so nothing was deleted", "warn")
+            return False
+        n = res["deleted"]
+        msg = f"Cancelled {res['name']}" + (f" and deleted {n} file{'s' if n != 1 else ''}" if n else "")
+        if res["failed"]:
+            self._c.toast(msg + f". {len(res['failed'])} file(s) were in use and could not be deleted", "warn")
+        else:
+            self._c.toast(msg)
         return True
 
     def slsk_retry(self, dl_id):

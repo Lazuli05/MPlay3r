@@ -349,6 +349,7 @@ class WriteQueue:
         while True:
             job = self.q.get()
             if job.status == "cancelled":
+                self.on_done(job)
                 continue
             job.status = "running"
             self.on_change()

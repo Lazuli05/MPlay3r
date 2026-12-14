@@ -147,6 +147,7 @@ class AlbumCandidate:
     cover_url: str
     score: float
     tracks: list[ReleaseTrack] | None = None
+    edition: str = ""
 
 
 @dataclass

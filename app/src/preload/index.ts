@@ -18,6 +18,15 @@ function subscribe<T>(channel: string, listener: (value: T) => void): () => void
 }
 
 const api = {
+  online: process.platform === 'win32' ? {
+    search: (query: string): Promise<Array<{
+      id: string; title: string; artist: string; year: string; cover_url: string; track_count: number; owned: number
+    }>> => ipcRenderer.invoke('online:search', query),
+    tracks: (id: string): Promise<Array<{
+      number: number; disc: number; title: string; duration: number; owned?: boolean
+    }>> => ipcRenderer.invoke('online:tracks', id),
+    download: (id: string, index?: number): Promise<void> => ipcRenderer.invoke('online:download', id, index)
+  } : undefined,
   engine: {
     info: (): Promise<EngineInfo> => ipcRenderer.invoke('engine:info'),
     status: (): Promise<EngineStatus> => ipcRenderer.invoke('engine:status'),

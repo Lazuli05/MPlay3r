@@ -393,6 +393,27 @@ export class Library extends EventEmitter {
 
   // ---- plays ----
 
+  /** Tagger can move an existing single into its album. The file watcher may
+   * already have pruned its old play count by the time the import returns. */
+  relocateTracks(moved: Record<string, string>, previous: Record<string, PlayStat>): void {
+    if (!Object.keys(moved).length) return
+    for (const [from, to] of Object.entries(moved)) {
+      const stat = this.plays[from] ?? previous[from]
+      if (stat) {
+        this.plays[to] = stat
+        delete this.plays[from]
+      }
+    }
+    this.save('plays.json', () => this.plays, 400)
+    this.emit('plays', this.plays)
+    for (const list of this.playlists) {
+      if (list.paths.some(path => Object.hasOwn(moved, path))) {
+        list.paths = list.paths.map(path => Object.hasOwn(moved, path) ? moved[path] : path)
+      }
+    }
+    this.savePlaylists()
+  }
+
   recordPlay(path: string): void {
     const s = this.plays[path] ?? { count: 0, last: 0 }
     this.plays[path] = { count: s.count + 1, last: Date.now() }

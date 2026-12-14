@@ -39,6 +39,18 @@ MPlay3r Tagger is a separate Windows app for getting a music folder into shape b
 
 Its settings and backups live in `%APPDATA%\MPlay3r Tagger`, and the Soulseek password is kept in Windows Credential Manager.
 
+On Windows, a library search also sends the search text to MusicBrainz, Deezer
+and iTunes. **Online Results** groups pressings and formats by artist and album
+while keeping named editions such as Deluxe separate. Click the cover to see
+the tracklist. Use the download button on a card for the album or beside one
+track for just that song.
+
+Sign in once in Tagger and set your preferred format and music folder. The
+player runs its bundled Tagger worker in the background. It checks local files,
+downloads missing tracks, and tags and organizes the album together. If the
+files need review, open Tagger and check Untagged. Use Tagger History to undo
+saved changes.
+
 ## Install
 
 Choose a Windows x64 download from the [latest release](https://github.com/Lazuli05/MPlay3r/releases/latest).
@@ -55,6 +67,11 @@ The EXEs aren't code-signed, so Windows SmartScreen may warn you the first time.
 **Library server:** see [server/README.md](server/README.md) for setting it up on a Raspberry Pi.
 
 ## Building from source
+
+Before packaging the Windows player, build [Tagger](tagger/README.md) with
+`./tagger/build.ps1`. The Windows resources in `app/package.json` reference its
+versioned portable executable. For development, the player launches the Python
+worker from `tagger/.venv`.
 
 You need Node and Rust (with the MSVC toolchain on Windows).
 

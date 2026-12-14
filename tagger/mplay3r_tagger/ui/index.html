@@ -13,6 +13,7 @@
       <div class="brand"><img class="logo" src="tagger.png" alt="" /> MPlay3r <b>Tagger</b></div>
       <nav class="tabs" id="tabs">
         <button data-tab="tagger" class="on">Tagger</button>
+        <button data-tab="auto">Auto</button>
         <button data-tab="soulseek">Soulseek <span class="dot" id="slsk-dot"></span></button>
       </nav>
       <div class="tools" id="tagger-tools">
@@ -57,7 +58,33 @@
     </main>
 
     <main id="view-soulseek" class="view">
-      <section class="slsk-main">
+      <section class="slsk-main" id="auto-main" hidden>
+        <form class="slsk-search" id="auto-search">
+          <input id="auto-q" aria-label="Search web releases" placeholder="Artist - Album or album title" autocomplete="off" spellcheck="false" required />
+          <button class="tool primary">Search</button>
+        </form>
+        <div class="slsk-results-head">
+          <strong>Web releases</strong><span class="muted" id="auto-count" role="status"></span>
+        </div>
+        <div id="auto-body">
+          <div class="cands" id="auto-list"><div class="empty">Search MusicBrainz, Deezer and iTunes for an album.</div></div>
+          <div id="auto-preview"><div class="empty">Choose a release to see its tracks.</div></div>
+        </div>
+        <div id="auto-actions">
+          <div class="row2">
+            <div class="seg" id="auto-want">
+              <button data-want="flac">FLAC</button>
+              <button data-want="mp3">MP3 320</button>
+              <button data-want="either">Either</button>
+            </div>
+            <div class="spacer"></div>
+            <button class="tool" id="auto-browse" disabled>Browse folders</button>
+            <button class="tool primary" id="auto-best" disabled>⚡ Get Best</button>
+          </div>
+          <div class="muted" role="status" id="auto-status"></div>
+        </div>
+      </section>
+      <section class="slsk-main" id="manual-main">
         <div class="slsk-search">
           <div class="seg" id="slsk-mode">
             <button data-mode="song">Song</button>
