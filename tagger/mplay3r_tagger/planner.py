@@ -14,9 +14,59 @@ from .lookup import Aborted, Lookup, clean_genres
 from .models import FIELDS, NUMERIC_FIELDS, AlbumCandidate, CoverInfo, Folder, SongCandidate, Track
 from .tags import find_local_cover, read_track
 from .textmatch import (extract_folder_hints, hungarian_assign, is_generic, is_mixed_folder_name, norm,
-                        render_template, score_album_track)
+                        render_template, score_album_track, score_song)
 
 CONFIDENT = 0.65
+_ISRC = re.compile(r"[A-Z]{2}[A-Z0-9]{3}[0-9]{7}")
+
+
+def file_isrc(t: Track) -> str:
+    code = re.sub(r"[^A-Za-z0-9]", "", (t.current.get("isrc") or "").split(";")[0]).upper()
+    return code if _ISRC.fullmatch(code) else ""
+
+
+def same_song(title: str, artist: str, identity: dict) -> bool:
+    """Do these names describe the recording MusicBrainz files under the ISRC?"""
+    return any(score_song(title, artist, 0, r["title"], r["artist"], 0) > 0 for r in identity["recordings"])
+
+
+def tags_contradict_isrc(t: Track) -> bool:
+    """The file's own title and artist are another song than its recording ID."""
+    cur = t.current
+    return bool(t.identity and (cur["title"] or cur["artist"])
+                and not same_song(cur["title"], cur["artist"], t.identity))
+
+
+def identity_problem(t: Track) -> str:
+    """Why saving this file would leave a song's names on another recording, or ""."""
+    if not t.identity:
+        return ""
+    eff = t.effective()
+    if same_song(eff["title"], eff["artist"], t.identity):
+        return ""
+    r = t.identity["recordings"][0]
+    now = f"“{eff['title'] or t.file_name}”" + (f" by {eff['artist']}" if eff["artist"] else "")
+    return (f"Its recording ID ({t.identity['isrc']}) is “{r['title']}” by {r['artist']}, not {now}. "
+            "Check the match before saving.")
+
+
+def check_identities(lookup: Lookup, tracks: list[Track], status: Callable[[str], None] = lambda s: None,
+                     cancel=None) -> None:
+    """Look each file's ISRC up on MusicBrainz, unless a MusicBrainz match already
+    confirmed it. Other catalogues can list a re-upload under the original's ISRC."""
+    todo = []
+    for t in tracks:
+        isrc = file_isrc(t)
+        if t.error or not isrc or (t.identity and t.identity["isrc"] == isrc):
+            continue
+        if t.source == "MusicBrainz" and t.confidence >= CONFIDENT and (t.proposed.get("isrc") or "").upper() == isrc:
+            continue
+        todo.append((t, isrc))
+    for n, (t, isrc) in enumerate(todo, 1):
+        if len(todo) > 1:
+            status(f"Checking recording IDs… {n}/{len(todo)}")
+        recordings = lookup.isrc_recordings(isrc, cancel)
+        t.identity = {"isrc": isrc, "recordings": recordings} if recordings else None
 DOWNLOAD_NAME_FIELDS = ("album", "albumArtist", "artist")
 
 
@@ -108,7 +158,8 @@ def merge_proposed(t: Track, found: dict[str, str], settings, force: bool = Fals
         # Downloads carry the uploader's own spelling ("GHOST MOUNTAIN - OCTOBER COUNTRY");
         # the release's names replace it.
         download_name = t.origin == "soulseek" and key in DOWNLOAD_NAME_FIELDS
-        if not old or not settings.fill_only or force or remaster_fix or genre_upgrade or download_name:
+        if (not old or not settings.fill_only or force or remaster_fix or genre_upgrade or download_name
+                or tags_contradict_isrc(t)):
             accepted.append(key)
     t.proposed = proposed
     t.accepted = accepted
@@ -118,6 +169,7 @@ def merge_proposed(t: Track, found: dict[str, str], settings, force: bool = Fals
 
 def stage_cover(t: Track, cover: CoverInfo, settings, force: bool = False) -> None:
     t.proposed_cover = cover
+    force = force or tags_contradict_isrc(t)    # the art came with the wrong names
     if not t.has_cover:
         t.use_cover = True
         t.cover_note = f"New · {cover.source} ({cover.width}×{cover.height})"
@@ -342,12 +394,21 @@ def match_folder(lookup: Lookup, fp: Folder, settings, status: Callable[[str], N
                     break
         if best and best_score >= CONFIDENT:
             apply_album(lookup, fp, best, settings, False, cancel)
+    check_identities(lookup, good, status, cancel)
+    for t in good:
+        # A match made from names that belong to another song isn't a match.
+        if t.confidence >= CONFIDENT and identity_problem(t):
+            t.confidence = 0.0
+            t.release_index = -1
     for t in good:
         if t.confidence >= CONFIDENT:
             continue
         title = t.current["title"] or t.hint_title
         artist = t.current["artist"] or t.hint_artist or ("" if fp.mixed else fp.artist)
         album = t.current["album"] or ("" if fp.mixed else fp.album)
+        if tags_contradict_isrc(t):
+            r = t.identity["recordings"][0]
+            title, artist, album = r["title"], r["artist"], ""
         status(f"Looking up {title or t.file_name}…")
         cands = lookup.search_songs(title, artist, album, t.duration, settings,
                                     not (t.current["title"] and t.current["artist"]), cancel)
@@ -367,6 +428,9 @@ def match_folder(lookup: Lookup, fp: Folder, settings, status: Callable[[str], N
     matched = sum(1 for t in good if t.confidence >= CONFIDENT)
     fp.status = "matched" if matched == len(good) else ("unmatched" if matched == 0 else "matched")
     fp.note = "" if matched == len(good) else f"{len(good) - matched} unmatched"
+    doubtful = sum(1 for t in good if identity_problem(t))
+    if doubtful:
+        fp.note = ", ".join(filter(None, [fp.note, f"{doubtful} with another song’s recording ID"]))
 
 
 def fetch_missing_lyrics(lookup, good, settings, status, cancel=None):

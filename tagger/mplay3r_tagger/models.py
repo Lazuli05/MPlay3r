@@ -95,6 +95,9 @@ class Track:
     origin: str = ""            # "soulseek" for downloads
     saved_at: float = 0.0
     recovered_bitrate: bool = False
+    # What MusicBrainz says the file's own ISRC is: {"isrc", "title", "artist"}.
+    # Downloads sometimes carry another song's names over the right recording ID.
+    identity: dict | None = None
 
     def effective(self) -> dict[str, str]:
         out = dict(self.current)

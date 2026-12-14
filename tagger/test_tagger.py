@@ -714,6 +714,72 @@ class LayoutTests(unittest.TestCase):
         fp = Folder(id="x", folder="x", name="x", hint_artist="", hint_album="", hint_year="", local_cover_path=None, tracks=[t])
         self.assertEqual(_target_for(t, fp, s), os.path.join(lib, "Ghost Mountain - October Country", "01 - Moulder.mp3"))
 
+class IdentityTests(unittest.TestCase):
+    """Files whose names are another song than their own recording ID (ISRC)."""
+
+    def track(self, tid, title, artist, isrc, album=""):
+        from mplay3r_tagger.models import Track
+        from mplay3r_tagger.tags import empty_tags
+        cur = {**empty_tags(), "title": title, "artist": artist, "albumArtist": artist, "album": album, "isrc": isrc}
+        return Track(id=tid, path=f"C:\\Music\\Club\\{tid}.flac", folder="C:\\Music\\Club", file_name=f"{tid}.flac",
+                     ext=".flac", format="FLAC", file_size=1, duration=164.0, bitrate=900, sample_rate=44100,
+                     bit_depth=16, current=cur, proposed=dict(cur))
+
+    def song(self, title, artist, album, isrc):
+        from mplay3r_tagger.models import SongCandidate
+        return SongCandidate("dz:1", "Deezer", title, artist, album, artist, "6", "15", "1", "1", "2024", "2024",
+                             [], "", isrc, "", 164.0, "", "", "", "", 0.95)
+
+    def setUp(self):
+        from mplay3r_tagger.models import Folder
+        from mplay3r_tagger.settings import Settings
+        self.settings = Settings(fill_only=True, fetch_lyrics=False, multi_genre=False)
+        self.wrong = self.track("a", "One More Time", "Anthony Ramos", "USAT22313737",
+                                "TROLLS World Tour (Original Motion Picture Soundtrack)")
+        self.right = self.track("b", "B2b", "Charli xcx", "USAT22313738", "BRAT")
+        self.fp = Folder(id="f", folder="C:\\Music\\Club", name="Club", hint_artist="", hint_album="", hint_year="",
+                         local_cover_path=None, tracks=[self.wrong, self.right], mixed=True)
+        self.lookup = Mock()
+        self.lookup.isrc_recordings.side_effect = lambda isrc, cancel=None: {
+            "USAT22313737": [{"title": "Von dutch", "artist": "Charli xcx", "duration": 164.0}],
+            "USAT22313738": [{"title": "B2b", "artist": "Charli xcx", "duration": 160.0}]}[isrc]
+        self.lookup.best_cover.return_value = None
+
+    def test_wrong_names_are_replaced_by_the_recordings_song(self):
+        from mplay3r_tagger.planner import identity_problem, match_folder
+        self.lookup.search_songs.side_effect = lambda title, artist, *a, **k: (
+            [self.song("Von dutch", "Charli xcx", "BRAT", "USAT22313737")] if title == "Von dutch"
+            else [self.song("B2b", "Charli xcx", "BRAT", "USAT22313738")] if title == "B2b" else [])
+        self.assertEqual(identity_problem(self.wrong), "")      # unknown until looked up
+        match_folder(self.lookup, self.fp, self.settings, lambda s: None)
+        searched = [c.args[:2] for c in self.lookup.search_songs.call_args_list]
+        self.assertIn(("Von dutch", "Charli xcx"), searched)
+        self.assertNotIn(("One More Time", "Anthony Ramos"), searched)
+        eff = self.wrong.effective()        # fill-only doesn't keep another song's names
+        self.assertEqual((eff["title"], eff["artist"], eff["album"]), ("Von dutch", "Charli xcx", "BRAT"))
+        self.assertEqual((identity_problem(self.wrong), identity_problem(self.right)), ("", ""))
+        self.assertEqual(self.fp.note, "")
+
+    def test_unresolved_conflict_blocks_the_match(self):
+        from mplay3r_tagger.planner import identity_problem, match_folder
+        # A catalogue that lists a re-upload under the original's ISRC: names agree with the file, not the ID.
+        self.lookup.search_songs.side_effect = lambda title, artist, *a, **k: (
+            [self.song("B2b", "Charli xcx", "BRAT", "USAT22313738")] if title == "B2b" else [])
+        match_folder(self.lookup, self.fp, self.settings, lambda s: None)
+        self.assertIn("“Von dutch” by Charli xcx", identity_problem(self.wrong))
+        self.assertIn("1 with another song’s recording ID", self.fp.note)
+        self.assertEqual(identity_problem(self.right), "")
+
+    def test_musicbrainz_match_with_the_same_isrc_needs_no_lookup(self):
+        from mplay3r_tagger.planner import check_identities
+        self.right.source, self.right.confidence = "MusicBrainz", 0.9
+        self.right.proposed["isrc"] = "USAT22313738"
+        self.wrong.current["isrc"] = "not an isrc"
+        check_identities(self.lookup, [self.wrong, self.right])
+        self.lookup.isrc_recordings.assert_not_called()
+        self.assertIsNone(self.right.identity)
+
+
 class GenreTests(unittest.TestCase):
     def test_genre_sources(self):
         from mplay3r_tagger.lookup import _mb_genres, clean_genres, remove_non_genres

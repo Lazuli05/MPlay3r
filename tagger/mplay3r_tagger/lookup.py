@@ -191,6 +191,7 @@ class Lookup:
         self._genre_cache = cache_dir / "mb-genre-names.txt"
         self._genre_names: set[str] | None = None
         self.artist_tags: dict[str, list[str]] = {}
+        self.isrc_cache: dict[str, list[dict]] = {}
         self.lyrics_misses = LyricsMissCache(cache_dir / "lyrics-misses.json")
         self.pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="lookup")
 
@@ -301,6 +302,27 @@ class Lookup:
         if settings.multi_genre and len(genres) < 2 and artist:
             genres = clean_genres(genres + self.artist_microgenres(artist, settings, cancel), settings.max_genres)
         return genres
+
+    # ------------------------------------------------------- recordings
+    def isrc_recordings(self, isrc: str, cancel=None) -> list[dict] | None:
+        """The songs MusicBrainz files under an ISRC: [{"title", "artist", "duration"}].
+        None when the lookup failed, [] when MusicBrainz doesn't know the code."""
+        if isrc in self.isrc_cache:
+            return self.isrc_cache[isrc]
+        raw = self.fetch_bytes(f"{MB}isrc/{isrc}", cancel, {"inc": "artist-credits", "fmt": "json"},
+                               "application/json")
+        if raw is None:
+            # 404 also lands here: an unknown ISRC is no evidence either way.
+            return None
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            return None
+        out = [{"title": r.get("title") or "", "artist": _mb_credit(r.get("artist-credit")),
+                "duration": (r.get("length") or 0) / 1000.0}
+               for r in data.get("recordings") or [] if r.get("title")]
+        self.isrc_cache[isrc] = out
+        return out
 
     # ---------------------------------------------------------- albums
     def mb_release(self, release_id: str, settings, cancel=None) -> AlbumCandidate | None:

@@ -443,6 +443,7 @@ function renderDetails () {
         <span class="k">Now at</span><span class="v path">${esc(first.path)}</span>
         ${first.lastResult ? `<span class="k">Last save</span><span class="v">${esc(first.lastResult)}</span>` : ''}
         ${first.error ? `<span class="k">Error</span><span class="v" style="color:var(--bad)">${esc(first.error)}</span>` : ''}
+        ${first.identity ? `<span class="k">Recording</span><span class="v" style="color:var(--bad)">${esc(first.identity)}</span>` : ''}
       </div>`
     : ''
   const infoCard = `<div class="dcard"><div class="pane-head"><h2>When you save</h2><span class="spacer"></span>

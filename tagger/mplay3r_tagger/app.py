@@ -158,6 +158,7 @@ class Controller:
             "target": t.target_path, "pending": t.pending_parts(), "releaseIndex": t.release_index,
             "include": t.include, "error": t.error, "lastResult": t.last_result, "origin": t.origin,
             "savedAt": t.saved_at, "remasterMismatch": t.remaster_mismatch,
+            "identity": planner.identity_problem(t),
             "audio": self.server.audio_url(t.path),
         }
 
@@ -363,12 +364,15 @@ class Controller:
                     for t in fp.tracks:
                         t.confidence = 0
                     planner.apply_album(self.lookup, fp, full, self.settings, False)
+                    planner.check_identities(self.lookup, fp.tracks, lambda s: self.emit("status", {"text": s}),
+                                             self.cancel)
                     fp.status = "matched"
                 else:
                     planner.match_folder(self.lookup, fp, self.settings,
                                          lambda s: self.emit("status", {"text": s}), self.cancel, only)
                 if auto_save and fp.status == "matched":
-                    sure = all(t.confidence >= 0.8 for t in fp.tracks if only is None or t.id in only)
+                    sure = all(t.confidence >= 0.8 and not planner.identity_problem(t)
+                               for t in fp.tracks if only is None or t.id in only)
                     if sure:
                         self.save([fid], ["tags", "cover", "lyrics", "rename"], list(only) if only else None)
             except Aborted:
@@ -593,12 +597,14 @@ class Controller:
                         fp.tracks.append(local[i])
                 planner.apply_album(self.lookup, fp, job.auto_release, self.settings, force=True)
                 planner.plan_targets(fp, self.settings, album_folder(job.auto_release, self.settings))
+                planner.check_identities(self.lookup, fp.tracks)
                 fp.status = "matched"
                 self.push(fp)
                 if (len(fp.tracks) == len(job.auto_release.tracks) and self.settings.library_dir
                         and all(t.release_index >= 0 and t.confidence >= 0.8
                                 and _inside(t.target_path or t.path, self.settings.library_dir)
                                 and (t.path not in job.existing.values() or job.existing.get(t.release_index) == t.path)
+                                and not planner.identity_problem(t)
                                 for t in fp.tracks)):
                     planner.fetch_missing_lyrics(self.lookup, fp.tracks, self.settings,
                                                  lambda text: self.emit("status", {"text": text}))
@@ -614,8 +620,9 @@ class Controller:
             job.error = "Track count or tags did not match the selected release."
             if fp:
                 for t in fp.tracks:
-                    if t.error or t.release_index < 0 or t.confidence < 0.8:
-                        job.error = t.error or f"Couldn't match {t.file_name} to the selected release."
+                    if t.error or t.release_index < 0 or t.confidence < 0.8 or planner.identity_problem(t):
+                        job.error = (t.error or planner.identity_problem(t)
+                                     or f"Couldn't match {t.file_name} to the selected release.")
                         break
             job.import_status = "Review in Tagger"
             self.slsk._emit_downloads()
