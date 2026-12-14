@@ -189,6 +189,14 @@
           </div>
           <button class="pill sort-button" onclick={sortMenu} aria-haspopup="menu"><Icon name="sort" size={16} /> {sortLabel}</button>
           </div>
+          {#if library.progress.running}
+            <div class="scan-float" role="status">
+              <span class="pill scan">
+                <span class="scan-dot"></span>
+                Scanning your music{library.progress.total ? ` · ${library.progress.done.toLocaleString()} of ${library.progress.total.toLocaleString()}` : '…'}
+              </span>
+            </div>
+          {/if}
         </header>
 
         {#if browse.artist}
@@ -196,12 +204,6 @@
             <button class="pill" onclick={() => browse.closeArtist()}><Icon name="chevronLeft" size={16} /> {browse.searchReturn ? 'Back to search' : 'All artists'}</button>
             <h1>{browse.artist}</h1>
           </div>
-        {/if}
-
-        {#if library.progress.running}
-          <p class="scan muted">
-            Scanning your music{library.progress.total ? ` · ${library.progress.done} of ${library.progress.total}` : '…'}
-          </p>
         {/if}
 
         {#if empty}
@@ -364,9 +366,29 @@
     align-items: center;
     gap: 16px;
   }
+  /* Floats just under the sticky controls so the albums never move while a
+     scan runs. The wrapper does the positioning: themes give .pill their own. */
+  .scan-float {
+    position: absolute;
+    top: calc(100% + 10px);
+    right: 0;
+    z-index: 6;
+    pointer-events: none;
+  }
   .scan {
-    margin: 0;
-    font-size: 13px;
+    cursor: default;
+    font-size: 12px;
+    padding: 6px 12px;
+  }
+  .scan-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+    animation: scan-pulse 1.2s ease-in-out infinite;
+  }
+  @keyframes scan-pulse {
+    50% { opacity: 0.25; }
   }
   .welcome {
     max-width: 520px;
