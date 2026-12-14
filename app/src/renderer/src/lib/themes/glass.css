@@ -549,6 +549,7 @@
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.14);
 }
 :root[data-theme='glass'] .detail-art .cover { border-radius: 22px; }
+:root[data-theme='glass'] .card-art { --cover-radius: 16px; }
 :root[data-theme='glass'] .cover-none { background: rgba(255, 255, 255, 0.08); color: var(--ink-3); }
 :root[data-theme='glass'] .card-main .cover { transition: scale 0.25s var(--ease-out), box-shadow 0.25s ease; }
 :root[data-theme='glass'] .card:hover .card-main .cover { scale: 1.025; box-shadow: 0 20px 44px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.24); }

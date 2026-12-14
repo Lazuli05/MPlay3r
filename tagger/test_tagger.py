@@ -347,6 +347,38 @@ class AlbumExtrasTests(SoulseekCase):
         self.assertEqual(sorted(h.name for h in folder.extras), ["01 Song.lrc", "cover.JPG"])
 
 
+class PlayerProgressTests(unittest.TestCase):
+    def setUp(self):
+        from mplay3r_tagger.player import job_progress
+        self.progress = job_progress
+        # Track 0 of a three-track release is owned, so the job's tracklist is [1, 2].
+        self.hits = [SimpleNamespace(id="h1", path="u\\A\\02.flac"), SimpleNamespace(id="h2", path="u\\A\\03.flac")]
+        self.job = SimpleNamespace(state="downloading", import_status="", attempts=1,
+                                   folder=SimpleNamespace(files=self.hits, track_of={"h1": 0, "h2": 1}))
+        self.files = [
+            Download("a", "q", "u", "u\\A\\02.flac", "02.flac", 10, "FLAC", state="complete", progress=1.0,
+                     local_path="C:\\dl\\02.flac"),
+            Download("b", "q", "u", "u\\A\\03.flac", "03.flac", 10, "FLAC", state="downloading", progress=0.426,
+                     local_path="C:\\dl\\03.flac"),
+            Download("c", "q", "u", "u\\A\\cover.jpg", "cover.jpg", 1, "", state="queued", extra=True),
+        ]
+
+    def test_downloading_maps_files_to_release_tracks(self):
+        p = self.progress(self.job, self.files, [1, 2])
+        self.assertEqual(p["phase"], "downloading")
+        self.assertEqual(p["tracks"], [{"i": 1, "state": "downloaded", "pct": 100},
+                                       {"i": 2, "state": "downloading", "pct": 42}])
+
+    def test_saving_marks_each_written_song(self):
+        self.job.state, self.job.import_status = "complete", "Saving"
+        write = SimpleNamespace(results=[{"path": "C:\\untagged\\A\\02.flac", "ok": True}])
+        p = self.progress(self.job, self.files, [1, 2], write)
+        self.assertEqual(p["phase"], "saving")
+        self.assertEqual([t["state"] for t in p["tracks"]], ["tagged", "tagging"])
+        self.job.import_status = "Tagging"
+        self.assertEqual({t["state"] for t in self.progress(self.job, self.files, [1, 2])["tracks"]}, {"tagging"})
+
+
 class AlbumMoveTests(unittest.TestCase):
     def test_lyrics_follow_track_name_and_covers_never_overwrite(self):
         with tempfile.TemporaryDirectory() as tmp:

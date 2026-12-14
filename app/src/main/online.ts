@@ -5,12 +5,17 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { app, ipcMain, net } from 'electron'
 import type { Library } from './library'
+import { cleanProgress, type DownloadProgress } from '@shared/online'
 
 // One private Windows pipe per player. No web-host RPC or renderer access to
 // Tagger credentials, file paths, process arguments or arbitrary Tagger APIs.
 let connection: Promise<Socket> | undefined
 let sequence = 0
-const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>()
+const pending = new Map<number, {
+  resolve: (value: unknown) => void
+  reject: (error: Error) => void
+  progress?: (value: unknown) => void
+}>()
 
 function connect(): Promise<Socket> {
   if (connection) return connection
@@ -48,8 +53,12 @@ function connect(): Promise<Socket> {
         })
         createInterface({ input: socket }).on('line', (line) => {
           try {
-            const { id, result, error } = JSON.parse(line)
+            const { id, result, error, progress } = JSON.parse(line)
             const request = pending.get(id)
+            if (progress !== undefined) {
+              request?.progress?.(progress)
+              return
+            }
             pending.delete(id)
             if (error) request?.reject(new Error(error))
             else request?.resolve(result)
@@ -64,14 +73,14 @@ function connect(): Promise<Socket> {
   return connection
 }
 
-async function request(method: string, value: unknown, index?: unknown): Promise<unknown> {
+async function request(method: string, value: unknown, index?: unknown, progress?: (value: unknown) => void): Promise<unknown> {
   if (!net.isOnline()) throw new Error('You’re offline. Reconnect to search and download music.')
   if (typeof value !== 'string' || !value.trim() || value.length > 300) throw new Error('Invalid search or release')
   if (index != null && !Number.isSafeInteger(index)) throw new Error('Invalid track')
   const socket = await connect()
   const id = ++sequence
   return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject })
+    pending.set(id, { resolve, reject, progress })
     socket.write(JSON.stringify({ id, method, value, index }) + '\n')
   })
 }
@@ -79,10 +88,18 @@ async function request(method: string, value: unknown, index?: unknown): Promise
 export function registerOnline(library: Library): void {
   ipcMain.handle('online:search', (_, query) => request('search', query))
   ipcMain.handle('online:tracks', (_, id) => request('tracks', id))
-  ipcMain.handle('online:download', async (_, id, index) => {
+  ipcMain.handle('online:download', async (event, id, index, token) => {
     const previous = { ...library.snapshot().plays }
-    const { folder, moved } = await request('download', id, index) as { folder: string; moved: Record<string, string> }
+    let last: DownloadProgress | undefined
+    const report = (value: unknown): void => {
+      const progress = cleanProgress(value)
+      if (!progress || typeof token !== 'string' || event.sender.isDestroyed()) return
+      last = progress
+      event.sender.send('online:progress', token, progress)
+    }
+    const { folder, moved } = await request('download', id, index, report) as { folder: string; moved: Record<string, string> }
     if (typeof folder !== 'string' || !folder) throw new Error('Missing Tagger library folder')
+    if (last) report({ ...last, phase: 'adding', tracks: last.tracks.map(t => ({ ...t, state: 'tagged', pct: 100 })) })
     library.relocateTracks(moved, previous)
     if (library.snapshot().folders.some(f => folder === f || folder.startsWith(f + '\\'))) await library.scan()
     else await library.addFolder(folder)

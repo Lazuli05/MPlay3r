@@ -5,6 +5,7 @@ import type { LibrarySnapshot, PlayStat, Playlist, ScanProgress } from '@shared/
 import type { DjRequest, DjResult, DjStatus } from '@shared/dj'
 import type { RemoteStatus } from '@shared/remote'
 import type { HandoffState } from '@shared/handoff'
+import type { DownloadProgress } from '@shared/online'
 
 function command<K extends EngineCommand>(name: K) {
   return (...args: Parameters<EngineCommands[K]>): Promise<void> =>
@@ -25,7 +26,18 @@ const api = {
     tracks: (id: string): Promise<Array<{
       number: number; disc: number; title: string; duration: number; owned?: boolean
     }>> => ipcRenderer.invoke('online:tracks', id),
-    download: (id: string, index?: number): Promise<void> => ipcRenderer.invoke('online:download', id, index)
+    download: async (id: string, index?: number, onProgress?: (progress: DownloadProgress) => void): Promise<void> => {
+      const token = id + '/' + (index ?? 'album') + '/' + Math.random().toString(36).slice(2)
+      const handler = (_event: IpcRendererEvent, from: string, progress: DownloadProgress): void => {
+        if (from === token) onProgress?.(progress)
+      }
+      ipcRenderer.on('online:progress', handler)
+      try {
+        await ipcRenderer.invoke('online:download', id, index, token)
+      } finally {
+        ipcRenderer.removeListener('online:progress', handler)
+      }
+    }
   } : undefined,
   engine: {
     info: (): Promise<EngineInfo> => ipcRenderer.invoke('engine:info'),

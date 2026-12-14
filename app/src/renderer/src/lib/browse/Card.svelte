@@ -8,8 +8,13 @@
   import Icon from '../ui/Icon.svelte'
   import Cover from './Cover.svelte'
   import { tilt } from '../ui/tilt'
+  import { downloads } from '../state/downloads.svelte'
+  import DownloadBadge from './DownloadBadge.svelte'
 
   let { item }: { item: Item } = $props()
+
+  // Tagger is adding songs to this album right now.
+  const fetching = $derived(item.kind === 'album' ? downloads.forLibraryAlbum(item.album.id) : undefined)
 
   const playingAlbum = $derived(player.status.path ? library.trackByPath.get(player.status.path)?.albumId ?? null : null)
 
@@ -66,6 +71,7 @@
       {:else}
         <Cover ids={info.ids} />
       {/if}
+      {#if fetching}<DownloadBadge id={fetching.id} />{/if}
     </div>
     <span class="card-title">{info.title}</span>
     <span class="card-sub">{info.sub}</span>

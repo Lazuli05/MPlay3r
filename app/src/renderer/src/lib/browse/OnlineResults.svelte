@@ -1,14 +1,9 @@
-<script lang="ts" module>
-  import { SvelteMap } from 'svelte/reactivity'
-
-  // Keep download status when the listener navigates away and returns.
-  const jobs = new SvelteMap<string, string>()
-</script>
-
 <script lang="ts">
   import { online } from 'svelte/reactivity/window'
   import { browse } from '../state/browse.svelte'
   import { clock } from '../state/player.svelte'
+  import { downloads } from '../state/downloads.svelte'
+  import { trackLabel } from '@shared/online'
   import Icon from '../ui/Icon.svelte'
   import { tilt } from '../ui/tilt'
 
@@ -70,29 +65,27 @@
   }
 
   async function download(album: Album, index?: number): Promise<void> {
-    const key = album.id + '/' + (index ?? 'album')
-    if (jobs.get(key) === 'Downloading…') return
-    jobs.set(key, 'Downloading…')
-    try {
-      await api.download(album.id, index)
-      jobs.set(key, 'In library')
-      if (index == null) album.owned = album.track_count
-      else album.owned++
-      if (selected?.id === album.id) {
-        tracks.forEach((t, i) => { if (index == null || index === i) t.owned = true })
-      }
-    } catch (error) {
-      jobs.set(key, errorText(error))
+    if (!await downloads.start(api, album, index)) return
+    if (index == null) album.owned = album.track_count
+    else album.owned++
+    if (selected?.id === album.id) {
+      tracks.forEach((t, i) => { if (index == null || index === i) t.owned = true })
     }
+  }
+
+  /** The album's status line: its own job, or a song download running inside it. */
+  function albumStatus(album: Album): string | undefined {
+    const job = downloads.get(album) ?? downloads.forRelease(album.id)[0]
+    return downloads.label(job)
   }
 </script>
 
 {#snippet action(album: Album, index?: number)}
   {@const owned = index == null ? selected?.id === album.id && tracks.length > 0 && tracks.every(t => t.owned) : tracks[index].owned}
-  {@const status = owned ? 'In library' : jobs.get(album.id + '/' + (index ?? 'album'))}
+  {@const status = owned ? 'In library' : downloads.label(downloads.get(album, index))}
   {@const label = index == null ? 'Download album ' + album.title : 'Download ' + tracks[index].title}
   <button class="card-play" aria-label={label} title={status || label}
-    disabled={status === 'Downloading…' || status === 'In library' || jobs.get(album.id + '/album') === 'Downloading…'} onclick={() => download(album, index)}>
+    disabled={owned || downloads.busy(album, index)} onclick={() => download(album, index)}>
     <Icon name="download" size={20} />
   </button>
 {/snippet}
@@ -106,17 +99,22 @@
   <div class="heading">
     <button class="pill" onclick={() => selected = undefined}><Icon name="chevronLeft" size={16} /> Releases</button>
     <strong>{album.title} · {album.artist}</strong>
-    <span class="status" role="status">{jobs.get(album.id + '/album') ?? (album.owned ? album.owned + ' in library' : 'Full album')}</span>
+    <span class="status" role="status">{albumStatus(album) ?? (album.owned ? album.owned + ' in library' : 'Full album')}</span>
     {@render action(album)}
   </div>
   {#if trackMessage}<div class="muted" role="status">{trackMessage}</div>{/if}
   <div>
     {#each tracks as track, index}
-      <div class="track-row">
+      {@const live = track.owned ? undefined : downloads.track(album.id, index)}
+      {@const job = downloads.get(album, index)}
+      <div class="track-row" class:live>
         <span class="muted">{track.disc > 1 ? track.disc + '.' : ''}{track.number}</span>
         <span>{track.title}</span>
-        <span class="status" role="status">{track.owned ? 'In library' : jobs.get(album.id + '/' + index) ?? clock(track.duration)}</span>
+        <span class="status" role="status">{track.owned ? 'In library' : live ? trackLabel(live.progress, live.phase) : job?.state === 'error' ? job.error : clock(track.duration)}</span>
         {@render action(album, index)}
+        {#if live}
+          <span class="track-bar {live.progress.state}" style:--pct="{live.progress.state === 'downloading' ? live.progress.pct : ['queued', 'failed'].includes(live.progress.state) ? 0 : 100}%"></span>
+        {/if}
       </div>
     {/each}
   </div>
@@ -136,8 +134,11 @@
           <span class="card-sub">{[album.artist, album.year, album.track_count && album.track_count + ' tracks'].filter(Boolean).join(' · ')}</span>
         </button>
         {@render action(album)}
-        {#if album.owned || jobs.has(album.id + '/album')}
-          <div class="status" role="status" title={jobs.get(album.id + '/album')}>{jobs.get(album.id + '/album') ?? album.owned + ' in library'}</div>
+        {#if album.owned || albumStatus(album)}
+          <div class="status" role="status" title={albumStatus(album)}>{albumStatus(album) ?? album.owned + ' in library'}</div>
+        {/if}
+        {#if downloads.forRelease(album.id).length}
+          <div class="card-bar" style:--pct="{downloads.percent(album.id)}%"></div>
         {/if}
       </div>
     {/each}
@@ -162,6 +163,21 @@
   .card .card-play { position: absolute; top: calc(100cqw - 54px); right: 10px; }
   .card-play:disabled { opacity: .6; cursor: default; }
   .track-row, .heading { display: flex; align-items: center; gap: 12px; padding: 5px 8px; border-radius: 8px; }
+  .track-row { position: relative; overflow: hidden; }
+  /* A song's progress fills its row from the left: accent while downloading, softer while tagging. */
+  .track-bar {
+    position: absolute; left: 0; bottom: 0; height: 2px; width: var(--pct);
+    background: var(--accent); transition: width .4s ease; pointer-events: none;
+  }
+  .track-bar.downloaded, .track-bar.tagging { background: color-mix(in srgb, var(--accent) 45%, transparent); animation: pulse 1.2s ease-in-out infinite alternate; }
+  .track-bar.tagged { opacity: .5; }
+  .track-row.live .status { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .card-bar {
+    position: absolute; left: 0; right: 0; top: calc(100cqw + 1px); height: 3px; border-radius: 2px;
+    background: color-mix(in srgb, var(--ink) 12%, transparent); overflow: hidden;
+  }
+  .card-bar::after { content: ''; display: block; height: 100%; width: var(--pct); background: var(--accent); transition: width .4s ease; }
+  @keyframes pulse { from { opacity: .5 } to { opacity: 1 } }
   .track-row .card-play { width: 32px; height: 32px; }
   .track-row .muted { width: 32px; text-align: right; }
   .status { color: var(--ink-2); margin-left: auto; font-size: 12px; overflow-wrap: anywhere; }

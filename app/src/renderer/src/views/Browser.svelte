@@ -6,6 +6,8 @@
   import { settings } from '../lib/state/settings.svelte'
   import Icon from '../lib/ui/Icon.svelte'
   import Card from '../lib/browse/Card.svelte'
+  import DownloadCard from '../lib/browse/DownloadCard.svelte'
+  import { downloads } from '../lib/state/downloads.svelte'
   import Dice from '../lib/browse/Dice.svelte'
   import Detail from '../lib/browse/Detail.svelte'
   import SearchResults from '../lib/browse/SearchResults.svelte'
@@ -232,6 +234,11 @@
                   <span class="special-art"><Icon name="plus" size={48} /></span>
                   <span class="card-title">New playlist</span>
                 </button>
+              {/if}
+              {#if browse.tab !== 'playlists'}
+                {#each downloads.placeholders as release (release.id)}
+                  <div class="wall-cell"><DownloadCard {release} /></div>
+                {/each}
               {/if}
             {/if}
             {#each browse.items as item (key(item))}
