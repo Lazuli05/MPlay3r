@@ -33,6 +33,27 @@ GENRE_SPECIAL = {
     "trip-hop": "Trip-Hop", "dance-pop": "Dance-Pop", "dream pop": "Dream Pop", "edm trap": "EDM Trap",
     "and": "and", "of": "of", "the": "the",
 }
+# Match whole fields only. "French House" and "UK Garage" are valid styles.
+NON_GENRES = {
+    "special purpose artist", "special purpose", "various artists", "compilation",
+    "alliteration", "spotify boycott", "rap musicians", "canadian", "dutch", "european",
+    "french", "german", "italian", "liverpool", "russian", "uk", "us", "united kingdom",
+    "american", "british", "english", "swedish", "japanese", "queer",
+}
+
+
+def non_genre(value: str) -> bool:
+    return re.sub(r"[\s_-]+", " ", value.casefold().strip()) in NON_GENRES
+
+
+def remove_non_genres(value: str) -> str:
+    """Conservative cleanup for existing metadata. Preserve spelling and unknown styles."""
+    pieces = re.split(r"[;,|]", value)
+    if not any(non_genre(x) for x in pieces):
+        return value
+    return "; ".join(x.strip() for x in pieces if x.strip() and not non_genre(x))
+
+
 JUNK_TAGS = {
     "seen live", "favorites", "favourite", "favorite", "my music", "albums i own", "under 2000 listeners",
     "awesome", "amazing", "love", "cool", "music", "other", "misc", "various", "unknown", "american", "british",
@@ -44,7 +65,7 @@ JUNK_TAGS = {
 def format_genre(raw: str) -> str:
     s = (raw or "").strip()
     low = s.lower()
-    if not s or low in JUNK_TAGS or len(low) < 2 or len(low) > 36:
+    if not s or non_genre(s) or low in JUNK_TAGS or len(low) < 2 or len(low) > 36:
         return ""
     if low in GENRE_SPECIAL:
         return GENRE_SPECIAL[low]
@@ -90,10 +111,10 @@ def _mb_credit(credits) -> str:
 def _mb_genres(data: dict, max_count: int) -> list[str]:
     rg = data.get("release-group") or {}
     scored = []
-    buckets = [data.get("genres"), rg.get("genres"), data.get("tags"), rg.get("tags")]
+    buckets = [data.get("genres"), rg.get("genres")]
     for c in data.get("artist-credit") or []:
         art = c.get("artist") or {}
-        buckets += [art.get("genres"), art.get("tags")]
+        buckets.append(art.get("genres"))
     for b in buckets:
         for item in b or []:
             if item.get("name"):
@@ -166,6 +187,9 @@ class Lookup:
         self.pacers = {"musicbrainz.org": Pacer(1.12), "itunes.apple.com": Pacer(1.8),
                        "deezer.com": Pacer(0.25), "audioscrobbler.com": Pacer(0.35)}
         self.cover_cache: dict[str, CoverInfo | None] = {}
+        self._genre_lock = threading.Lock()
+        self._genre_cache = cache_dir / "mb-genre-names.txt"
+        self._genre_names: set[str] | None = None
         self.artist_tags: dict[str, list[str]] = {}
         self.lyrics_misses = LyricsMissCache(cache_dir / "lyrics-misses.json")
         self.pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="lookup")
@@ -224,9 +248,33 @@ class Lookup:
         return out
 
     # ---------------------------------------------------------- genres
+    def _verified_tags(self, names, cancel=None) -> list[str]:
+        """Validate free-form artist/recording tags against the MusicBrainz genre index."""
+        names = [n.strip() for n in names if n and not non_genre(n)]
+        if not names:
+            return []
+        with self._genre_lock:
+            if self._genre_names is None:
+                cached, stale = "", True
+                try:
+                    cached = self._genre_cache.read_text("utf-8")
+                    stale = time.time() - self._genre_cache.stat().st_mtime > 30 * 86400
+                except OSError:
+                    pass
+                if stale:
+                    raw = self.fetch_bytes(MB + "genre/all", cancel, {"fmt": "txt"}, "text/plain")
+                    if raw and b"<" not in raw and raw.count(b"\n") > 100:
+                        cached = raw.decode("utf-8", errors="replace")
+                        try:
+                            self._genre_cache.write_text(cached, "utf-8")
+                        except OSError:
+                            pass
+                self._genre_names = {x.strip().casefold() for x in cached.splitlines() if x.strip()}
+        return [n for n in names if n.casefold() in self._genre_names]
+
     def artist_microgenres(self, artist: str, settings, cancel=None) -> list[str]:
         key = artist.strip().lower()
-        if not key:
+        if not key or non_genre(key):
             return []
         if key in self.artist_tags:
             return self.artist_tags[key]
@@ -237,13 +285,14 @@ class Lookup:
             for t in ((data or {}).get("toptags") or {}).get("tag", [])[:10]:
                 if int(t.get("count") or 100) >= 15:
                     gathered.append(t["name"])
+        gathered = self._verified_tags(gathered, cancel)
         if len(gathered) < 2:
             data = self.fetch_json(MB + "artist", {"query": f'artist:"{_lucene(artist.strip())}"', "limit": 1,
                                                    "fmt": "json"}, cancel)
             arts = (data or {}).get("artists") or []
             if arts and arts[0].get("tags"):
-                for t in sorted(arts[0]["tags"], key=lambda x: -(x.get("count") or 0))[:8]:
-                    gathered.append(t["name"])
+                ranked = sorted(arts[0]["tags"], key=lambda x: -(x.get("count") or 0))
+                gathered.extend(self._verified_tags([t.get("name") for t in ranked[:16]], cancel))
         cleaned = clean_genres(gathered, settings.max_genres)
         self.artist_tags[key] = cleaned
         return cleaned
@@ -256,7 +305,7 @@ class Lookup:
     # ---------------------------------------------------------- albums
     def mb_release(self, release_id: str, settings, cancel=None) -> AlbumCandidate | None:
         data = self.fetch_json(f"{MB}release/{release_id}", {
-            "inc": "recordings+artist-credits+release-groups+genres+tags+labels+isrcs", "fmt": "json"}, cancel)
+            "inc": "recordings+artist-credits+release-groups+genres+labels+isrcs", "fmt": "json"}, cancel)
         if not data:
             return None
         album_artist = _mb_credit(data.get("artist-credit"))
@@ -484,7 +533,8 @@ class Lookup:
                     f"mb:{rec.get('id')}", "MusicBrainz", rec.get("title") or "", c_artist, best.get("title") or "",
                     _mb_credit(best.get("artist-credit")) or c_artist, "", "", "", "",
                     (orig or rel) if settings.prefer_original_year else (rel or orig), orig or rel,
-                    clean_genres([x.get("name", "") for x in rec.get("tags") or []], settings.max_genres),
+                    clean_genres(_mb_genres(rec, settings.max_genres) + self._verified_tags(
+                        [x.get("name") for x in rec.get("tags") or []], cancel), settings.max_genres),
                     "", "", "", c_dur, f"https://coverartarchive.org/release/{rid}/front-500" if rid else "",
                     rec.get("id") or "", rid, rg.get("id") or "", sc))
             return out

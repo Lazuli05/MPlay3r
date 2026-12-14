@@ -1,13 +1,13 @@
 // Every tuning weight and threshold for the zero-hardcoding MPlay3r DJ algorithm.
 // Zero hardcoded genre tables: combines Exact + Sub-word TF-IDF, learned Tag-SVD,
-// Z-scored 22-D DSP timbre/energy features, and release year proximity.
+// Z-scored 25-D DSP timbre/energy features, and release year proximity.
 
 export const SCORE_WEIGHTS = {
   /** Exact + sub-word tag TF-IDF cosine similarity. */
   tfidf: 0.42,
   /** Latent Tag-SVD co-occurrence similarity (bridges zero-overlap tag pairs). */
   svd: 0.23,
-  /** Z-scored 22-D DSP cosine similarity (splits albums by actual sound & energy). */
+  /** Z-scored 25-D DSP cosine similarity (splits albums by actual sound & energy). */
   dsp: 0.30,
   /** Release year / era proximity. */
   era: 0.05
@@ -21,10 +21,9 @@ export const SVD_DIM = 40
 export const SVD_OVERSAMPLE = 10
 export const SVD_POWER_ITERS = 2
 
-/** Session profile blending: seed vs. recently played non-skipped tracks. */
-export const SEED_WEIGHT = 0.55
-export const RECENT_WEIGHT = 0.45
-export const RECENT_DECAY = [0.5, 0.3, 0.2] as const
+/** Original seed influence halves every four completed DJ tracks. */
+export const EMA_RETAIN = 0.5 ** (1 / 4)
+export const EMA_HISTORY = 48
 
 /** Release year decay width in years: exp(-(Δyear / ERA_SIGMA)^2). */
 export const ERA_SIGMA_YEARS = 15

@@ -1,6 +1,6 @@
 //! A tiny C-style interface, so the page needs no glue code:
 //!   ptr = alloc(len); copy the file into memory at ptr;
-//!   ok = analyse(ptr, len, ext_code); read 25 f64s at result_ptr().
+//!   ok = analyse(ptr, len, ext_code); read 28 f64s at result_ptr().
 //! analyse() takes ownership of the buffer and frees it.
 
 #[path = "../../../dj/src/decode.rs"]
@@ -12,8 +12,8 @@ mod dsp;
 
 use std::io::Cursor;
 
-/// vector (22), loudness, loudness range, energy
-static mut RESULT: [f64; 25] = [0.0; 25];
+/// vector (25), loudness, loudness range, energy
+static mut RESULT: [f64; dsp::VECTOR_LEN + 3] = [0.0; dsp::VECTOR_LEN + 3];
 static mut ERROR: [u8; 256] = [0; 256];
 
 #[no_mangle]
@@ -49,9 +49,9 @@ pub unsafe extern "C" fn analyse(ptr: *mut u8, len: usize, ext: u32) -> u32 {
             for (i, v) in r.vector.iter().enumerate() {
                 out[i] = *v as f64;
             }
-            out[22] = r.loudness;
-            out[23] = r.loudness_range;
-            out[24] = r.energy;
+            out[dsp::VECTOR_LEN] = r.loudness;
+            out[dsp::VECTOR_LEN + 1] = r.loudness_range;
+            out[dsp::VECTOR_LEN + 2] = r.energy;
             1
         }
         Err(e) => {

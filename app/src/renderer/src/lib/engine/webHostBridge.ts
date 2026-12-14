@@ -136,6 +136,7 @@ export function createWebHostBridge(token: string): Bridge {
       remove: (id) => rpc<void>('playlists:delete', id)
     },
     dj: {
+      genreMap: () => rpc<import('@shared/dj/map').MapTrack[]>('dj:genre-map'),
       recommend: (req: DjRequest) => rpc<DjResult>('dj:recommend', req),
       changeGenre: (req: DjRequest) => rpc<DjResult>('dj:change-genre', req),
       randomSeed: () => rpc<string | null>('dj:random-seed'),

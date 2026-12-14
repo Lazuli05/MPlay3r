@@ -752,6 +752,13 @@ async function openHistory () {
 }
 
 // settings
+const LAYOUTS = [
+  ['{albumartist} - {album}', 'Artist - Album'],
+  ['{albumartist} - {album} ({year})', 'Artist - Album (Year)'],
+  ['{albumartist}/{album}', 'Artist / Album (a folder per artist)'],
+  ['{albumartist}/{album} ({year})', 'Artist / Album (Year)']
+]
+
 function openSettings (section = 'tagging') {
   const s = JSON.parse(JSON.stringify(S.settings))
   const cb = (k, label, help, obj = s, path = k) => `<div class="setting inline"><input type="checkbox" data-k="${path}" ${obj[k] ? 'checked' : ''}><div><label>${label}</label>${help ? `<span class="help">${help}</span>` : ''}</div></div>`
@@ -773,7 +780,8 @@ function openSettings (section = 'tagging') {
       ${txt('file_template', 'File name', 'Tokens: {track:02} {track} {disc} {title} {artist} {album} {albumartist} {year} {genre}')}
       ${cb('move_files', 'Move files into the library folder', 'Files are saved to Library / folder pattern / file name. Files in the Untagged folder always move there.')}
       ${txt('library_dir', 'Library folder', '', s, 'library_dir', '<button class="tool" data-pick="library_dir">Browse…</button>')}
-      ${txt('folder_template', 'Folder pattern', 'Use / for subfolders, e.g. {albumartist}/{album} ({year})')}
+      <div class="setting"><label>Album folders</label><select data-layout>${LAYOUTS.map(([v, l]) => `<option value="${esc(v)}">${l}</option>`).join('')}<option value="">Custom pattern…</option></select></div>
+      ${txt('folder_template', 'Folder pattern', 'Use / for subfolders. Tokens as for file names.')}
       ${cb('rename_folders', 'When not moving: rename album folders in place')}
       ${txt('folder_rename_template', 'Folder name', '')}
       <div class="setting"><label>Example</label><span class="preview-path" id="path-preview"></span></div>`,
@@ -796,7 +804,8 @@ function openSettings (section = 'tagging') {
     const ex = { title: 'Deacon Blues', artist: 'Steely Dan', albumartist: 'Steely Dan', album: 'Aja', year: '1977', genre: 'Jazz Rock', 'track:02': '03', track: '3', disc: '1' }
     const fill = (t) => t.replace(/\{([^}]+)\}/g, (m, k) => ex[k] ?? m)
     const file = (s.rename_files ? fill(s.file_template) : '3 - Deacon Blues') + '.flac'
-    el.textContent = s.move_files ? `${s.library_dir}\\${fill(s.folder_template).replaceAll('/', '\\')}\\${file}` : `…\\${s.rename_folders ? fill(s.folder_rename_template) : '(same folder)'}\\${file}`
+    const lib = `${s.library_dir}\\${fill(s.folder_template).replaceAll('/', '\\')}\\${file}`
+    el.textContent = s.move_files ? lib : `Downloads: ${lib}\nOther files: …\\${s.rename_folders ? fill(s.folder_rename_template) : '(same folder)'}\\${file}`
   }
   const bind = () => {
     $$('[data-k]', w).forEach((el) => {
@@ -809,6 +818,16 @@ function openSettings (section = 'tagging') {
         preview()
       })
     })
+    const layout = $('[data-layout]', w)
+    if (layout) {
+      const pattern = $('[data-k="folder_template"]', w)
+      const sync = () => { layout.value = LAYOUTS.some(([v]) => v === s.folder_template) ? s.folder_template : '' }
+      sync()
+      layout.addEventListener('change', () => {
+        if (layout.value) { pattern.value = layout.value; setPath('folder_template', layout.value); preview() } else pattern.focus()
+      })
+      pattern.addEventListener('input', sync)
+    }
     $$('[data-pick]', w).forEach((b) => b.addEventListener('click', async () => {
       const d = await call('pick_dir')
       if (d) { setPath(b.dataset.pick, d); $(`[data-k="${b.dataset.pick}"]`, w).value = d; preview() }

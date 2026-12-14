@@ -11,6 +11,7 @@ import type { DjRequest, DjResult, DjStatus } from '@shared/dj'
 import { groupAlbums, idFor, sortAlbums, type IndexedTrack } from '@shared/group'
 import { cleanUrl, isRemotePath, probeServer, RemoteLibrary, splitRemotePath, type RemoteSource, type RemoteStatus } from '@shared/remote'
 import { buildCatalogue, changeGenre, randomSeed, recommend, type DjCatalogue, type FeatureInput } from '@shared/dj/recommend'
+import { mapTracks } from '@shared/dj/map'
 import type { Bridge, Unsubscribe } from './bridge'
 import { PhoneAnalysis } from './phoneAnalysis'
 
@@ -467,6 +468,10 @@ export function createMobileBridge(): Bridge {
       remove: async (id) => setPlaylists(playlists.filter((p) => p.id !== id))
     },
     dj: {
+      genreMap: async () => {
+        catalogue = null
+        return mapTracks(await ensureCatalogue())
+      },
       recommend: async (req: DjRequest): Promise<DjResult> => {
         analysis.prioritise(req.seed.paths)
         return recommend(req, await context(req.options?.noRepeatHours ?? 6))

@@ -2,7 +2,7 @@
 // See docs/dj-module-spec.md.
 
 /** Length of the DSP feature vector the native module writes. */
-export const DJ_VECTOR_LEN = 22
+export const DJ_VECTOR_LEN = 25
 
 export const DJ_VECTOR_LAYOUT = [
   'band_mean_20_80',
@@ -26,7 +26,10 @@ export const DJ_VECTOR_LAYOUT = [
   'spectral_rolloff85_mean',
   'zcr_mean',
   'spectral_flux_mean',
-  'rms_std'
+  'rms_std',
+  'pulse_regularity',
+  'harmonic_share',
+  'onsets_per_second'
 ] as const
 
 export type DjGenreMode = 'loose' | 'normal' | 'strict'
@@ -53,7 +56,9 @@ export interface DjOptions {
 
 export interface DjRequest {
   seed: DjSeed
-  /** Played in this session, newest first (not skipped ones). */
+  /** Queue boundary, newest first, only for transitions and cooldowns. */
+  transition?: string[]
+  /** Completed DJ picks, newest first. */
   recent: string[]
   /** Skipped in this session, newest first. */
   skipped: string[]

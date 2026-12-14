@@ -3,6 +3,7 @@
 // Results are kept in IndexedDB, keyed by path and file time.
 
 import { Capacitor } from '@capacitor/core'
+import { DJ_VECTOR_LEN } from '@shared/dj'
 import type { DjFailedFile, DjStatus } from '@shared/dj'
 import type { FeatureInput } from '@shared/dj/recommend'
 import type { AnalyseRequest, AnalyseResponse } from './analysisWorker'
@@ -62,7 +63,7 @@ export class PhoneAnalysis {
         req.onsuccess = () => resolve(req.result as StoredFeature[])
         req.onerror = () => resolve([])
       })
-      for (const f of all) this.stored.set(f.path, f)
+      for (const f of all) if (f.vector?.length === DJ_VECTOR_LEN) this.stored.set(f.path, f)
       this.emit()
     })
   }

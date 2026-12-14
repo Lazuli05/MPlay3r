@@ -60,6 +60,7 @@ export interface PlaylistBridge {
 }
 
 export interface DjBridge {
+  genreMap(): Promise<import('@shared/dj/map').MapTrack[]>
   recommend(req: DjRequest): Promise<DjResult>
   changeGenre(req: DjRequest): Promise<DjResult>
   randomSeed(): Promise<string | null>
@@ -128,6 +129,7 @@ function electronBridge(): Bridge {
     },
     playlists,
     dj: {
+      genreMap: dj.genreMap,
       recommend: dj.recommend,
       changeGenre: dj.changeGenre,
       randomSeed: dj.randomSeed,

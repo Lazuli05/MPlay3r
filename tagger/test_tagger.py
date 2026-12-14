@@ -100,3 +100,136 @@ class FolderSearchTests(unittest.TestCase):
         self.assertEqual(self.service._start.call_count, 3)
         with self.assertRaisesRegex(RuntimeError, "already queued"):
             self.service.download_album(folder, "Artist", "Album")
+
+class AudioScanTests(unittest.TestCase):
+    def test_zero_bytes_and_impossible_flac_are_not_tagged(self):
+        from mplay3r_tagger.tags import read_track
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "broken.flac"
+            path.touch()
+            self.assertIn("0 bytes", read_track(path).error)
+            header = bytearray(b"fLaC\x80\0\0\x22" + bytes(34))
+            header[8:12] = b"\x10\0\x10\0"
+            header[12:15] = (500).to_bytes(3, "big")
+            header[18:26] = ((44100 << 44) | (1 << 41) | (15 << 36) | 44100).to_bytes(8, "big")
+            path.write_bytes(header + bytes(100))
+            track = read_track(path)
+            self.assertIn("Incomplete FLAC", track.error)
+            self.assertEqual(track.pending_parts(), [])
+
+    def test_bitrate_save_repair_and_undo(self):
+        import shutil
+        import subprocess
+        from mplay3r_tagger.app import Controller
+        from mplay3r_tagger.tags import read_track
+        from mplay3r_tagger.writer import Journal, build_job, run_job
+        from mplay3r_tagger.settings import Settings
+        if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+            self.skipTest("Test fixture needs ffmpeg and ffprobe")
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            mp3, flac = folder/"song.mp3", folder/"song.flac"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=duration=3",
+                            "-b:a", "192k", str(mp3), str(flac)], check=True)
+            expected = read_track(flac).bitrate
+            data = bytearray(flac.read_bytes())
+            data[21] &= 0xf0
+            data[22:26] = bytes(4)
+            flac.write_bytes(data)
+            c = Controller.__new__(Controller)
+            import threading
+            c.lock, c.scan_lock = threading.RLock(), threading.Lock()
+            c.settings, c.folders, c.lookup = Settings(), {}, None
+            c.emit, c.push = Mock(), Mock()
+            c.journal = Journal(folder/"undo")
+            c.add_paths([str(folder)])
+            self.assertEqual(read_track(flac).current["bitrate"], str(expected))
+            sid = c.journal.list()[0]["id"]
+            fp = next(iter(c.folders.values()))
+            job = build_job(fp, {"tags"}, c.settings)
+            run_job(job, c.journal)
+            self.assertEqual(read_track(mp3).current["bitrate"], "192")
+            self.assertEqual(c.journal.rollback(sid), (1, []))
+            self.assertEqual(read_track(flac).current["bitrate"], "")
+
+
+class LayoutTests(unittest.TestCase):
+    def test_strip_artist_prefix(self):
+        from mplay3r_tagger.planner import strip_artist_prefix
+        self.assertEqual(strip_artist_prefix("GHOST MOUNTAIN - OCTOBER COUNTRY", "Ghost Mountain"), "OCTOBER COUNTRY")
+        self.assertEqual(strip_artist_prefix("Beach House", "Beach House"), "Beach House")
+        self.assertEqual(strip_artist_prefix("Moon Safari", "Air"), "Moon Safari")
+
+    def test_untagged_album_lands_in_artist_dash_album(self):
+        from mplay3r_tagger.models import Folder
+        from mplay3r_tagger.planner import _clean_album, _target_for
+        from mplay3r_tagger.settings import Settings
+        from mplay3r_tagger.tags import empty_tags
+        from mplay3r_tagger.models import Track
+        lib = tempfile.mkdtemp()
+        s = Settings(library_dir=lib, rename_files=True)
+        cur = {**empty_tags(), "title": "MOULDER", "track": "1", "album": "GHOST MOUNTAIN - OCTOBER COUNTRY",
+               "albumArtist": "Ghost Mountain", "artist": "Ghost Mountain", "year": "2025"}
+        t = Track(id="a", path=os.path.join(lib, "x", "a.mp3"), folder=os.path.join(lib, "x"), file_name="a.mp3",
+                  ext=".mp3", format="MP3", file_size=1, duration=1.0, bitrate=320, sample_rate=44100, bit_depth=None,
+                  current=cur, proposed=dict(cur))
+        t.origin = "soulseek"
+        _clean_album(t)
+        self.assertEqual(t.effective()["album"], "OCTOBER COUNTRY")
+        target = _target_for(t, Folder(id="x", folder="x", name="x", hint_artist="", hint_album="", hint_year="", local_cover_path=None, tracks=[t]), s)
+        self.assertEqual(target, os.path.join(lib, "Ghost Mountain - OCTOBER COUNTRY", "01 - MOULDER.mp3"))
+
+    def test_old_default_layout_migrates_once(self):
+        import json
+        from mplay3r_tagger import settings as st
+        d = tempfile.mkdtemp()
+        os.environ["MPLAY3R_TAGGER_DATA_DIR"] = d
+        try:
+            Path(d, "settings.json").write_text(json.dumps({"folder_template": "{albumartist}/{album} ({year})"}))
+            self.assertEqual(st.load_settings().folder_template, "{albumartist} - {album}")
+            st.update_settings(st.load_settings(), {"folder_template": "{albumartist}/{album} ({year})"})
+            self.assertEqual(st.load_settings().folder_template, "{albumartist}/{album} ({year})")
+        finally:
+            del os.environ["MPLAY3R_TAGGER_DATA_DIR"]
+
+    def test_folder_uses_online_names(self):
+        from mplay3r_tagger.models import Folder, Track
+        from mplay3r_tagger.planner import _target_for, merge_proposed
+        from mplay3r_tagger.settings import Settings
+        from mplay3r_tagger.tags import empty_tags
+        lib = tempfile.mkdtemp()
+        s = Settings(library_dir=lib, rename_files=True)
+        cur = {**empty_tags(), "title": "Moulder", "track": "1", "album": "october country [WEB 320]",
+               "albumArtist": "GHOST MOUNTAIN", "artist": "GHOST MOUNTAIN"}
+        t = Track(id="a", path=os.path.join(lib, "x", "a.mp3"), folder=os.path.join(lib, "x"), file_name="a.mp3",
+                  ext=".mp3", format="MP3", file_size=1, duration=1.0, bitrate=320, sample_rate=44100, bit_depth=None,
+                  current=cur, proposed=dict(cur))
+        t.origin = "soulseek"
+        merge_proposed(t, {"album": "October Country", "albumArtist": "Ghost Mountain", "artist": "Ghost Mountain",
+                           "title": "Moulder"}, s)
+        t.source = "MusicBrainz"
+        self.assertEqual(t.effective()["album"], "October Country")
+        t.accepted.remove("album")  # even with the file's own album kept, the folder uses the release's
+        fp = Folder(id="x", folder="x", name="x", hint_artist="", hint_album="", hint_year="", local_cover_path=None, tracks=[t])
+        self.assertEqual(_target_for(t, fp, s), os.path.join(lib, "Ghost Mountain - October Country", "01 - Moulder.mp3"))
+
+class GenreTests(unittest.TestCase):
+    def test_genre_sources(self):
+        from mplay3r_tagger.lookup import _mb_genres, clean_genres, remove_non_genres
+        self.assertEqual(_mb_genres({"tags": [{"name": "tour dates", "count": 50}],
+                                     "genres": [{"name": "dubstep"}]}, 4), ["Dubstep"])
+        self.assertEqual(clean_genres(["special-purpose artist; Special Purpose; Compilation; UK Garage; French House"]), ["UK Garage", "French House"])
+        self.assertEqual(remove_non_genres("Canadian; Drain Gang; Free Car Music; R&B; Dutch Trance"),
+                         "Drain Gang; Free Car Music; R&B; Dutch Trance")
+        self.assertEqual(remove_non_genres("Special Purpose Artist; Compilation"), "")
+
+    def test_freeform_tags_need_confirmation(self):
+        from mplay3r_tagger.lookup import Lookup
+        with tempfile.TemporaryDirectory() as tmp:
+            lookup = Lookup(Mock(), Path(tmp))
+            lookup.fetch_bytes = Mock(return_value=b"house\ntrance\n" * 70)
+            self.assertEqual(lookup._verified_tags(["Seen in concert", "House", "Rock; trance"]), ["House"])
+            self.assertEqual(lookup._verified_tags(["Trance"]), ["Trance"])
+            lookup.fetch_bytes.assert_called_once()
+            self.assertEqual(lookup.artist_microgenres("Various Artists", Mock()), [])
+            lookup.pool.shutdown()

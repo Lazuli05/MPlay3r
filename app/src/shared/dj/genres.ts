@@ -9,7 +9,8 @@
 
 import { SUBWORD_WEIGHT } from './constants'
 
-const SPLIT_RE = /\s*[;,/|&]\s*|\s+and\s+/i
+// Keep joined initials like R&B intact while still separating "rock & pop".
+const SPLIT_RE = /[;,/|]|(?<!\b\p{L})&|&(?!\p{L}\b)|\s+and\s+/iu
 const STOP_WORDS = new Set(['and', 'the', 'for', 'with', 'music', 'style', 'pop'])
 
 export interface TagInfo {
@@ -26,7 +27,7 @@ export function normaliseTag(raw: string): string {
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[_-]+/g, ' ')
-    .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
+    .replace(/[^\p{L}\p{N}&\s]+/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim()
 }

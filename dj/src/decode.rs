@@ -1,5 +1,5 @@
-//! Audio decoding via symphonia: decodes up to three 12 s excerpts (20%, 50%, 75%)
-//! or the whole file if shorter than 45 s, downmixed to mono f32 at 22,050 Hz.
+//! Audio decoding via symphonia: decodes up to three 20 s excerpts (20%, 50%, 75%)
+//! or the whole file if shorter than 60 s, downmixed to mono f32 at 22,050 Hz.
 
 use std::fs::File;
 use std::path::Path;
@@ -14,9 +14,27 @@ use symphonia::core::probe::Hint;
 use symphonia::core::units::Time;
 
 pub const TARGET_SR: u32 = 22_050;
-const EXCERPT_SECS: f64 = 12.0;
-const FULL_DECODE_THRESHOLD_SECS: f64 = 45.0;
+const EXCERPT_SECS: f64 = 20.0;
+const FULL_DECODE_THRESHOLD_SECS: f64 = 60.0;
 const EXCERPT_FRACTIONS: [f64; 3] = [0.20, 0.50, 0.75];
+
+// On 60-80 second tracks move the outer windows away from the middle one.
+fn window_starts(duration: f64) -> [f64; 3] {
+    let mut starts = EXCERPT_FRACTIONS.map(|f| duration * f - EXCERPT_SECS / 2.0);
+    starts[0] = starts[0].min(starts[1] - EXCERPT_SECS);
+    starts[2] = starts[2].max(starts[1] + EXCERPT_SECS);
+    starts
+}
+
+#[test]
+fn separate_windows() {
+    assert_eq!(window_starts(60.0), [0.0, 20.0, 40.0]);
+    assert_eq!(window_starts(200.0), [30.0, 90.0, 140.0]);
+    for seconds in 60..100 {
+        let [a,b,c] = window_starts(seconds as f64);
+        assert!(a >= 0.0 && b-a >= 20.0 && c-b >= 20.0 && c+20.0 <= seconds as f64);
+    }
+}
 
 /// A single decoded mono excerpt at `TARGET_SR`.
 pub struct Excerpt {
@@ -24,8 +42,8 @@ pub struct Excerpt {
 }
 
 /// Decodes deterministic mono 22,050 Hz excerpts from an audio file.
-/// For tracks >= 45 s, seeks to 20%, 50% and 75% and reads 12 s at each spot.
-/// For shorter tracks (or unseekable streams), decodes from the start up to 45 s.
+/// For tracks >= 60 s, centres near 20%, 50% and 75% and reads 20 s at each spot.
+/// For shorter tracks (or unseekable streams), decodes from the start up to 60 s.
 pub fn decode_excerpts(path: &Path) -> Result<Vec<Excerpt>, String> {
     let file = File::open(path).map_err(|e| format!("open failed: {e}"))?;
     decode_excerpts_from(Box::new(file), path.extension().and_then(|e| e.to_str()))
@@ -74,8 +92,7 @@ pub fn decode_excerpts_from(
 
     if let Some(dur) = duration_secs {
         if dur >= FULL_DECODE_THRESHOLD_SECS {
-            for &frac in &EXCERPT_FRACTIONS {
-                let start = (dur * frac - EXCERPT_SECS * 0.5).max(0.0);
+            for start in window_starts(dur) {
                 let seek_ok = format
                     .seek(
                         SeekMode::Coarse,

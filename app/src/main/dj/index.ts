@@ -1,7 +1,8 @@
 // Main-process DJ service: owns the native addon, background analysis,
-// in-memory catalogue (TF-IDF + Tag-SVD + Z-scored 22-D DSP), and IPC handlers.
+// in-memory catalogue (TF-IDF + Tag-SVD + Z-scored 25-D DSP), and IPC handlers.
 
 import { join } from 'node:path'
+import { mapTracks } from '@shared/dj/map'
 import { ipcMain } from 'electron'
 import type { DjOptions, DjRequest, DjResult, DjSeed, DjStatus } from '@shared/dj'
 import type { Library } from '../library'
@@ -51,7 +52,8 @@ function parseRequest(raw: unknown): DjRequest {
     ? Math.max(0, Math.min(50, Math.floor(o['count'])))
     : 3
   const options = parseOptions(o['options'])
-  return { seed, recent: o['recent'], skipped: o['skipped'], exclude: o['exclude'], count, options }
+  const transition = isStringArray(o['transition']) ? o['transition'].slice(0,10) : []
+  return { seed, transition, recent: o['recent'], skipped: o['skipped'], exclude: o['exclude'], count, options }
 }
 
 export class DjService {
@@ -92,7 +94,7 @@ export class DjService {
       }
       this.dirtyCount += delta
       const crossedReady = this.lastBuildAnalysed / total < 0.20 && this.analysis.status().analysed / total >= 0.20
-      if (crossedReady || this.dirtyCount / total >= CATALOGUE_REBUILD_FRAC) {
+      if (!this.analysis.status().running || crossedReady || this.dirtyCount / total >= CATALOGUE_REBUILD_FRAC) {
         this.rebuildCatalogue()
       }
     })
@@ -244,6 +246,10 @@ export class DjService {
     )
 
     handle('dj:status', (): DjStatus => this.analysis.status())
+    handle('dj:genre-map', () => {
+      if (this.dirtyCount > 0) this.rebuildCatalogue()
+      return mapTracks(this.ensureCatalogue())
+    })
 
     handle('dj:analyse', async (force?: unknown): Promise<void> => {
       await this.analysis.analyse(Boolean(force))

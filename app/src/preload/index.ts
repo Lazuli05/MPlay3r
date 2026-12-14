@@ -65,6 +65,7 @@ const api = {
     openAudio: (): Promise<string[]> => ipcRenderer.invoke('dialog:open-audio')
   },
   dj: {
+    genreMap: (): Promise<import('@shared/dj/map').MapTrack[]> => ipcRenderer.invoke('dj:genre-map'),
     recommend: (req: DjRequest): Promise<DjResult> => ipcRenderer.invoke('dj:recommend', req),
     changeGenre: (req: DjRequest): Promise<DjResult> => ipcRenderer.invoke('dj:change-genre', req),
     randomSeed: (): Promise<string | null> => ipcRenderer.invoke('dj:random-seed'),

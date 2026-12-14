@@ -1,6 +1,8 @@
 // Runs the DJ's audio analysis (Rust, compiled to WebAssembly: mobile/djwasm)
 // off the main thread. Receives a whole audio file, answers with its features.
 
+import { DJ_VECTOR_LEN as D } from '@shared/dj'
+
 interface Exports {
   memory: WebAssembly.Memory
   alloc(len: number): number
@@ -44,8 +46,8 @@ self.onmessage = async (e: MessageEvent<AnalyseRequest>) => {
     const ok = w.analyse(p, bytes.byteLength, Math.max(0, EXTENSIONS.indexOf(ext)))
     let res: AnalyseResponse
     if (ok) {
-      const r = new Float64Array(w.memory.buffer, w.result_ptr(), 25)
-      res = { id, ok: true, vector: Array.from(r.subarray(0, 22)), loudness: r[22], loudnessRange: r[23], energy: r[24] }
+      const r = new Float64Array(w.memory.buffer, w.result_ptr(), D + 3)
+      res = { id, ok: true, vector: Array.from(r.subarray(0, D)), loudness: r[D], loudnessRange: r[D+1], energy: r[D+2] }
     } else {
       const raw = new Uint8Array(w.memory.buffer, w.error_ptr(), 256)
       const end = raw.indexOf(0)

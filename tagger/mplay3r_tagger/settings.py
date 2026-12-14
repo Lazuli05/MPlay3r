@@ -60,14 +60,22 @@ class Settings:
     file_template: str = "{track:02} - {title}"
     move_files: bool = False
     library_dir: str = field(default_factory=default_music_dir)
-    folder_template: str = "{albumartist}/{album} ({year})"
+    folder_template: str = "{albumartist} - {album}"   # one folder per album: "Artist - Album"
     rename_folders: bool = False        # in-place folder rename when not moving
-    folder_rename_template: str = "{artist} - {album} ({year})"
+    folder_rename_template: str = "{artist} - {album}"
     lastfm_api_key: str = ""
     soulseek: SoulseekSettings = field(default_factory=SoulseekSettings)
+    version: int = 2
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+
+# Version 1 defaults, swapped for the new ones once when an old settings file loads.
+OLD_DEFAULTS = {
+    "folder_template": "{albumartist}/{album} ({year})",
+    "folder_rename_template": "{artist} - {album} ({year})",
+}
 
 
 def _from_dict(cls, data: dict):
@@ -109,7 +117,12 @@ def load_settings() -> Settings:
     p = settings_path()
     if p.exists():
         try:
-            return _from_dict(Settings, json.loads(p.read_text("utf-8")))
+            raw = json.loads(p.read_text("utf-8"))
+            old = [k for k, v in OLD_DEFAULTS.items() if raw.get("version", 1) < 2 and raw.get(k) == v]
+            s = _from_dict(Settings, {k: v for k, v in raw.items() if k not in old})
+            if raw.get("version", 1) < 2:
+                save_settings(s)
+            return s
         except Exception:
             pass
     s = _from_dict(Settings, _import_old_tagger())

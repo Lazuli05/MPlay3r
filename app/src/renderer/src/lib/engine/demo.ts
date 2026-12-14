@@ -7,6 +7,7 @@ import type { LyricLine, TrackMeta } from '@shared/meta'
 import type { LibAlbum, LibrarySnapshot, LibTrack, PlayStat, Playlist, ScanProgress } from '@shared/library'
 import type { DjRequest, DjResult, DjStatus } from '@shared/dj'
 import type { Bridge } from './bridge'
+import { parseTags } from '@shared/dj/genres'
 import { cleanUrl, probeServer, type RemoteStatus } from '@shared/remote'
 
 // ---- deterministic fake library ----
@@ -373,6 +374,7 @@ export function createDemoBridge(): Bridge {
       remove: async (id) => { playlists = playlists.filter((p) => p.id !== id); emitPlaylists() }
     },
     dj: {
+      genreMap: async () => lib.tracks.map(t => ({ path: t.path, albumId: t.albumId, tags: parseTags(t.genre), sound: null })),
       recommend: (req) => demoPick(req),
       changeGenre: (req) => {
         const labels = ['Shoegaze', 'Post-Punk', 'Ambient', 'Synthwave', 'Trip Hop', 'Alternative Metal']

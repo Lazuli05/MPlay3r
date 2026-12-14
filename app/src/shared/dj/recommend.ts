@@ -3,13 +3,14 @@
 // Algorithm:
 //   1. Exact + Sub-word Tag TF-IDF cosine (0.42)
 //   2. Learned Latent Tag-SVD cosine via deterministic randomized SVD (0.23)
-//   3. Z-scored 22-D DSP timbre/energy cosine (0.30)
+//   3. Z-scored 25-D DSP timbre/energy cosine (0.30)
 //   4. Release year / era proximity (0.05)
 //   + Seed/Recent session blending, skip repulsion, skit penalty, artist/album
 //     cooldowns, and variety-controlled softmax sampling.
 //
 // Zero hardcoded genre tables or synonym maps.
 
+import { calibrateMotion, continuity, type Motion, learnSounds, mixSounds, soundLink, type GenreSound, type SoundMix } from './sounds'
 import { normalise } from '@shared/library'
 import {
   DJ_VECTOR_LEN,
@@ -33,10 +34,9 @@ import {
   RANDOM_MIN_DURATION_SECS,
   RANDOM_NO_REPEAT_HOURS,
   RANDOM_PLAY_EXPONENT,
-  RECENT_DECAY,
-  RECENT_WEIGHT,
+  EMA_RETAIN,
+  EMA_HISTORY,
   SCORE_WEIGHTS,
-  SEED_WEIGHT,
   SKIP_AVOID_LIMIT,
   SKIP_SIM_THRESHOLD,
   SKIT_DURATION_SECS,
@@ -79,6 +79,8 @@ export interface PlayRecord {
 
 export interface CatalogueTrack {
   index: number
+  motion: Motion | null
+  pathKey: string
   path: string
   title: string
   albumId: string
@@ -98,7 +100,7 @@ export interface CatalogueTrack {
 export interface DjCatalogue {
   tracks: CatalogueTrack[]
   byPath: Map<string, number>
-  /** Number of tracks with valid 22-D DSP vectors. */
+  /** Number of tracks with valid 25-D DSP vectors. */
   analysedCount: number
   /** True when >= 20% of library has DSP features. */
   dspReady: boolean
@@ -112,11 +114,13 @@ export interface DjCatalogue {
   /** Packed L2-normalized latent Tag-SVD embeddings: N * svdDim. */
   svdDim: number
   svdFlat: Float32Array
-  /** Packed L2-normalized z-scored 22-D DSP vectors: N * DJ_VECTOR_LEN. */
+  /** Packed L2-normalized z-scored 25-D DSP vectors: N * DJ_VECTOR_LEN. */
   dspFlat: Float32Array
   dspMean: Float32Array
   dspStd: Float32Array
   /** Exact tag -> track indices + precomputed normalized Tag-SVD centroid. */
+  genreSounds: Map<string, GenreSound>
+  trackSounds: (SoundMix | null)[]
   tagIndex: Map<string, { indices: number[]; svdCentroid: Float32Array | null }>
 }
 
@@ -143,7 +147,7 @@ function normPathKey(p: string): string {
   return p.replace(/\//g, '\\').toLowerCase()
 }
 
-// ---- Catalogue Construction (TF-IDF + Tag-SVD + Z-scored 22-D DSP) ----
+// ---- Catalogue Construction (TF-IDF + Tag-SVD + Z-scored 25-D DSP) ----
 
 export function buildCatalogue(
   rawTracks: TrackMetadataInput[],
@@ -221,7 +225,8 @@ export function buildCatalogue(
       for (let k = start; k < end; k++) tfidfWeights[k] *= inv
     }
 
-    const feat = featureMap.get(normPathKey(rt.path)) ?? null
+    const pathKey = normPathKey(rt.path)
+    const feat = featureMap.get(pathKey) ?? null
     const vec = feat?.vector && feat.vector.length === DJ_VECTOR_LEN ? feat.vector : null
     dspRaw[i] = vec
     if (vec) {
@@ -235,6 +240,8 @@ export function buildCatalogue(
 
     tracks[i] = {
       index: i,
+      motion: null,
+      pathKey,
       path: rt.path,
       title: rt.title,
       albumId: rt.albumId,
@@ -250,10 +257,10 @@ export function buildCatalogue(
       hasTags: end > start
     }
     byPath.set(rt.path, i)
-    byPath.set(normPathKey(rt.path), i)
+    byPath.set(pathKey, i)
   }
 
-  // 3. Z-score and L2-normalize 22-D DSP vectors across analysed tracks
+  // 3. Z-score and L2-normalize 25-D DSP vectors across analysed tracks
   const dspMean = new Float32Array(DJ_VECTOR_LEN)
   const dspStd = new Float32Array(DJ_VECTOR_LEN)
   const dspFlat = new Float32Array(n * DJ_VECTOR_LEN)
@@ -317,6 +324,21 @@ export function buildCatalogue(
     tagIndex.set(tag, { indices, svdCentroid: centroid })
   }
 
+  calibrateMotion(tracks, dspRaw, tracks.map(t => featureMap.get(t.pathKey)?.loudnessRange ?? null))
+  const genreSounds = learnSounds(tracks, dspFlat, tagBuckets)
+  const mixes = new Map<string, SoundMix>()
+  const trackSounds = tracks.map(t => {
+    if (!t.exactTags.length) return null
+    const key = t.exactTags.join('|')
+    const cached = mixes.get(key)
+    if (cached) return cached
+    const mix = mixSounds(t.exactTags.map(tag => {
+      const sound = genreSounds.get(tag)!
+      return [sound, sound.weight]
+    }))
+    if (mix) mixes.set(key, mix)
+    return mix
+  })
   const dspReady = nativeAvailable && n > 0 && analysedCount / n >= MIN_ANALYSED_FRAC
 
   return {
@@ -334,6 +356,8 @@ export function buildCatalogue(
     dspFlat,
     dspMean,
     dspStd,
+    genreSounds,
+    trackSounds,
     tagIndex
   }
 }
@@ -583,13 +607,15 @@ function jacobiEigen(aIn: Float64Array, n: number): { values: Float64Array; vect
 // ---- Profile Construction ----
 
 interface SessionProfile {
+  motion: Motion | null
+  sound: SoundMix | null
   /** Dense TF-IDF weights indexed by vocab termId (L2-normalized), null if no tags. */
   tfidfDense: Float32Array | null
   /** Top exact tags of the profile for reason labeling. */
   exactTagSet: Set<string>
   /** Normalized latent Tag-SVD vector, null if unavailable. */
   svd: Float32Array | null
-  /** Normalized z-scored 22-D DSP vector, null if unavailable. */
+  /** Normalized z-scored 25-D DSP vector, null if unavailable. */
   dsp: Float32Array | null
   /** Weighted median release year, null if unknown. */
   year: number | null
@@ -606,26 +632,21 @@ function resolveIndex(cat: DjCatalogue, path: string): number {
   return cat.byPath.get(normPathKey(path)) ?? -1
 }
 
+// Expand the EMA from newest-first play history. Replaying a short history
+// keeps it valid after retagging, a catalogue rebuild or an app restart.
+export function sessionWeights(seed: number[], recent: number[]) {
+  const weighted: {idx:number; w:number}[] = []
+  let remaining = 1
+  for (const idx of recent.slice(0, EMA_HISTORY)) {
+    weighted.push({idx, w: remaining * (1 - EMA_RETAIN)})
+    remaining *= EMA_RETAIN
+  }
+  for (const idx of seed) weighted.push({idx, w: remaining / seed.length})
+  return weighted
+}
+
 function buildProfile(cat: DjCatalogue, seedIndices: number[], recentIndices: number[]): SessionProfile {
-  const weighted: Array<{ idx: number; w: number }> = []
-
-  const hasRecent = recentIndices.length > 0
-  const seedTotalW = hasRecent ? SEED_WEIGHT : 1.0
-  const recentTotalW = hasRecent ? RECENT_WEIGHT : 0.0
-
-  if (seedIndices.length > 0) {
-    const perSeed = seedTotalW / seedIndices.length
-    for (const idx of seedIndices) weighted.push({ idx, w: perSeed })
-  }
-
-  if (hasRecent) {
-    const slice = recentIndices.slice(0, RECENT_DECAY.length)
-    let decaySum = 0
-    for (let i = 0; i < slice.length; i++) decaySum += RECENT_DECAY[i]
-    for (let i = 0; i < slice.length; i++) {
-      weighted.push({ idx: slice[i], w: (recentTotalW * RECENT_DECAY[i]) / decaySum })
-    }
-  }
+  const weighted = sessionWeights(seedIndices,recentIndices)
 
   // Blend TF-IDF into dense Float32Array for O(nnz) scoring
   const tfidfDense = cat.vocabSize > 0 ? new Float32Array(cat.vocabSize) : null
@@ -636,6 +657,7 @@ function buildProfile(cat: DjCatalogue, seedIndices: number[], recentIndices: nu
   let hasTfidf = false
   let hasSvd = false
   let hasDsp = false
+  let intensity = 0, contrast = 0, motionW = 0
   let energySum = 0
   let energyW = 0
   const years: Array<{ y: number; w: number }> = []
@@ -658,6 +680,11 @@ function buildProfile(cat: DjCatalogue, seedIndices: number[], recentIndices: nu
       hasDsp = true
       const off = idx * DJ_VECTOR_LEN
       for (let d = 0; d < DJ_VECTOR_LEN; d++) dsp[d] += cat.dspFlat[off + d] * w
+    }
+    if (t.motion) {
+      intensity += t.motion.intensity*w
+      contrast += t.motion.contrast*w
+      motionW += w
     }
     if (t.energy !== null) {
       energySum += t.energy * w
@@ -696,6 +723,11 @@ function buildProfile(cat: DjCatalogue, seedIndices: number[], recentIndices: nu
   }
 
   return {
+    motion: motionW ? {intensity:intensity/motionW, contrast:contrast/motionW} : null,
+    sound: mixSounds(weighted.flatMap(({idx,w}): [SoundMix,number][] => {
+      const sound = cat.trackSounds[idx]
+      return sound ? [[sound,w]] : []
+    })),
     tfidfDense: hasTfidf ? tfidfDense : null,
     exactTagSet,
     svd: hasSvd ? svd : null,
@@ -714,6 +746,7 @@ interface ScoredCandidate {
   score: number
   tfidfSim: number
   svdSim: number
+  learnedLink: boolean
   dspSim: number
   eraSim: number
   wTfidf: number
@@ -748,8 +781,12 @@ function combinedTrackSimilarity(cat: DjCatalogue, a: number, b: number, useDsp:
     const oa = a * cat.svdDim
     const ob = b * cat.svdDim
     for (let d = 0; d < cat.svdDim; d++) dot += cat.svdFlat[oa + d] * cat.svdFlat[ob + d]
-    num += 0.65 * Math.max(0, dot)
-    den += 0.65
+    const sa = cat.trackSounds[a], sb = cat.trackSounds[b]
+    const raw = Math.max(0, dot)
+    const learned = useDsp && sa && sb
+    const factor = learned && ta.hasDsp && tb.hasDsp ? Math.sqrt(sa.weight * sb.weight) : 1
+    num += 0.65 * factor * (learned ? soundLink(sa, sb, raw) : raw)
+    den += 0.65 * factor
   }
   if (useDsp && ta.hasDsp && tb.hasDsp) {
     let dot = 0
@@ -791,6 +828,7 @@ function scoreCandidates(
     if (rt.artistKey) last10ArtistCount.set(rt.artistKey, (last10ArtistCount.get(rt.artistKey) ?? 0) + 1)
   }
 
+  const previous = cat.tracks[recentIndices[0]]
   const baseTfidfW = filters.genreMode === 'loose' ? SCORE_WEIGHTS.tfidf * LOOSE_TAG_WEIGHT_SCALE : SCORE_WEIGHTS.tfidf
   const baseSvdW = filters.genreMode === 'loose' ? SCORE_WEIGHTS.svd * LOOSE_TAG_WEIGHT_SCALE : SCORE_WEIGHTS.svd
   const baseDspW = useDsp ? SCORE_WEIGHTS.dsp : 0
@@ -802,7 +840,7 @@ function scoreCandidates(
 
   for (let i = 0; i < n; i++) {
     const t = cat.tracks[i]
-    const np = normPathKey(t.path)
+    const np = t.pathKey
     if (excludeNorm.has(np)) continue
     if (filters.excludeSeedAlbums && t.albumId && seedAlbumIds.has(t.albumId)) continue
     if (filters.useNoRepeat && noRepeatNorm.has(np)) continue
@@ -842,7 +880,7 @@ function scoreCandidates(
       if (!t.hasTags || combinedTag < STRICT_TAG_SIM_MIN) continue
     }
 
-    // 3. Z-scored 22-D DSP cosine mapped to 0..1
+    // 3. Z-scored 25-D DSP cosine mapped to 0..1
     let dspSim = 0
     let wDsp = 0
     if (profDsp && t.hasDsp) {
@@ -851,6 +889,23 @@ function scoreCandidates(
       for (let d = 0; d < DJ_VECTOR_LEN; d++) dot += profDsp[d] * cat.dspFlat[off + d]
       dspSim = Math.max(0, Math.min(1, (dot + 1) * 0.5))
       wDsp = baseDspW
+    }
+
+    // Preserve strict user constraints above. Replace part of the latent
+    // tag score with the learned sound relationship, and transfer unreliable
+    // metadata weight to direct audio only when both tracks have analysis.
+    const sound = cat.trackSounds[i]
+    let learnedLink = false
+    if (useDsp && profile.sound && sound) {
+      const linked = soundLink(profile.sound, sound, svdSim)
+      learnedLink = linked > svdSim
+      svdSim = linked
+      if (wDsp > 0) {
+        const factor = Math.sqrt(Math.sqrt(profile.sound.weight * sound.weight))
+        wDsp += (wTfidf + wSvd) * (1-factor)
+        wTfidf *= factor
+        wSvd *= factor
+      }
     }
 
     // 4. Release year / era proximity
@@ -864,6 +919,24 @@ function scoreCandidates(
     // Renormalize active weights
     const wSum = wTfidf + wSvd + wDsp + wEra
     let score = wSum > 0 ? (wTfidf * tfidfSim + wSvd * svdSim + wDsp * dspSim + wEra * eraSim) / wSum : 0.5
+
+    // Similar pulse alone should never outweigh a large jump in intensity.
+    if (wDsp) {
+      const local = continuity(profile.motion, t.motion)
+      // Check the actual queue boundary without training the EMA on unheard picks.
+      if (previous?.motion) score *= continuity(previous.motion, t.motion) ** .125
+      // A single song can be an outlier. Favor staying in the intensity
+      // range of both the track and its tags when cross-album evidence is good.
+      const context = profile.sound && sound
+        ? 1 - Math.sqrt(profile.sound.confidence * sound.confidence) *
+          (1 - continuity(profile.sound.motion, sound.motion)) : 1
+      // Keep the original seed relevant as the queue evolves. A broad tag
+      // shared by many songs should not outweigh more specific descriptors.
+      score *= local ** .25 * context
+      if (tfidfDense && t.hasTags && filters.genreMode !== 'loose') {
+        score *= Math.sqrt((1 + tfidfSim) / 2)
+      }
+    }
 
     // Penalties
     if (t.artistKey && last2Artists.has(t.artistKey)) score -= PENALTIES.artistLast2
@@ -889,6 +962,7 @@ function scoreCandidates(
       score,
       tfidfSim,
       svdSim,
+      learnedLink,
       dspSim,
       eraSim,
       wTfidf,
@@ -964,7 +1038,7 @@ function buildReasons(cat: DjCatalogue, profile: SessionProfile, cand: ScoredCan
   if (cand.wSvd > 0 && cand.svdSim > 0.55) {
     contribs.push({
       val: cand.wSvd * cand.svdSim,
-      text: 'Related tag scene'
+      text: cand.learnedLink ? 'Similar sounding genres' : 'Related tag scene'
     })
   }
 
@@ -1006,7 +1080,7 @@ function buildNoRepeatSet(
 // ---- Public Pure Entry Points ----
 
 /**
- * Generates `req.count` DJ picks iteratively, updating virtual Recent between picks
+ * Generates picks with a stable session EMA and updates transition context between picks
  * so multi-track batches flow naturally rather than clustering on the seed.
  */
 export function recommend(req: DjRequest, ctx: RecommendContext): DjResult {
@@ -1018,7 +1092,10 @@ export function recommend(req: DjRequest, ctx: RecommendContext): DjResult {
   const mode: 'full' | 'tags' = useDsp ? 'full' : 'tags'
 
   const seedIndices = req.seed.paths.map((p) => resolveIndex(cat, p)).filter((i) => i >= 0)
-  const virtualRecent = req.recent.map((p) => resolveIndex(cat, p)).filter((i) => i >= 0)
+  const heard = req.recent.map(p => resolveIndex(cat,p)).filter(i => i >= 0)
+  const profile = buildProfile(cat, seedIndices, heard)
+  const tail = (req.transition ?? []).map(p => resolveIndex(cat,p)).filter(i => i >= 0)
+  const virtualRecent = [...tail, ...heard]
   const avoidIndices = buildAvoidSet(cat, req.skipped)
 
   const excludeNorm = new Set<string>()
@@ -1044,7 +1121,6 @@ export function recommend(req: DjRequest, ctx: RecommendContext): DjResult {
   const count = Math.max(0, req.count)
 
   for (let step = 0; step < count; step++) {
-    const profile = buildProfile(cat, seedIndices, virtualRecent)
     let top: ScoredCandidate[] = []
 
     for (const filters of relaxationLadder) {
@@ -1072,7 +1148,7 @@ export function recommend(req: DjRequest, ctx: RecommendContext): DjResult {
       reasons: buildReasons(cat, profile, chosen)
     })
 
-    excludeNorm.add(normPathKey(track.path))
+    excludeNorm.add(track.pathKey)
     virtualRecent.unshift(chosen.idx)
   }
 
@@ -1083,7 +1159,7 @@ export function recommend(req: DjRequest, ctx: RecommendContext): DjResult {
  * Zero-hardcoding Change Genre:
  * Discovers candidate tags directly from the library (no hand-written genre families),
  * excludes the current profile's tags and the last 2 jumped tags, picks a target tag
- * weighted by smooth Tag-SVD proximity (or uniform when variety > 0.7), then picks
+ * weighted by tag and sound proximity (or uniform when variety > 0.7), then picks
  * the best DSP/energy-matched track in that tag as the new seed and continues from it.
  */
 export function changeGenre(req: DjRequest, ctx: RecommendContext): DjResult {
@@ -1117,7 +1193,7 @@ export function changeGenre(req: DjRequest, ctx: RecommendContext): DjResult {
       // Ensure at least one playable candidate exists in this tag
       const hasCandidate = entry.indices.some((idx) => {
         const t = cat.tracks[idx]
-        const np = normPathKey(t.path)
+        const np = t.pathKey
         return !excludeNorm.has(np) && (t.duration === 0 || (t.duration >= MIN_DURATION_SECS && t.duration <= MAX_DURATION_SECS))
       })
       if (hasCandidate) out.push({ tag, ...entry })
@@ -1134,7 +1210,7 @@ export function changeGenre(req: DjRequest, ctx: RecommendContext): DjResult {
     return recommend({ ...req, options: { ...opts, variety: 1.0, genre: 'loose' } }, ctx)
   }
 
-  // Weight tags: smooth Tag-SVD proximity when variety <= 0.7, uniform when variety > 0.7
+  // Weight tags: learned sound and Tag-SVD proximity when variety <= 0.7, uniform when variety > 0.7
   const tagWeights = new Float64Array(eligible.length)
   let totalW = 0
   for (let i = 0; i < eligible.length; i++) {
@@ -1144,8 +1220,11 @@ export function changeGenre(req: DjRequest, ctx: RecommendContext): DjResult {
       const c = eligible[i].svdCentroid!
       for (let d = 0; d < profile.svd.length; d++) dot += profile.svd[d] * c[d]
       const sim = Math.max(0, (dot + 1) * 0.5)
-      w = sim + 0.2
+      const sound = cat.genreSounds.get(eligible[i].tag)
+      w = (cat.dspReady && profile.sound && sound ? soundLink(profile.sound, sound, sim) : sim) + 0.2
     }
+    const target = cat.genreSounds.get(eligible[i].tag)
+    if (useDsp && target?.motion) w *= continuity(profile.motion, target.motion)
     tagWeights[i] = w
     totalW += w
   }
@@ -1163,7 +1242,7 @@ export function changeGenre(req: DjRequest, ctx: RecommendContext): DjResult {
   const inTagCandidates: Array<{ idx: number; score: number }> = []
   for (const idx of chosenTagEntry.indices) {
     const t = cat.tracks[idx]
-    const np = normPathKey(t.path)
+    const np = t.pathKey
     if (excludeNorm.has(np)) continue
     if (t.duration > 0 && (t.duration < MIN_DURATION_SECS || t.duration > MAX_DURATION_SECS)) continue
 
@@ -1172,7 +1251,7 @@ export function changeGenre(req: DjRequest, ctx: RecommendContext): DjResult {
       let dot = 0
       const off = idx * DJ_VECTOR_LEN
       for (let d = 0; d < DJ_VECTOR_LEN; d++) dot += profile.dsp[d] * cat.dspFlat[off + d]
-      score = (dot + 1) * 0.5
+      score = (dot + 1) * 0.5 * Math.sqrt(continuity(profile.motion, t.motion))
     } else if (profile.energy !== null && t.energy !== null) {
       score = 1 - Math.abs(profile.energy - t.energy)
     }
@@ -1211,7 +1290,8 @@ export function changeGenre(req: DjRequest, ctx: RecommendContext): DjResult {
   const followUp = recommend(
     {
       seed: newSeed,
-      recent: [bridgeTrack.path],
+      transition: [bridgeTrack.path],
+      recent: [],
       skipped: req.skipped,
       exclude: [...req.exclude, bridgeTrack.path],
       count: remaining,
@@ -1243,7 +1323,7 @@ export function randomSeed(ctx: RecommendContext): string | null {
     const out: Array<{ path: string; w: number }> = []
     for (const t of cat.tracks) {
       if (enforceDuration && t.duration > 0 && t.duration <= RANDOM_MIN_DURATION_SECS) continue
-      if (enforceNoRepeat && noRepeat24.has(normPathKey(t.path))) continue
+      if (enforceNoRepeat && noRepeat24.has(t.pathKey)) continue
       const playCount = ctx.plays[t.path]?.count ?? 0
       let w = 1 / Math.pow(1 + playCount, RANDOM_PLAY_EXPONENT)
       if (cat.dspReady && t.hasDsp) w *= RANDOM_ANALYSED_BOOST

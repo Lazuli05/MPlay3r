@@ -9,6 +9,8 @@
   import type { DjGenreMode, DjNoRepeatHours } from '@shared/dj'
   import Icon from '../lib/ui/Icon.svelte'
   import Page from './Page.svelte'
+  import GenreMap from './GenreMap.svelte'
+  let showMap = $state(false)
   import RemoteLibraries from '../lib/settings/RemoteLibraries.svelte'
   import { PHONE_FOLDER } from '../lib/engine/mobile'
 
@@ -57,6 +59,9 @@
   }
 </script>
 
+{#if showMap}
+  <GenreMap back={() => showMap = false} />
+{:else}
 <Page id="settings">
   <div class="settings-wrap">
     <header class="page-head"><h1>Settings</h1></header>
@@ -224,6 +229,9 @@
               <button class="pill" onclick={confirmReanalyse} disabled={dj.status.total === 0}>
                 <Icon name="refresh" size={14} /> Re-analyse library
               </button>
+              <button class="pill" onclick={() => showMap = true}>
+                <Icon name="network" size={15} /> Show genre map
+              </button>
             </div>
             {#if dj.status.failed > 0}
               <div class="dj-failed-row">
@@ -295,6 +303,7 @@
     </div>
   </div>
 </Page>
+{/if}
 
 <style>
   .color-row {

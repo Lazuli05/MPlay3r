@@ -1,6 +1,6 @@
-//! Lightweight 22-D DSP timbre/energy feature extraction (zero hardcoding, deterministic).
+//! Lightweight 25-D DSP timbre/energy feature extraction (zero hardcoding, deterministic).
 //!
-//! Vector layout (`VECTOR_LEN = 22`, `ANALYSIS_VERSION = 1`):
+//! Vector layout (`VECTOR_LEN = 25`, `ANALYSIS_VERSION = 2`):
 //!   0..7   7 log-spaced frequency band energy means (20-80, 80-200, 200-500, 500-1200, 1200-3000, 3000-7000, 7000-11025 Hz)
 //!   7..14  7 log-spaced frequency band energy standard deviations
 //!   14     spectral centroid mean (Hz / Nyquist)
@@ -12,6 +12,10 @@
 //!   20     spectral flux mean (half-wave rectified log-magnitude flux)
 //!   21     RMS std (dynamic range / punch)
 
+//!   22     rhythmic periodicity of spectral flux
+//!   23     harmonic share (soft time/frequency mask estimate)
+//!   24     onset peaks per second
+
 use std::f32::consts::PI;
 use std::path::Path;
 
@@ -20,8 +24,8 @@ use rustfft::FftPlanner;
 
 use crate::decode::{decode_excerpts, Excerpt, TARGET_SR};
 
-pub const ANALYSIS_VERSION: i32 = 1;
-pub const VECTOR_LEN: usize = 22;
+pub const ANALYSIS_VERSION: i32 = 2;
+pub const VECTOR_LEN: usize = 25;
 
 const FFT_SIZE: usize = 1024;
 const HOP_SIZE: usize = 512;
@@ -35,7 +39,7 @@ pub struct DspResult {
     pub energy: f64,
 }
 
-/// Decodes and extracts our 22-D DSP vector + scalar loudness/energy from an audio file.
+/// Decodes and extracts our 25-D DSP vector + scalar loudness/energy from an audio file.
 pub fn analyse_path(path: &Path) -> Result<DspResult, String> {
     let excerpts = decode_excerpts(path)?;
     analyse_excerpts(&excerpts)
@@ -112,6 +116,11 @@ pub fn analyse_excerpts(excerpts: &[Excerpt]) -> Result<DspResult, String> {
         let mut rms_sum = 0.0f64;
         let mut rms_sq = 0.0f64;
 
+        let mut envelope = Vec::with_capacity(n_frames);
+        let mut persistent = [0.0f32; FFT_SIZE / 2 + 1];
+        let mut harmonic = 0.0;
+        let mut magnitude = 0.0;
+
         prev_log_mag.fill(0.0);
 
         for f in 0..n_frames {
@@ -168,9 +177,29 @@ pub fn analyse_excerpts(excerpts: &[Excerpt]) -> Result<DspResult, String> {
 
             if f > 0 {
                 let f_norm = flux / half as f64;
+                envelope.push(f_norm);
                 flux_sum += f_norm;
                 all_flux_sum += f_norm;
                 all_flux_cnt += 1;
+            }
+
+            // Sustained partials persist along time, transients spread across bins.
+            // Approximate a soft harmonic mask with two cheap moving averages
+            // on the existing log magnitudes. No second FFT or full spectrogram.
+            let mut local: f32 = prev_log_mag[1..=5].iter().sum();
+            for k in 1..half {
+                let m = prev_log_mag[k];
+                if k > 5 { local -= prev_log_mag[k - 5]; }
+                if k > 1 && k + 4 < half { local += prev_log_mag[k + 4]; }
+                let bins = (k + 5).min(half) - k.saturating_sub(4).max(1);
+                let across = local / bins as f32;
+                let along = persistent[k];
+                persistent[k] += (m - along) * 0.2;
+                if f > 0 {
+                    let mask = along * along / (along * along + across * across + 1e-12);
+                    harmonic += (m * mask) as f64;
+                    magnitude += m as f64;
+                }
             }
 
             // 7 log-spaced band energies (normalized fraction of frame energy, log-compressed)
@@ -251,6 +280,10 @@ pub fn analyse_excerpts(excerpts: &[Excerpt]) -> Result<DspResult, String> {
         win[19] = zcr_sum / nf;
         win[20] = if n_frames > 1 { flux_sum / (n_frames - 1) as f64 } else { 0.0 };
         win[21] = rms_std;
+        let (pulse, density) = rhythm(&mut envelope);
+        win[22] = pulse;
+        win[23] = harmonic / magnitude.max(1e-12);
+        win[24] = density;
 
         for i in 0..VECTOR_LEN {
             vec_accum[i] += win[i] * w;
@@ -281,6 +314,36 @@ pub fn analyse_excerpts(excerpts: &[Excerpt]) -> Result<DspResult, String> {
         loudness_range,
         energy,
     })
+}
+
+// Peak autocorrelation over 0.25-1.5 s lags. Divide by total energy
+// to penalise short overlaps and isolated hits, avoiding BPM octave choices.
+fn rhythm(flux: &mut [f64]) -> (f64, f64) {
+    let fps = TARGET_SR as f64 / HOP_SIZE as f64;
+    let n = flux.len();
+    if n < 3 || flux.iter().sum::<f64>() < 1e-8 { return (0.0, 0.0); }
+    let mean = flux.iter().sum::<f64>() / n as f64;
+    for x in flux.iter_mut() { *x = (*x - mean).max(0.0); }
+    let power = flux.iter().map(|x| x*x).sum::<f64>();
+    if power < 1e-12 { return (0.0, 0.0); }
+    let threshold = (power / n as f64).sqrt();
+    let peaks = flux.windows(3).filter(|x| x[1] > threshold && x[1] > x[0] && x[1] >= x[2]).count();
+    let mut best = 0.0f64;
+    for lag in (fps * 0.25).round() as usize..=(n/2).min((fps * 1.5).round() as usize) {
+        let corr = flux.iter().zip(&flux[lag..]).map(|(a,b)| a*b).sum::<f64>();
+        best = best.max(corr / power);
+    }
+    (best, peaks as f64 * fps / n as f64)
+}
+
+#[test]
+fn rhythm_handles_silence_and_repetition() {
+    assert_eq!(rhythm(&mut [0.0; 200]), (0.0, 0.0));
+    let mut hits = [0.0; 440];
+    for i in (5..440).step_by(22) { hits[i] = 1.0; }
+    let (pulse, rate) = rhythm(&mut hits);
+    assert!(pulse > 0.9 && (1.9..2.1).contains(&rate));
+    assert_eq!(rhythm(&mut [0.0, 1.0, 0.0]).0, 0.0);
 }
 
 fn compute_loudness_stats(block_db: &[f64]) -> (f64, f64) {

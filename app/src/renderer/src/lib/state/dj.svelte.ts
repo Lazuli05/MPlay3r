@@ -1,6 +1,7 @@
 // The DJ session in the UI: single owner of DJ behaviour in the renderer.
 // Never calls bridge queue commands directly — always goes through `player`.
 
+import { EMA_HISTORY } from '@shared/dj/constants'
 import type { DjOptions, DjRequest, DjSeed, DjStatus } from '@shared/dj'
 import { bridge } from '../engine/bridge'
 import { library } from './library.svelte'
@@ -48,6 +49,7 @@ class Dj {
   private activePos = 0
   private activeDur = 0
   private activeWasDj = false
+  private activeSession = -1
   private manualNavAt = 0
 
   start(): void {
@@ -113,7 +115,8 @@ class Dj {
           this.activePath = s.path
           this.activePos = s.positionSecs
           this.activeDur = s.durationSecs
-          this.activeWasDj = s.path !== null && this.picks.has(s.path)
+          this.activeSession = this.sessionGen
+          this.activeWasDj = s.path !== null && (this.picks.has(s.path) || !!this.reasons[s.path])
 
           // Prune played track from unplayed picks set
           if (s.path && this.picks.has(s.path)) {
@@ -153,10 +156,11 @@ class Dj {
 
   private onTrackEnded(path: string, wasDj: boolean, skipped: boolean): void {
     bridge.dj.recordPlay(path, wasDj ? 'dj' : 'user', skipped, this.seed?.label)
+    if (!this.seed || this.activeSession !== this.sessionGen) return
     if (skipped) {
       this.skipped = [path, ...this.skipped.filter((p) => p !== path)].slice(0, 10)
-    } else {
-      this.recent = [path, ...this.recent.filter((p) => p !== path)].slice(0, 10)
+    } else if (wasDj && !this.seed.paths.includes(path)) {
+      this.recent = [path, ...this.recent].slice(0, EMA_HISTORY)
     }
   }
 
@@ -281,7 +285,7 @@ class Dj {
     this.seed = saved.seed
     this.picks = new Set(validPicks)
     this.reasons = saved.reasons ?? {}
-    this.recent = saved.recent ?? []
+    this.recent = (saved.recent ?? []).filter(p => !!this.reasons[p] && !saved.seed!.paths.includes(p)).slice(0, EMA_HISTORY)
     this.skipped = saved.skipped ?? []
     this.recentGenreChanges = saved.recentGenreChanges ?? []
   }
@@ -296,6 +300,9 @@ class Dj {
     try {
       const req: DjRequest = {
         seed: curSeed,
+        transition: this.picks.size && !replaceUpcoming
+          ? player.queue.slice(Math.max(0,player.status.index)).slice(-10).reverse()
+          : curSeed.paths.slice(-1),
         recent: [...this.recent],
         skipped: [...this.skipped],
         exclude: replaceUpcoming ? player.queue.slice(0, Math.max(0, player.status.index + 1)) : [...player.queue],
@@ -361,7 +368,6 @@ class Dj {
       paths: [cur],
       label: this.labelForTrack(cur)
     }
-    this.recent = [cur]
     await this.topUp(LOOKAHEAD, true)
   }
 
@@ -382,7 +388,6 @@ class Dj {
         paths: [path],
         label: `Random: ${title}`
       }
-      this.recent = [path]
       player.playPaths([path], 0, false, false)
       await this.topUp(LOOKAHEAD, false)
     } finally {
@@ -399,7 +404,6 @@ class Dj {
       paths: [path],
       label: this.labelForTrack(path)
     }
-    this.recent = [path]
     player.playPaths([path], 0, false, false)
     await this.topUp(LOOKAHEAD, false)
   }

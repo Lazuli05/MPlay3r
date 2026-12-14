@@ -1,6 +1,7 @@
 <script lang="ts" module>
   // 24×24 line icons, drawn for this app.
   const PATHS = {
+    network: 'M8.5 8.5l7 7M8.5 15.5l7-7M8 6h8M9 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0M21 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0M9 18a3 3 0 1 1-6 0 3 3 0 1 1 6 0M21 18a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
     play: 'M8 5.5v13a1 1 0 0 0 1.5.86l10.4-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z',
     pause: 'M7 5h3.2v14H7zM13.8 5H17v14h-3.2z',
     next: 'M5 6.2v11.6a.8.8 0 0 0 1.25.66L14 13v5h2.6V6H14v5L6.25 5.54A.8.8 0 0 0 5 6.2z',

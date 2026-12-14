@@ -4,6 +4,7 @@ and works out what Save will change (tags, cover, lyrics, target path)."""
 from __future__ import annotations
 
 import os
+import re
 from collections import Counter
 from pathlib import Path
 from typing import Callable
@@ -16,6 +17,7 @@ from .textmatch import (extract_folder_hints, hungarian_assign, is_generic, is_m
                         render_template, score_album_track)
 
 CONFIDENT = 0.65
+DOWNLOAD_NAME_FIELDS = ("album", "albumArtist", "artist")
 
 
 def majority(values) -> str:
@@ -23,10 +25,34 @@ def majority(values) -> str:
     return c.most_common(1)[0][0] if c else ""
 
 
+def strip_artist_prefix(album: str, artist: str) -> str:
+    """'GHOST MOUNTAIN - OCTOBER COUNTRY' by Ghost Mountain -> 'OCTOBER COUNTRY'.
+    Downloads often repeat the artist in the album tag, which would double it
+    in an 'Artist - Album' folder."""
+    artist = (artist or "").strip()
+    if not artist:
+        return album
+    m = re.match(rf"\s*{re.escape(artist)}\s*[-\u2013\u2014:]\s*(.+)$", album or "", re.I)
+    return m.group(1).strip() if m and m.group(1).strip() else album
+
+
+def _clean_album(t: Track) -> None:
+    """Offer the album name without a repeated artist in front, unless the
+    album is already being changed."""
+    if t.error or "album" in t.accepted:
+        return
+    cur = t.current.get("album", "")
+    fixed = strip_artist_prefix(cur, t.current.get("albumArtist") or t.current.get("artist"))
+    if fixed != cur:
+        t.proposed["album"] = fixed
+        t.accepted.append("album")
+
+
 def scan_folder(folder: str, files: list[str], settings, lookup: Lookup | None, origin: str = "") -> Folder:
     tracks = [read_track(Path(f)) for f in files]
     for t in tracks:
         t.origin = origin
+        _clean_album(t)
 
     def sort_key(t: Track):
         d = int(t.current["disc"]) if t.current["disc"].isdigit() else 1
@@ -79,11 +105,15 @@ def merge_proposed(t: Track, found: dict[str, str], settings, force: bool = Fals
         proposed[key] = new
         remaster_fix = key == "year" and settings.prefer_original_year and remaster
         genre_upgrade = key == "genre" and settings.multi_genre and old and ";" not in old and ";" in new
-        if not old or not settings.fill_only or force or remaster_fix or genre_upgrade:
+        # Downloads carry the uploader's own spelling ("GHOST MOUNTAIN - OCTOBER COUNTRY");
+        # the release's names replace it.
+        download_name = t.origin == "soulseek" and key in DOWNLOAD_NAME_FIELDS
+        if not old or not settings.fill_only or force or remaster_fix or genre_upgrade or download_name:
             accepted.append(key)
     t.proposed = proposed
     t.accepted = accepted
     t.remaster_mismatch = remaster
+    _clean_album(t)
 
 
 def stage_cover(t: Track, cover: CoverInfo, settings, force: bool = False) -> None:
@@ -121,8 +151,19 @@ def summarise(fp: Folder, settings) -> None:
     plan_targets(fp, settings)
 
 
-def _target_for(t: Track, fp: Folder, settings) -> str:
+def _names(t: Track) -> dict[str, str]:
+    """Tags for building paths. After a lookup the folder takes the release's
+    artist and album names, even where the file's own tags are kept."""
     eff = t.effective()
+    if t.source:
+        for k in DOWNLOAD_NAME_FIELDS:
+            if (t.proposed.get(k) or "").strip():
+                eff[k] = t.proposed[k]
+    return eff
+
+
+def _target_for(t: Track, fp: Folder, settings) -> str:
+    eff = _names(t)
     ext = Path(t.path).suffix
     move = settings.move_files or (t.origin == "soulseek")
     name = t.file_name
@@ -131,12 +172,17 @@ def _target_for(t: Track, fp: Folder, settings) -> str:
         if rendered:
             name = rendered + ext
     if move and eff["title"].strip() and (eff["albumArtist"] or eff["artist"]).strip() and settings.library_dir:
-        sub = render_template(settings.folder_template, {**eff, "album": eff["album"] or "Singles"})
+        album = strip_artist_prefix(eff["album"], eff["albumArtist"] or eff["artist"]) or "Singles"
+        sub = render_template(settings.folder_template, {**eff, "album": album})
         return str(Path(settings.library_dir, *[x for x in sub.split("/") if x], name))
     folder = Path(t.folder)
     if settings.rename_folders and not fp.mixed and not is_mixed_folder_name(fp.name) and not move:
+        names = [_names(x) for x in fp.tracks if not x.error]
+        artist = majority(n["albumArtist"] or n["artist"] for n in names) or fp.artist
+        album = majority(n["album"] for n in names) or fp.album
         rendered = render_template(settings.folder_rename_template,
-                                   {**eff, "artist": fp.artist, "album": fp.album, "year": fp.year}).replace("/", " ")
+                                   {**eff, "artist": artist, "album": strip_artist_prefix(album, artist),
+                                    "year": fp.year}).replace("/", " ")
         if rendered:
             folder = folder.parent / rendered
     return str(folder / name)

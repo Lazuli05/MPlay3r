@@ -354,7 +354,7 @@ table.hits .r { text-align: right; font-variant-numeric: tabular-nums; color: va
 .setting.inline > div { display: flex; flex-direction: column; gap: 3px; }
 .setting .pair { display: flex; gap: 6px; }
 .setting .pair input { flex: 1; }
-.preview-path { font-family: var(--mono); font-size: 11.5px; color: var(--mid); overflow-wrap: anywhere; }
+.preview-path { font-family: var(--mono); font-size: 11.5px; color: var(--mid); overflow-wrap: anywhere; white-space: pre-line; }
 .hist { display: flex; align-items: center; gap: 10px; padding: 9px 4px; border-bottom: 1px solid var(--line); }
 .hist .info { flex: 1; min-width: 0; }
 .hist .info .t { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
