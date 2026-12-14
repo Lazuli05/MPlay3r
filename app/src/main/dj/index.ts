@@ -1,10 +1,10 @@
 // Main-process DJ service: owns the native addon, background analysis,
-// in-memory catalogue (TF-IDF + Tag-SVD + Z-scored 25-D DSP), and IPC handlers.
+// in-memory catalogue (TF-IDF + Tag-SVD + whitened 40-D DSP), and IPC handlers.
 
 import { join } from 'node:path'
 import { mapTracks } from '@shared/dj/map'
 import { ipcMain } from 'electron'
-import type { DjOptions, DjRequest, DjResult, DjSeed, DjStatus } from '@shared/dj'
+import { cleanTuning, type DjOptions, type DjRequest, type DjResult, type DjSeed, type DjStatus } from '@shared/dj'
 import type { Library } from '../library'
 import { DjAnalysis } from './analysis'
 import { CATALOGUE_REBUILD_FRAC } from '@shared/dj/constants'
@@ -38,7 +38,8 @@ function parseOptions(raw: unknown): DjOptions | undefined {
   const g = o['genre']
   const genre = g === 'loose' || g === 'normal' || g === 'strict' ? g : 'normal'
   const recentGenreChanges = isStringArray(o['recentGenreChanges']) ? o['recentGenreChanges'] : []
-  return { variety, noRepeatHours, genre, recentGenreChanges }
+  const tuning = o['tuning'] === undefined ? undefined : cleanTuning(o['tuning'])
+  return { variety, noRepeatHours, genre, recentGenreChanges, tuning }
 }
 
 function parseRequest(raw: unknown): DjRequest {

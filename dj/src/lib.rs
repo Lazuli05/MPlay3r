@@ -1,4 +1,4 @@
-//! MPlay3r DJ native module (napi-rs): lightweight 25-D DSP analysis and SQLite `music.db`.
+//! MPlay3r DJ native module (napi-rs): lightweight 40-D DSP analysis and SQLite `music.db`.
 
 #![deny(clippy::all)]
 
@@ -684,7 +684,7 @@ mod tests {
     }
 
     #[test]
-    fn deterministic_25d_dsp_and_acoustic_separation() {
+    fn deterministic_40d_dsp_and_acoustic_separation() {
         let sr = 22_050u32;
         let n = (sr * 3) as usize;
         // Low pure bass tone (100 Hz, quiet)
@@ -707,7 +707,7 @@ mod tests {
 
         let r1 = analyse_path(&p_low).unwrap();
         let r2 = analyse_path(&p_low).unwrap();
-        assert_eq!(r1.vector, r2.vector, "same file must give identical 25-D vector");
+        assert_eq!(r1.vector, r2.vector, "same file must give identical 40-D vector");
         assert!((r1.loudness - r2.loudness).abs() < 1e-9);
         assert!((r1.energy - r2.energy).abs() < 1e-9);
 

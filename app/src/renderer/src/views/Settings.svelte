@@ -12,6 +12,7 @@
   import GenreMap from './GenreMap.svelte'
   let showMap = $state(false)
   import RemoteLibraries from '../lib/settings/RemoteLibraries.svelte'
+  import DjTuning from '../lib/settings/DjTuning.svelte'
   import { PHONE_FOLDER } from '../lib/engine/mobile'
 
   const phone = bridge.platform === 'phone'
@@ -251,13 +252,6 @@
             {/if}
           {/if}
 
-          <h3>Variety</h3>
-          <label class="slider">
-            <span>Focused ↔ Adventurous</span>
-            <input type="range" min="0" max="1" step="0.05" bind:value={settings.djVariety} />
-            <output>{Math.round(settings.djVariety * 100)}%</output>
-          </label>
-
           <h3>Don't repeat songs played in the last</h3>
           <div class="choice-row">
             {#each NO_REPEAT_OPTIONS as opt (opt.hours)}
@@ -279,6 +273,12 @@
               >{opt.label}</button>
             {/each}
           </div>
+          <p class="muted small">Loose halves the two tag weights. Strict also drops songs whose tags match the session less than 16%.</p>
+
+          <details class="dj-tuning">
+            <summary><h3>Tuning</h3></summary>
+            <DjTuning />
+          </details>
         </section>
 
         <section class="surface panel">
@@ -327,6 +327,16 @@
   .swatch::-webkit-color-swatch {
     border: none;
     border-radius: 7px;
+  }
+  .dj-tuning summary {
+    cursor: pointer;
+    list-style-position: inside;
+  }
+  .dj-tuning summary h3 {
+    display: inline;
+  }
+  .dj-tuning[open] summary {
+    margin-bottom: 8px;
   }
   .dj-progress {
     height: 5px;

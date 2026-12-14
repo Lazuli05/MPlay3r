@@ -12,7 +12,7 @@ mod dsp;
 
 use std::io::Cursor;
 
-/// vector (25), loudness, loudness range, energy
+/// vector (VECTOR_LEN), loudness, loudness range, energy
 static mut RESULT: [f64; dsp::VECTOR_LEN + 3] = [0.0; dsp::VECTOR_LEN + 3];
 static mut ERROR: [u8; 256] = [0; 256];
 

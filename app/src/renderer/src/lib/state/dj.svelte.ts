@@ -198,6 +198,7 @@ class Dj {
   private options(): DjOptions {
     return {
       variety: settings.djVariety,
+      tuning: $state.snapshot(settings.djTuning),
       noRepeatHours: settings.djNoRepeatHours,
       genre: settings.djGenre,
       recentGenreChanges: [...this.recentGenreChanges]

@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection, OptionalExtension};
 
-use crate::dsp::{blob_to_vector, vector_to_blob, DspResult, ANALYSIS_VERSION};
+use crate::dsp::{blob_to_vector, vector_to_blob, DspResult, ANALYSIS_VERSION, TEMPO_BPM, TEMPO_CONFIDENCE};
 
 pub const SCHEMA_VERSION: i32 = 1;
 
@@ -446,7 +446,7 @@ pub fn write_features_batch(
                    (track_id, version, analysed_at, file_size, file_mtime, error,
                     bpm, bpm_confidence, key, mode, key_confidence,
                     loudness, loudness_range, energy, danceability, vector)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, NULL, NULL, NULL, NULL, ?7, ?8, ?9, NULL, ?10)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?11, ?12, NULL, NULL, NULL, ?7, ?8, ?9, NULL, ?10)
                  ON CONFLICT(track_id) DO UPDATE SET
                    version = excluded.version,
                    analysed_at = excluded.analysed_at,
@@ -484,7 +484,9 @@ pub fn write_features_batch(
                             Some(dsp.loudness),
                             Some(dsp.loudness_range),
                             Some(dsp.energy),
-                            Some(blob)
+                            Some(blob),
+                            Some(dsp.vector[TEMPO_BPM] as f64).filter(|b| *b > 0.0),
+                            Some(dsp.vector[TEMPO_CONFIDENCE] as f64)
                         ])
                         .map_err(|e| format!("upsert feature ok failed: {e}"))?;
                 }
@@ -500,7 +502,9 @@ pub fn write_features_batch(
                             Option::<f64>::None,
                             Option::<f64>::None,
                             Option::<f64>::None,
-                            Option::<Vec<u8>>::None
+                            Option::<Vec<u8>>::None,
+                            Option::<f64>::None,
+                            Option::<f64>::None
                         ])
                         .map_err(|e| format!("upsert feature err failed: {e}"))?;
                 }

@@ -1,7 +1,7 @@
 // User preferences, saved in localStorage. Anything a theme only suggests
 // (visualizer style, beat meter style) is null here until the user picks.
 
-import type { DjGenreMode, DjNoRepeatHours } from '@shared/dj'
+import { DEFAULT_TUNING, cleanTuning, type DjGenreMode, type DjNoRepeatHours, type DjTuning } from '@shared/dj'
 
 export type VizVariant = 'bars' | 'trail'
 export type BeatVariant = 'glow' | 'segments'
@@ -55,8 +55,10 @@ interface Saved {
   bgColor: string
   /** DJ armed toggle. */
   dj: boolean
-  /** DJ variety 0..1 (focused <-> adventurous). */
+  /** Old DJ variety slider 0..1; only seeds the temperature for older saved settings. */
   djVariety: number
+  /** The DJ's scoring parameters (see DjTuning in shared/dj.ts). */
+  djTuning: DjTuning
   /** DJ no-repeat window in hours. */
   djNoRepeatHours: DjNoRepeatHours
   /** DJ genre strictness. */
@@ -100,6 +102,7 @@ export const DEFAULTS: Saved = {
   bgColor: '',
   dj: false,
   djVariety: 0.35,
+  djTuning: DEFAULT_TUNING,
   djNoRepeatHours: 6,
   djGenre: 'normal',
   phonePanel: 0
@@ -111,6 +114,9 @@ function load(): Saved {
     const parsed = raw ? { ...DEFAULTS, ...(JSON.parse(raw) as Partial<Saved>) } : { ...DEFAULTS }
     // Normalize any retired theme id (e.g. previously saved 'tuner') to Liquid Glass.
     parsed.theme = DEFAULTS.theme
+    const saved = raw ? (JSON.parse(raw) as Partial<Saved>) : {}
+    // Settings from before the tuning panel: carry the variety slider over as a temperature.
+    parsed.djTuning = cleanTuning(saved.djTuning ?? { temperature: 0.04 + 0.16 * (saved.djVariety ?? DEFAULTS.djVariety) })
     return parsed
   } catch {
     return { ...DEFAULTS }
@@ -150,6 +156,7 @@ class Settings {
   bgColor = $state(DEFAULTS.bgColor)
   dj = $state(DEFAULTS.dj)
   djVariety = $state(DEFAULTS.djVariety)
+  djTuning = $state<DjTuning>({ ...DEFAULTS.djTuning })
   djNoRepeatHours = $state<DjNoRepeatHours>(DEFAULTS.djNoRepeatHours)
   djGenre = $state<DjGenreMode>(DEFAULTS.djGenre)
   phonePanel = $state(DEFAULTS.phonePanel)
@@ -193,6 +200,7 @@ class Settings {
           bgColor: this.bgColor,
           dj: this.dj,
           djVariety: this.djVariety,
+          djTuning: this.djTuning,
           djNoRepeatHours: this.djNoRepeatHours,
           djGenre: this.djGenre,
           phonePanel: this.phonePanel
