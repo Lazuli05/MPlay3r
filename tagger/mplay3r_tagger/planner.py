@@ -212,6 +212,18 @@ def plan_targets(fp: Folder, settings, album_dir: Path | None = None) -> None:
         t.target_path = target
 
 
+def _remix_single(t, title, release):
+    """Some singles credit the remixer on the release and the original artist on the file."""
+    if len(release.tracks) != 1:
+        return False
+    r = release.tracks[0]
+    mix = re.fullmatch(r"(.+?)\s*[\[(](.+?) remix[\])]", title, re.I)
+    return bool(mix and norm(mix[1]) == norm(r.title) and norm(mix[2]) == norm(release.artist)
+                and norm(r.artist or release.artist) == norm(release.artist)
+                and norm(title) == norm(release.title) == norm(t.current["album"])
+                and t.duration and r.duration and abs(t.duration - r.duration) <= 2)
+
+
 def _release_mapping(tracks: list[Track], release: AlbumCandidate):
     rt = release.tracks or []
     if not rt:
@@ -223,6 +235,8 @@ def _release_mapping(tracks: list[Track], release: AlbumCandidate):
             continue
         title = t.current["title"] or t.hint_title
         artist = t.current["artist"] or t.hint_artist
+        if _remix_single(t, title, release):
+            title, artist = release.tracks[0].title, release.artist
         tn = int(t.current["track"]) if t.current["track"].isdigit() else t.hint_track
         dn = int(t.current["disc"]) if t.current["disc"].isdigit() else t.hint_disc
         gen = is_generic(title)

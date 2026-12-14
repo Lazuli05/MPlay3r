@@ -1082,6 +1082,23 @@ function softmaxPick<T extends { score: number }>(items: T[], temperature: numbe
   return items[items.length - 1]
 }
 
+/** Give each album one vote for the opening transition, then choose a
+ * track within it. Occasionally draw uniformly from the next five albums. */
+function openingPick(cat: DjCatalogue, top: ScoredCandidate[], temperature: number, rng: () => number): ScoredCandidate {
+  const albums = new Map<string | number, ScoredCandidate[]>()
+  for (const candidate of top) {
+    const key = cat.tracks[candidate.idx].albumId || candidate.idx
+    const group = albums.get(key)
+    if (group) group.push(candidate)
+    else albums.set(key, [candidate])
+  }
+  const choices = Array.from(albums.values(), songs => ({ score: songs[0].score, songs }))
+  const album = choices.length > 1 && rng() < 0.15
+    ? choices[1 + Math.floor(rng() * Math.min(5, choices.length - 1))]
+    : softmaxPick(choices, temperature, rng)
+  return softmaxPick(album.songs, temperature, rng)
+}
+
 function buildReasons(cat: DjCatalogue, profile: SessionProfile, cand: ScoredCandidate): string[] {
   const t = cat.tracks[cand.idx]
   const contribs: Array<{ val: number; text: string }> = []
@@ -1227,7 +1244,9 @@ export function recommend(req: DjRequest, ctx: RecommendContext): DjResult {
 
     if (top.length === 0) break
 
-    const chosen = softmaxPick(top, tuning.temperature, rng)
+    const opening = step === 0 && !req.recent.length && !req.skipped.length &&
+      (!tail.length || tail[0] === profile.anchor)
+    const chosen = opening ? openingPick(cat, top, tuning.temperature, rng) : softmaxPick(top, tuning.temperature, rng)
     const track = cat.tracks[chosen.idx]
     picks.push({
       path: track.path,

@@ -102,6 +102,7 @@ class Controller:
         self.slsk = Soulseek(self.emit, self._download_done)
         self.slsk.on_album_complete = self._album_done
         self.untagged_loaded = False
+        self.review_signal = self.data / "pending-review"
         if not headless:
             threading.Thread(target=self._event_pump, name="events", daemon=True).start()
             threading.Thread(target=self._lookup_loop, name="lookup-worker", daemon=True).start()
@@ -205,9 +206,6 @@ class Controller:
     def load_untagged(self) -> None:
         """List whatever is waiting in the Untagged folder. Files there always move
         into the library on Save, even after the tagger was closed and reopened."""
-        if self.untagged_loaded:
-            return
-        self.untagged_loaded = True
         root = Path(self.untagged_dir)
         old = old_download_dir()
         if not self.settings.soulseek.download_dir and old.is_dir() and not _inside(str(old), str(root)):
@@ -227,6 +225,30 @@ class Controller:
             ids = self.add_paths([str(root)])
             if ids:
                 self.toast(f"Loaded {len(ids)} folder(s) from Untagged")
+
+    def watch_reviews(self):
+        """Refresh completed player imports when the worker signals a failure."""
+        def stamp():
+            try:
+                return self.review_signal.stat().st_mtime_ns
+            except OSError:
+                return 0
+
+        seen = stamp()
+        self.load_untagged()
+        while True:
+            time.sleep(2)
+            current = stamp()
+            if current != seen:
+                root = Path(self.untagged_dir)
+                try:
+                    # Loose files in the root may still be transferring.
+                    ids = self.add_paths([str(p) for p in root.iterdir() if p.is_dir()])
+                    if ids:
+                        self.toast("Player download needs review in Files", "warn")
+                    seen = current
+                except OSError:
+                    continue
 
     def _merge_scan(self, groups, origin, hints, auto, album):
         added_ids, new_tracks = [], {}
@@ -389,6 +411,7 @@ class Controller:
                 download.import_status = "In library"
                 self.toast(f"Added {download.title} to your library")
             else:
+                download.error = job.error or next((r["error"] for r in job.results if not r["ok"]), "Save cancelled.")
                 download.import_status = "Review in Tagger"
             self.slsk._emit_downloads()
         fp = self.folders.get(job.folder_id)
@@ -532,6 +555,7 @@ class Controller:
         try:
             self._collect_album(job, files)
         except Exception as exc:
+            job.error = str(exc)
             job.import_status = "Import failed"
             self.slsk._emit_downloads()
             self.toast(f"Could not import {job.title}: {exc}", "error")
@@ -587,6 +611,12 @@ class Controller:
                         self.push(fp)
                         self.slsk._emit_downloads()
                         return
+            job.error = "Track count or tags did not match the selected release."
+            if fp:
+                for t in fp.tracks:
+                    if t.error or t.release_index < 0 or t.confidence < 0.8:
+                        job.error = t.error or f"Couldn't match {t.file_name} to the selected release."
+                        break
             job.import_status = "Review in Tagger"
             self.slsk._emit_downloads()
             self.toast(f"Could not verify every track in {job.title}. Check Untagged before saving.", "warn")
@@ -652,7 +682,6 @@ class Api:
     # app
     def init(self):
         c = self._c
-        threading.Thread(target=c.load_untagged, name="untagged", daemon=True).start()
         return {
             "version": __version__, "settings": c.settings.to_dict(), "fields": list(FIELDS),
             "fieldLabels": FIELD_LABELS, "folders": [c.folder_view(f) for f in c.folders.values()],
@@ -660,6 +689,18 @@ class Api:
             "hasPassword": bool(settings_mod.get_soulseek_password(c.settings.soulseek.username)),
             "defaultDownloadDir": default_download_dir(),
         }
+
+    def files_ready(self):
+        # The initial scan used to race the browser opening its event stream.
+        c = self._c
+        with c.lock:
+            if not c.untagged_loaded:
+                c.untagged_loaded = True
+                threading.Thread(target=c.watch_reviews, name="untagged", daemon=True).start()
+            else:
+                for fp in c.folders.values():
+                    c.push(fp)
+        return True
 
     def get_settings(self):
         return self._c.settings.to_dict()

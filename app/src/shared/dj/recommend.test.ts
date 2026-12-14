@@ -64,6 +64,24 @@ function buildMixedLibrary(numTracks = 120): { tracks: TrackMetadataInput[]; fea
 }
 
 describe('MPlay3r DJ zero-hardcoding recommender', () => {
+  it('gives equally matched albums one opening vote each and sometimes draws an alternative', () => {
+    const { tracks } = buildMixedLibrary(10)
+    for (const [i, track] of tracks.entries()) {
+      track.albumId = i === 0 ? 'seed' : i < 8 ? 'large' : 'other'
+      track.genre = 'ambient'
+      track.year = 2020
+      track.duration = 200
+    }
+    const catalogue = buildCatalogue(tracks, [], false)
+    const pick = (...draws: number[]) => recommend({
+      seed: { kind: 'track', paths: [tracks[0].path], label: 'seed' },
+      recent: [], skipped: [], exclude: [tracks[9].path], count: 1
+    }, { catalogue, recentHistoryPaths: new Set(), plays: {}, rng: () => draws.shift() ?? 0 }).picks[0].path
+    expect(pick(0.9, 0.3)).toBe(tracks[1].path)
+    expect(pick(0.9, 0.6)).toBe(tracks[8].path)
+    expect(pick(0.1, 0)).toBe(tracks[8].path)
+  })
+
   it('never returns tracks in exclude, seed album, or no-repeat window', () => {
     const { tracks, features } = buildMixedLibrary(120)
     const cat = buildCatalogue(tracks, features, true)

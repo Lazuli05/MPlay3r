@@ -534,6 +534,19 @@ class AutoAlbumTests(unittest.TestCase):
         self.assertEqual(job.import_status, "Review in Tagger")
         self.assertTrue(list((self.root / "Untagged").rglob("*.flac")))
 
+    def test_remix_single_requires_matching_release_remixer_and_duration(self):
+        from mplay3r_tagger.planner import _release_mapping
+        r = self.release
+        r.title = "Starlight (Artist Remix)"
+        local = SimpleNamespace(error="", duration=3, current={
+            "album": r.title, "title": r.title, "artist": "Original singer", "track": "1", "disc": "1"})
+        self.assertGreaterEqual(_release_mapping([local], r)[0], 0.8)
+        local.duration = 40
+        self.assertEqual(_release_mapping([local], r)[0], 0)
+        local.duration = 3
+        local.current["title"] = "Starlight (Other Remix)"
+        self.assertEqual(_release_mapping([local], r)[0], 0)
+
     def test_group_before_limit_and_preserve_distinct_editions(self):
         c = self.c
         c.lookup._parallel.side_effect = lambda *funcs: [f() for f in funcs]

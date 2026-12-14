@@ -71,7 +71,9 @@ class Player:
             if job.import_status == "In library":
                 return {"folder": c.settings.library_dir, "moved": job.moved}
             if job.import_status in ("Review in Tagger", "Import failed"):
-                raise ValueError("Import incomplete. Review the download in Tagger.")
+                c.review_signal.touch()
+                reason = job.error or "Could not verify every track."
+                raise ValueError(f"{reason} Check Files in Tagger.")
             time.sleep(0.5)
 
 

@@ -101,6 +101,8 @@ class Browse {
   }
 
   show(tab: BrowseTab): void {
+    this.query = ''
+    this.searchReturn = null
     this.tab = tab
     this.detail = null
     this.artist = null

@@ -1246,6 +1246,7 @@ function onEvents (list) {
 }
 function connectEvents () {
   const es = new EventSource(`/m/events?t=${TOKEN}`)
+  es.onopen = () => call('files_ready')
   es.onmessage = (e) => { try { onEvents(JSON.parse(e.data)) } catch (err) { console.error(err) } }
   es.onerror = () => { es.close(); setTimeout(connectEvents, 1500) }
 }

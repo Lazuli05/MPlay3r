@@ -137,7 +137,7 @@
         </button>
         {@render action(album)}
         {#if album.owned || jobs.has(album.id + '/album')}
-          <div class="status" role="status">{jobs.get(album.id + '/album') ?? album.owned + ' in library'}</div>
+          <div class="status" role="status" title={jobs.get(album.id + '/album')}>{jobs.get(album.id + '/album') ?? album.owned + ' in library'}</div>
         {/if}
       </div>
     {/each}
@@ -165,5 +165,9 @@
   .track-row .card-play { width: 32px; height: 32px; }
   .track-row .muted { width: 32px; text-align: right; }
   .status { color: var(--ink-2); margin-left: auto; font-size: 12px; overflow-wrap: anywhere; }
-  .card .status { margin-top: 6px; color: var(--accent); }
+  .card .status {
+    position: absolute; top: 8px; left: 8px; max-width: calc(100% - 16px);
+    max-height: calc(100cqw - 68px); overflow: auto; padding: 4px 8px;
+    border-radius: 8px; background: rgb(0 0 0 / 76%); color: white;
+  }
 </style>
