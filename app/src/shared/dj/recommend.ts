@@ -874,6 +874,46 @@ function combinedTrackSimilarity(cat: DjCatalogue, a: number, b: number, useDsp:
   return den > 0 ? num / den : 0
 }
 
+/** Mean tag vectors over the tagged songs of a catalogue, cached per catalogue. */
+const tagMeans = new WeakMap<DjCatalogue, { tfidf: Float32Array; svd: Float32Array } | null>()
+
+function libraryTagMeans(cat: DjCatalogue): { tfidf: Float32Array; svd: Float32Array } | null {
+  if (tagMeans.has(cat)) return tagMeans.get(cat)!
+  const tfidf = new Float32Array(cat.vocabSize)
+  const svd = new Float32Array(cat.svdDim)
+  let n = 0
+  for (const t of cat.tracks) {
+    if (!t.hasTags) continue
+    n++
+    for (let p = t.tfidfStart; p < t.tfidfEnd; p++) tfidf[cat.tfidfTermIds[p]] += cat.tfidfWeights[p]
+    const off = t.index * cat.svdDim
+    for (let d = 0; d < cat.svdDim; d++) svd[d] += cat.svdFlat[off + d]
+  }
+  const out = n ? { tfidf: tfidf.map((v) => v / n), svd: svd.map((v) => v / n) } : null
+  tagMeans.set(cat, out)
+  return out
+}
+
+/** What an untagged song is assumed to score on tags: the session's mean
+ *  similarity to the library's tagged songs. Without it an untagged song is
+ *  judged on sound alone and skips the tag terms that sink most tagged songs. */
+function untaggedTagPrior(cat: DjCatalogue, profile: SessionProfile): { tfidf: number; svd: number } {
+  const means = libraryTagMeans(cat)
+  let tfidf = 0
+  let svd = 0.5
+  if (means && profile.tfidfDense) {
+    let dot = 0
+    for (let k = 0; k < cat.vocabSize; k++) dot += profile.tfidfDense[k] * means.tfidf[k]
+    tfidf = Math.max(0, Math.min(1, dot))
+  }
+  if (means && profile.svd) {
+    let dot = 0
+    for (let d = 0; d < cat.svdDim; d++) dot += profile.svd[d] * means.svd[d]
+    svd = Math.max(0, Math.min(1, (dot + 1) * 0.5))
+  }
+  return { tfidf, svd }
+}
+
 function scoreCandidates(
   cat: DjCatalogue,
   profile: SessionProfile,
@@ -908,6 +948,7 @@ function scoreCandidates(
   const tempoRef = previous ?? (profile.anchor >= 0 ? cat.tracks[profile.anchor] : null)
   const tagScale = filters.genreMode === 'loose' ? LOOSE_TAG_WEIGHT_SCALE : 1
   const TOP_K = tuning.topK
+  const untagged = untaggedTagPrior(cat, profile)
 
   // Keep only top K candidates in a small sorted array for O(N * log K) / tiny allocs
   const top: ScoredCandidate[] = []
@@ -936,6 +977,9 @@ function scoreCandidates(
       }
       tfidfSim = dot > 1 ? 1 : dot < 0 ? 0 : dot
       wTfidf = tuning.wTags * tagScale
+    } else if (tfidfDense) {
+      tfidfSim = untagged.tfidf
+      wTfidf = tuning.wTags * tagScale
     }
 
     // Related tags: latent tag-SVD cosine mapped to 0..1
@@ -946,6 +990,9 @@ function scoreCandidates(
       const off = i * svdDim
       for (let d = 0; d < svdDim; d++) dot += profSvd[d] * cat.svdFlat[off + d]
       svdSim = Math.max(0, Math.min(1, (dot + 1) * 0.5))
+      wSvd = tuning.wRelatedTags * tagScale
+    } else if (profSvd && svdDim > 0) {
+      svdSim = untagged.svd
       wSvd = tuning.wRelatedTags * tagScale
     }
 
@@ -1103,7 +1150,7 @@ function buildReasons(cat: DjCatalogue, profile: SessionProfile, cand: ScoredCan
   const t = cat.tracks[cand.idx]
   const contribs: Array<{ val: number; text: string }> = []
 
-  if (cand.wTfidf > 0 && cand.tfidfSim > 0.05) {
+  if (t.exactTags.length > 0 && cand.wTfidf > 0 && cand.tfidfSim > 0.05) {
     const shared = t.exactTags.filter((tag) => profile.exactTagSet.has(tag))
     if (shared.length > 0) {
       const label = shared.slice(0, 2).join(', ')
@@ -1119,7 +1166,7 @@ function buildReasons(cat: DjCatalogue, profile: SessionProfile, cand: ScoredCan
     }
   }
 
-  if (cand.wSvd > 0 && cand.svdSim > 0.55) {
+  if (t.exactTags.length > 0 && cand.wSvd > 0 && cand.svdSim > 0.55) {
     contribs.push({ val: cand.wSvd * cand.svdSim, text: 'Related tag scene' })
   }
 

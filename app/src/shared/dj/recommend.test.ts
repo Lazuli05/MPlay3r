@@ -167,6 +167,37 @@ describe('MPlay3r DJ zero-hardcoding recommender', () => {
     }
   })
 
+  it('does not favour untagged songs just because their tag terms are missing', () => {
+    const { tracks, features } = buildMixedLibrary(120)
+    const seed = tracks[0] // shoegaze; alternative metal; grunge
+    // The seed's own scene sounds a bit unlike it.
+    for (let i = 4; i < tracks.length; i += 4) features[i].vector = makeVec(1.15, 0.85, (i % 7) * 0.01)
+    // A handful of untagged songs from other scenes that happen to sound just like the seed.
+    for (const i of [2, 6, 10, 14, 18, 22, 26, 30]) {
+      tracks[i].genre = null
+      tracks[i].year = seed.year
+      features[i].vector = makeVec(1.0, 0.85, 0.005)
+      features[i].energy = 0.85
+      features[i].loudness = features[0].loudness
+    }
+    const cat = buildCatalogue(tracks, features, true)
+    const byPath = new Map(tracks.map((t) => [t.path, t]))
+    const res = recommend(
+      {
+        seed: { kind: 'track', paths: [seed.path], label: seed.title },
+        recent: [seed.path],
+        skipped: [],
+        exclude: [seed.path],
+        count: 6,
+        options: { variety: 0.0, noRepeatHours: 6, genre: 'normal' }
+      },
+      { catalogue: cat, recentHistoryPaths: new Set(), plays: {}, rng: seededRng(7) }
+    )
+    const untagged = res.picks.filter((p) => byPath.get(p.path)!.genre === null)
+    expect(untagged.length).toBeLessThanOrEqual(1)
+    for (const p of untagged) expect(p.reasons.join(' ')).not.toMatch(/tag/i)
+  })
+
   it('works cleanly in tags-only mode with zero DSP features and bridges tags via Tag-SVD', () => {
     const { tracks } = buildMixedLibrary(80)
     const cat = buildCatalogue(tracks, [], false)
