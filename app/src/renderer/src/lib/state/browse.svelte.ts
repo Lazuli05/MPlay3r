@@ -7,12 +7,13 @@ import { library } from './library.svelte'
 import { search } from '../browse/search'
 
 export type BrowseTab = 'albums' | 'playlists' | 'all'
-export type SortKey = 'last' | 'most' | 'added' | 'album' | 'artist'
+export type SortKey = 'last' | 'most' | 'added' | 'released' | 'album' | 'artist'
 
 export const SORTS: Array<{ id: SortKey; label: string }> = [
   { id: 'last', label: 'Last listened' },
   { id: 'most', label: 'Most listened' },
   { id: 'added', label: 'Recently added' },
+  { id: 'released', label: 'Release date' },
   { id: 'album', label: 'Album' },
   { id: 'artist', label: 'Artist' }
 ]
@@ -165,6 +166,16 @@ class Browse {
       case 'added':
         items.sort((a, b) => added(b) - added(a) || byText(name(a), name(b)))
         break
+      case 'released': {
+        // Newest first; undated albums, then playlists, at the end.
+        const year = (it: Item): number => (it.kind === 'album' && it.album.year ? it.album.year : -Infinity)
+        const rank = (it: Item): number => (it.kind === 'playlist' ? 2 : year(it) === -Infinity ? 1 : 0)
+        const artist = (it: Item): string => (it.kind === 'album' ? sortName(it.album.artist) : '')
+        items.sort((a, b) =>
+          rank(a) - rank(b) || (rank(a) === 0 ? year(b) - year(a) : 0) ||
+          byText(artist(a), artist(b)) || byText(name(a), name(b)))
+        break
+      }
       case 'album':
         items.sort((a, b) => byText(sortName(name(a)), sortName(name(b))))
         break

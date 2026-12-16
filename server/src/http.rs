@@ -21,7 +21,7 @@ use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 use crate::library::Library;
 use crate::Config;
 
-const WORKERS: usize = 6;
+const WORKERS: usize = 8;
 
 pub fn serve(config: Arc<Config>, lib: Arc<Library>) -> Result<(), String> {
     let addr = format!("{}:{}", config.bind, config.port);
@@ -54,6 +54,7 @@ fn header(name: &str, value: &str) -> Header {
 
 fn cors(mut r: Response<impl Read>) -> Response<impl Read> {
     r.add_header(header("Access-Control-Allow-Origin", "*"));
+    r.add_header(header("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS"));
     r.add_header(header("Access-Control-Allow-Headers", "X-MPlay3r-Key, Range"));
     r.add_header(header("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges"));
     r
@@ -131,6 +132,26 @@ fn handle(config: &Config, lib: &Library, request: Request) {
     }
 
     match (request.method(), path.as_str()) {
+        (Method::Get, "/") => {
+            let scan = lib.progress();
+            let status = if scan.running {
+                format!("scanning ({}/{})", scan.done, scan.total)
+            } else {
+                "ready".to_string()
+            };
+            let body = format!(
+                "MPlay3r server \"{}\" (v{})\nTracks: {}\nDJ analysed: {}\nStatus: {}\n\nAdd this address in MPlay3r: Settings -> Library servers -> Add a server\n",
+                config.name,
+                env!("CARGO_PKG_VERSION"),
+                lib.track_count(),
+                lib.analysed_count(),
+                status,
+            );
+            let r = Response::from_string(body)
+                .with_header(header("Content-Type", "text/plain; charset=utf-8"))
+                .with_header(header("Cache-Control", "no-cache"));
+            respond(request, r);
+        }
         (Method::Get, "/api/info") => {
             #[derive(Serialize)]
             #[serde(rename_all = "camelCase")]
@@ -185,7 +206,13 @@ fn handle(config: &Config, lib: &Library, request: Request) {
             let Some(file) = q("p").and_then(|p| lib.file_for(p)) else {
                 return text(request, 404, "no such track");
             };
-            stream(request, &file)
+            stream(request, &file, false)
+        }
+        (Method::Head, "/api/stream") => {
+            let Some(file) = q("p").and_then(|p| lib.file_for(p)) else {
+                return text(request, 404, "no such track");
+            };
+            stream(request, &file, true)
         }
         (Method::Post, "/api/rescan") => {
             lib.request_rescan();
@@ -210,7 +237,7 @@ fn mime(path: &std::path::Path) -> &'static str {
 }
 
 /// Sends the file, or the part asked for with a Range header.
-fn stream(request: Request, path: &std::path::Path) {
+fn stream(request: Request, path: &std::path::Path, head_only: bool) {
     let Ok(mut file) = File::open(path) else {
         return text(request, 404, "cannot open file");
     };
@@ -230,9 +257,6 @@ fn stream(request: Request, path: &std::path::Path) {
         return respond(request, r);
     }
     let count = if len == 0 { 0 } else { end - start + 1 };
-    if file.seek(SeekFrom::Start(start)).is_err() {
-        return text(request, 500, "seek failed");
-    }
     let mut headers = vec![
         header("Content-Type", mime(path)),
         header("Accept-Ranges", "bytes"),
@@ -240,6 +264,14 @@ fn stream(request: Request, path: &std::path::Path) {
     ];
     if status == 206 {
         headers.push(header("Content-Range", &format!("bytes {start}-{end}/{len}")));
+    }
+    if head_only {
+        headers.push(header("Content-Length", &count.to_string()));
+        let r = Response::new(StatusCode(status), headers, std::io::empty(), Some(0), None);
+        return respond(request, r);
+    }
+    if file.seek(SeekFrom::Start(start)).is_err() {
+        return text(request, 500, "seek failed");
     }
     let r = Response::new(StatusCode(status), headers, file.take(count), Some(count as usize), None);
     respond(request, r);
@@ -280,5 +312,50 @@ mod tests {
         assert_eq!(q[1], ("k".to_string(), "x%".to_string()));
         let (_, q) = parse_url("/a?p=%C3%A9t%C3%A9");
         assert_eq!(q[0].1, "été");
+    }
+
+    #[test]
+    fn head_stream_returns_single_content_length() {
+        use std::io::Write;
+        use std::net::TcpStream;
+        let base = std::env::temp_dir().join(format!("mplay3r-http-test-{}", crate::library::now_ms()));
+        let music = base.join("music");
+        let data = base.join("data");
+        std::fs::create_dir_all(&music).unwrap();
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(music.join("a.mp3"), b"1234567890").unwrap();
+
+        let cfg = Arc::new(Config {
+            roots: vec![music],
+            port: 0,
+            bind: "127.0.0.1".into(),
+            data,
+            key: None,
+            name: "Test".into(),
+            analysis: false,
+            rescan_minutes: 30,
+        });
+        let lib = Arc::new(Library::open(cfg.clone()));
+        lib.scan();
+
+        let server = Server::http("127.0.0.1:0").unwrap();
+        let addr = server.server_addr().to_ip().unwrap();
+        let handle_thread = std::thread::spawn(move || {
+            if let Some(req) = server.incoming_requests().next() {
+                handle(&cfg, &lib, req);
+            }
+        });
+
+        let mut sock = TcpStream::connect(addr).unwrap();
+        write!(sock, "HEAD /api/stream?p=music%2Fa.mp3 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").unwrap();
+        let mut raw = String::new();
+        sock.read_to_string(&mut raw).unwrap();
+        handle_thread.join().unwrap();
+
+        let cl_lines: Vec<&str> = raw.lines().filter(|l| l.to_ascii_lowercase().starts_with("content-length:")).collect();
+        assert_eq!(cl_lines.len(), 1, "expected 1 Content-Length header, got: {raw}");
+        assert!(cl_lines[0].trim().ends_with("10"), "expected Content-Length: 10, got: {raw}");
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

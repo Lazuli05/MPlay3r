@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::dsp::analyse_path;
+use crate::dsp::{analyse_path, ANALYSIS_VERSION};
 use crate::library::{Feature, Library};
 
 pub fn run(lib: Arc<Library>) {
@@ -29,6 +29,7 @@ pub fn run(lib: Arc<Library>) {
                 Ok(r) => Feature {
                     path: path.clone(),
                     mtime,
+                    version: ANALYSIS_VERSION,
                     loudness: Some(r.loudness),
                     loudness_range: Some(r.loudness_range),
                     energy: Some(r.energy),
@@ -38,6 +39,7 @@ pub fn run(lib: Arc<Library>) {
                 Err(e) => Feature {
                     path: path.clone(),
                     mtime,
+                    version: ANALYSIS_VERSION,
                     loudness: None,
                     loudness_range: None,
                     energy: None,

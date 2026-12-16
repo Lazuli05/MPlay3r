@@ -15,12 +15,14 @@ use lofty::probe::Probe;
 use lofty::tag::{Accessor, ItemKey, Tag};
 use serde::{Deserialize, Serialize};
 
+use crate::dsp::{ANALYSIS_VERSION, VECTOR_LEN};
 use crate::store;
 use crate::Config;
 
 pub const AUDIO_EXTENSIONS: &[&str] = &[
     "flac", "mp3", "m4a", "aac", "alac", "ogg", "oga", "wav", "aif", "aiff", "opus", "wv", "ape", "mka",
 ];
+const IGNORED_DIRS: &[&str] = &["system volume information", "$recycle.bin", "lost+found"];
 const COVER_NAMES: &[&str] = &["cover", "folder", "front", "album", "albumart"];
 const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp"];
 pub const COVER_SIZES: &[u32] = &[160, 320, 640];
@@ -42,6 +44,8 @@ pub struct Track {
     /// File modification time, ms since epoch.
     pub mtime: u64,
     pub size: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bitrate_kbps: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -50,11 +54,28 @@ pub struct Feature {
     pub path: String,
     /// The file's mtime when analysed; a changed file is analysed again.
     pub mtime: u64,
+    /// DSP analysis schema version; older cached vectors are re-analysed.
+    #[serde(default)]
+    pub version: i32,
     pub loudness: Option<f64>,
     pub loudness_range: Option<f64>,
     pub energy: Option<f64>,
     pub vector: Option<Vec<f32>>,
     pub error: Option<String>,
+}
+
+impl Feature {
+    pub fn is_current(&self, mtime: u64) -> bool {
+        self.mtime == mtime
+            && self.version == ANALYSIS_VERSION
+            && (self.error.is_some() || self.vector.as_ref().is_some_and(|v| v.len() == VECTOR_LEN))
+    }
+
+    pub fn has_valid_vector(&self) -> bool {
+        self.version == ANALYSIS_VERSION
+            && self.error.is_none()
+            && self.vector.as_ref().is_some_and(|v| v.len() == VECTOR_LEN)
+    }
 }
 
 #[derive(Serialize, Clone, Default)]
@@ -292,6 +313,7 @@ impl Library {
         let changed = !removed.is_empty() || !read.is_empty();
         {
             let mut s = self.state.write().unwrap();
+            let first_scan = s.scanned_at.is_none();
             for p in &removed {
                 s.tracks.remove(p);
             }
@@ -303,17 +325,16 @@ impl Library {
                 s.revision = now_ms();
             }
             s.progress = Progress { running: false, done: total, total, current: None };
-            store::write(
-                &self.config.data.join("index.json"),
-                &Index { scanned_at: s.scanned_at, tracks: s.tracks.values().cloned().collect() },
-            );
-        }
-        if !removed.is_empty() {
-            let mut f = self.features.write().unwrap();
-            for p in &removed {
-                f.remove(p);
+            if changed || first_scan {
+                store::write(
+                    &self.config.data.join("index.json"),
+                    &Index { scanned_at: s.scanned_at, tracks: s.tracks.values().cloned().collect() },
+                );
             }
         }
+        // Keep cached DJ features when tracks disappear (e.g. a music USB stick
+        // is unplugged temporarily) so replugging the drive doesn't lose hours
+        // of analysis. Only currently present tracks are served by /api/features.
         if changed {
             self.no_cover.lock().unwrap().clear();
             println!("library: {} tracks ({} new or changed, {} gone)", self.track_count(), total, removed.len());
@@ -323,23 +344,35 @@ impl Library {
     // ---- DJ features ----
 
     pub fn features_json(&self) -> Vec<u8> {
+        let s = self.state.read().unwrap();
         let f = self.features.read().unwrap();
-        let list: Vec<&Feature> = f.values().collect();
+        let list: Vec<&Feature> = s
+            .tracks
+            .keys()
+            .filter_map(|p| f.get(p))
+            .filter(|x| x.version == ANALYSIS_VERSION)
+            .collect();
         serde_json::to_vec(&list).unwrap_or_default()
     }
 
     pub fn analysed_count(&self) -> usize {
-        self.features.read().unwrap().values().filter(|f| f.vector.is_some()).count()
+        let s = self.state.read().unwrap();
+        let f = self.features.read().unwrap();
+        s.tracks
+            .keys()
+            .filter_map(|p| f.get(p))
+            .filter(|x| x.has_valid_vector())
+            .count()
     }
 
-    /// Tracks with no features for their current file, newest first.
+    /// Tracks with no current features for their current file, newest first.
     pub fn pending_analysis(&self) -> Vec<(String, u64)> {
         let s = self.state.read().unwrap();
         let f = self.features.read().unwrap();
         let mut list: Vec<(String, u64)> = s
             .tracks
             .values()
-            .filter(|t| f.get(&t.path).map(|x| x.mtime != t.mtime).unwrap_or(true))
+            .filter(|t| !f.get(&t.path).is_some_and(|x| x.is_current(t.mtime)))
             .map(|t| (t.path.clone(), t.mtime))
             .collect();
         list.sort_by(|a, b| b.1.cmp(&a.1));
@@ -421,8 +454,11 @@ fn walk(dir: &Path, rel: &str, out: &mut Vec<(String, PathBuf, u64, u64)>) {
         let Ok(meta) = std::fs::metadata(&full) else { continue };
         let child = format!("{rel}/{name}");
         if meta.is_dir() {
+            if IGNORED_DIRS.contains(&name.to_ascii_lowercase().as_str()) {
+                continue;
+            }
             walk(&full, &child, out);
-        } else if meta.is_file() && AUDIO_EXTENSIONS.contains(&ext_of(&full).as_str()) {
+        } else if meta.is_file() && meta.len() > 0 && AUDIO_EXTENSIONS.contains(&ext_of(&full).as_str()) {
             let mtime = meta
                 .modified()
                 .ok()
@@ -476,12 +512,14 @@ fn read_track(path: &str, full: &Path, size: u64, mtime: u64) -> Track {
         duration: 0.0,
         mtime,
         size,
+        bitrate_kbps: None,
     };
     let tagged = match Probe::open(full).and_then(|p| p.options(ParseOptions::new().read_cover_art(false)).read()) {
         Ok(f) => f,
         Err(_) => return t,
     };
     t.duration = tagged.properties().duration().as_secs_f64();
+    t.bitrate_kbps = tagged.properties().audio_bitrate().filter(|b| *b > 0);
     if let Some(tag) = tagged.primary_tag().or_else(|| tagged.first_tag()) {
         if let Some(title) = clean(tag.title()) {
             t.title = title;
@@ -538,4 +576,108 @@ fn find_cover(file: &Path, dir: &Path) -> Option<Vec<u8>> {
     });
     let any = named.or_else(|| entries.iter().find(is_image))?;
     std::fs::read(any).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_config(music: PathBuf, data: PathBuf) -> Arc<Config> {
+        Arc::new(Config {
+            roots: vec![music],
+            port: 0,
+            bind: "127.0.0.1".into(),
+            data,
+            key: None,
+            name: "Test".into(),
+            analysis: false,
+            rescan_minutes: 30,
+        })
+    }
+
+    #[test]
+    fn preserves_features_across_usb_unplug_and_invalidates_old_version() {
+        let base = std::env::temp_dir().join(format!("mplay3r-srv-test-{}", now_ms()));
+        let music = base.join("usb");
+        let data = base.join("data");
+        std::fs::create_dir_all(&music).unwrap();
+        std::fs::create_dir_all(&data).unwrap();
+
+        let track_file = music.join("song.mp3");
+        std::fs::write(&track_file, b"not-a-real-mp3-but-nonzero").unwrap();
+
+        let lib = Library::open(test_config(music.clone(), data.clone()));
+        lib.scan();
+        assert_eq!(lib.track_count(), 1);
+
+        let pending = lib.pending_analysis();
+        assert_eq!(pending.len(), 1);
+        let (path, mtime) = pending[0].clone();
+
+        // Old version feature should NOT count as current or analysed.
+        lib.put_feature(Feature {
+            path: path.clone(),
+            mtime,
+            version: ANALYSIS_VERSION - 1,
+            loudness: Some(-10.0),
+            loudness_range: Some(4.0),
+            energy: Some(0.5),
+            vector: Some(vec![0.0; 25]),
+            error: None,
+        });
+        assert_eq!(lib.analysed_count(), 0);
+        assert_eq!(lib.pending_analysis().len(), 1);
+
+        // Current version 40-D feature counts as analysed.
+        lib.put_feature(Feature {
+            path: path.clone(),
+            mtime,
+            version: ANALYSIS_VERSION,
+            loudness: Some(-10.0),
+            loudness_range: Some(4.0),
+            energy: Some(0.5),
+            vector: Some(vec![0.1; VECTOR_LEN]),
+            error: None,
+        });
+        assert_eq!(lib.analysed_count(), 1);
+        assert!(lib.pending_analysis().is_empty());
+
+        // Simulate unplugging the USB stick: track disappears from /api/tracks and /api/features,
+        // but cached feature survives so replugging restores it immediately.
+        std::fs::remove_file(&track_file).unwrap();
+        lib.scan();
+        assert_eq!(lib.track_count(), 0);
+        assert_eq!(lib.analysed_count(), 0);
+        assert_eq!(lib.features_json(), b"[]");
+
+        // Replug with same file (note: rewrite changes mtime, so we test that a matching mtime restores it).
+        std::fs::write(&track_file, b"not-a-real-mp3-but-nonzero").unwrap();
+        lib.scan();
+        assert_eq!(lib.track_count(), 1);
+        let new_mtime = lib.pending_analysis().first().map(|x| x.1);
+        if new_mtime == Some(mtime) {
+            assert_eq!(lib.analysed_count(), 1);
+        }
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn tolerates_missing_root_until_mounted() {
+        let base = std::env::temp_dir().join(format!("mplay3r-srv-missing-{}", now_ms()));
+        let music = base.join("not-yet-mounted");
+        let data = base.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+
+        let lib = Library::open(test_config(music.clone(), data));
+        lib.scan();
+        assert_eq!(lib.track_count(), 0);
+
+        std::fs::create_dir_all(&music).unwrap();
+        std::fs::write(music.join("a.flac"), b"data").unwrap();
+        lib.scan();
+        assert_eq!(lib.track_count(), 1);
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

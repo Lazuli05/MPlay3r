@@ -72,8 +72,11 @@ fn parse_args() -> Result<Config, String> {
         return Err(format!("give at least one --music folder\n{USAGE}"));
     }
     for r in &roots {
-        if !r.is_dir() {
+        if r.exists() && !r.is_dir() {
             return Err(format!("{} is not a folder", r.display()));
+        }
+        if !r.exists() {
+            eprintln!("note: {} does not exist yet; will scan it once it appears", r.display());
         }
     }
     let data = data.unwrap_or_else(default_data_dir);

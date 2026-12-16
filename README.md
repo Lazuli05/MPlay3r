@@ -1,106 +1,117 @@
+<p align="center">
+  <img src="app/build/icon.png" alt="MPlay3r icon" width="88">
+</p>
+
 <h1 align="center">MPlay3r</h1>
 
 <p align="center">
-  A local music player for your own library: a frosted-glass interface that takes its colours from the album art, over a gapless Rust audio engine.
-  <br>
-  It comes with <b>MPlay3r Tagger</b>, a companion app that fixes tags, covers and lyrics and fetches music through Soulseek.
+  <b>A local music player with a frosted-glass UI, gapless Rust audio engine, companion metadata tagger, and zero-hardcoding AI-free DJ.</b><br>
+  Rust (`symphonia`, `cpal`, `napi-rs`) · Electron &amp; Svelte 5 · Android &amp; Raspberry Pi server.
 </p>
 
 <p align="center">
-  <a href="https://github.com/Lazuli05/MPlay3r/releases/latest"><b>Download for Windows</b></a>
+  <a href="https://github.com/Lazuli05/MPlay3r/releases/latest"><b>⬇ Download Latest Release</b></a>
+  &nbsp;·&nbsp; Windows x64 &amp; Android &nbsp;·&nbsp; Includes MPlay3r Tagger &nbsp;·&nbsp; Local-first
 </p>
 
-![Now Playing](docs/screenshots/now-playing.jpg)
+<p align="center">
+  <img src="docs/screenshots/now-playing.jpg" alt="MPlay3r Now Playing view with album-art frosted glass background, synced lyrics, queue, and visualizer">
+</p>
 
-## The player
+---
 
-- **Gapless playback** from a Rust engine (Symphonia decoding, cpal output) that plays FLAC, MP3, AAC, ALAC, Ogg, WAV and more, and shows each track's format, bit depth and sample rate.
-- **Colours from the album.** The background is the blurred cover art. Text and accents adjust their shade for each part of the screen so they stay readable on any album, and everything fades smoothly when the album changes.
-- **Now Playing** with cover, queue, synced lyrics, a visualizer and a kick/snare beat meter. Each part can be shown, hidden or resized, and the layout adapts to any window size.
-- **DJ mode.** When the queue runs out, it keeps playing songs from your library that sound like what you were listening to. It matches on tags (genre, artist, year) and on the audio itself (tempo, key, loudness, timbre).
-- **Your library, browsed by album or playlist**, with search across albums, artists and songs.
-- **Android app** laid out for phones. Swipe between Library, Now Playing and Settings, and between lyrics, queue and visualizer under the cover. It plays music on the phone and from library servers, with the DJ and spectrum included.
-- **Skips broken files.** Empty or half-downloaded files are left out of the library and listed under Settings, and they come back on their own once the full file is there, with their play counts intact.
-- **Library servers.** [mplay3r-server](server/README.md) shares a music folder from a Raspberry Pi or another computer, and the desktop and phone apps play from it alongside your own music.
+## Highlights
 
-| Albums | Album page |
-|---|---|
-| ![Album grid](docs/screenshots/albums.jpg) | ![Album page](docs/screenshots/album.jpg) |
+### The Player
+- **Gapless Rust audio engine**: Native `napi-rs` module (`symphonia` decoding, `cpal` output) supporting FLAC, MP3, AAC, ALAC, Ogg, WAV, and more, with format, bit-depth, and sample-rate readout.
+- **Album-adaptive frosted glass**: Blurred album art drives the background while text and accent shades automatically adjust per region for legibility and cross-fade smoothly between albums.
+- **Modular Now Playing**: Resizable, toggleable panels for cover art, queue, synced lyrics, spectrum visualizer, and a kick/snare beat meter that adapt cleanly to any window size.
+- **Library browsing & smart sorting**: Browse by album or playlist, sort by last listened, most listened, recently added, release date, album, or artist, and search locally (plus inline online results from MusicBrainz, Deezer, and iTunes on Windows).
+- **Zero-hardcoding local DJ**: Keeps music going automatically from your own library without any hand-written genre tables, hardcoded synonym maps, or cloud models (details below).
+- **Broken-file resilience**: Empty or half-downloaded files are safely skipped, listed in Settings, and restored with play counts intact once complete.
+- **Android app & home library server**: Includes a phone-native Android player (`mobile/`) and a lightweight Rust HTTP server (`server/`) for streaming from a Raspberry Pi or home PC alongside local files, complete with versioned DSP feature caching that survives USB drive unplugs.
 
-## The tagger
+<p align="center">
+  <img src="docs/screenshots/albums.jpg" alt="MPlay3r album grid view" width="49%">
+  <img src="docs/screenshots/album.jpg" alt="MPlay3r album detail page" width="49%">
+</p>
 
-MPlay3r Tagger is a separate Windows app for getting a music folder into shape before the player reads it.
+### MPlay3r Tagger (Companion App)
+- **Multi-source metadata & artwork matching**: Matches albums as a whole (and loose tracks individually) against **MusicBrainz**, **Deezer**, and **iTunes**, fetches high-res cover art from the **Cover Art Archive** and **Deezer**, and pulls synced lyrics from **LRCLIB**.
+- **Two-pane diff & selective save**: Preview old vs. new values for every tag and choose whether to write tags, cover art, lyrics, or template-based file/folder renames (e.g., `{track:02} - {title}`).
+- **Safe undo history**: Every save snapshots metadata before writing so changes can be rolled back cleanly without copying audio files.
+- **Integrated Soulseek downloads**: Search and download individual songs or complete albums in FLAC or MP3 320 via **Get Best** (from Tagger or directly inside MPlay3r's Online Results), with automatic tagging, renaming, and filing into your library.
 
-- **Two-pane layout.** Your files, grouped into albums, are on the left; the releases they match are on the right; a table at the bottom shows each tag's old and new value.
-- **Online lookup** from MusicBrainz, Deezer and iTunes, with covers from the Cover Art Archive and Deezer and synced lyrics from LRCLIB. Albums are matched as a whole, and loose songs one by one.
-- **Save only what you want:** tags, cover, lyrics or the rename, for the whole selection or single tracks. Files and folders are renamed from templates such as `{track:02} - {title}`.
-- **Undo.** Every save is recorded in History and can be rolled back. Only the metadata is backed up, never the audio.
-- **Soulseek search and download.** Find a song or a whole album in FLAC or MP3 320, or paste a list of songs and let **Get best** pick each one. Downloads are tagged, renamed and filed into your library automatically.
+---
 
-Its settings and backups live in `%APPDATA%\MPlay3r Tagger`, and the Soulseek password is kept in Windows Credential Manager.
+## How It Works
 
-On Windows, a library search also sends the search text to MusicBrainz, Deezer
-and iTunes. **Online Results** groups pressings and formats by artist and album
-while keeping named editions such as Deluxe separate. Click the cover to see
-the tracklist. Use the download button on a card for the album or beside one
-track for just that song.
-
-Sign in once in Tagger and set your preferred format and music folder. The
-player runs its bundled Tagger worker in the background. It checks local files,
-downloads missing tracks, and tags and organizes the album together. If the
-files need review, open Tagger and check Untagged. Use Tagger History to undo
-saved changes.
-
-## Install
-
-Choose a Windows x64 download from the [latest release](https://github.com/Lazuli05/MPlay3r/releases/latest).
-
-- **Installer** — Run `MPlay3r-<version>-installer.exe` to install for your Windows account. It adds a desktop shortcut and a Start Menu entry you can find by searching for MPlay3r. To update, close the player and run the newer installer. It replaces the installed copy and keeps your library and settings.
-- **Portable** — Run `MPlay3r-<version>-portable.exe` directly. When switching to the installer, you can delete old portable EXEs yourself.
-
-**Tagger:** download `MPlay3r-Tagger-<version>-installer.exe` (or the portable EXE) from the same release. It installs for your account with its own desktop and Start Menu shortcuts. Uninstalling it leaves your music, settings and backups in place.
-
-The EXEs aren't code-signed, so Windows SmartScreen may warn you the first time. Choose **More info → Run anyway**.
-
-**Android:** install the APK from [v0.2.4](https://github.com/Lazuli05/MPlay3r/releases/tag/v0.2.4) or a newer release that includes one. Android asks you to allow installs from your browser or file manager first.
-
-**Library server:** see [server/README.md](server/README.md) for setting it up on a Raspberry Pi.
-
-## Building from source
-
-Before packaging the Windows player, build [Tagger](tagger/README.md) with
-`./tagger/build.ps1`. The Windows resources in `app/package.json` reference its
-versioned portable executable. For development, the player launches the Python
-worker from `tagger/.venv`.
-
-You need Node and Rust (with the MSVC toolchain on Windows).
-
-```
-cd app
-npm install
-npm run dist        # Windows x64 installer and portable EXEs in app/dist on Windows
-npm run dist:fast   # unpacked build in app/dist/win-unpacked, for testing
-npm run dev:web     # browser preview at http://localhost:5180
+```mermaid
+flowchart LR
+    A[Local Files & Library Servers] --> B[Rust DSP Analysis: 40-D Vector + Loudness]
+    A --> C[Zero-Hardcoding Tag Parser]
+    C --> D[Exact + Sub-word TF-IDF & Latent Tag-SVD]
+    B --> E[ZCA-Whitened Sound & Genre-Sound Profiles]
+    D --> F[Weighted Multi-Signal DJ Scorer]
+    E --> F
+    F --> G[Softmax Pick -> Gapless Rust Engine]
 ```
 
-The tagger is Python (3.12, 64-bit) with a pywebview interface. You also need NSIS 3 for its installer:
+### Inside the Zero-Hardcoding DJ
+Instead of maintaining brittle genre lookup tables or calling external APIs, MPlay3r learns the structure of *your* library automatically:
+1. **Deterministic 40-D Rust DSP analysis (`dj/`)**: Decodes excerpts of each track via `symphonia` and extracts 7 log-spaced frequency band energy means & standard deviations, spectral centroid/bandwidth/flatness/rolloff/flux, zero-crossing rate, dynamic range (RMS std), rhythmic periodicity, harmonic share, onset rate, 12 level-free MFCCs, autocorrelation tempo & confidence, plus EBU R128 loudness and loudness range into `music.db`.
+2. **Tag TF-IDF + Latent Tag-SVD (`app/src/shared/dj/`)**: Splits multi-tag metadata cleanly into exact tags plus sub-word tokens (so e.g. `alternative metal` naturally shares structure with `nu metal` or `alternative rock` without hardcoded rules), then runs truncated SVD so tags that co-occur across your collection form continuous latent genre vectors.
+3. **ZCA-whitened audio & learned genre-sound centroids**: Z-scores and ZCA-whitens the DSP vectors across your library so correlated acoustic features don't dominate, and computes cross-album acoustic centroids for each tag so even distinct genre labels that *sound* alike connect automatically.
+4. **Continuity-aware picking**: Blends tag similarity, latent Tag-SVD similarity, whitened sound similarity, genre-sound proximity, library-calibrated intensity/dynamic contrast, tempo matching (including half/double-time), and release-year era — subtracting artist/album cooldowns and skip repulsion — and samples the next track via temperature-scaled softmax.
 
-```
+---
+
+## Quick Start
+
+### Install prebuilt apps (Windows & Android)
+Download the latest release from **[GitHub Releases](https://github.com/Lazuli05/MPlay3r/releases/latest)**:
+- **MPlay3r (Windows x64)**: Run `MPlay3r-<version>-installer.exe` (adds Start Menu & Desktop shortcuts and preserves your library on updates) or `MPlay3r-<version>-portable.exe`.
+- **MPlay3r Tagger (Windows x64)**: Download `MPlay3r-Tagger-<version>-installer.exe` (or the portable EXE) from the same release.
+- **Android**: Install the APK from the releases page (allow installs from your browser or file manager if prompted).
+- **Library Server**: See [`server/README.md`](server/README.md) for setting up `mplay3r-server` on a Raspberry Pi or home machine.
+
+> *Note: Windows EXEs are not code-signed, so SmartScreen may show a warning on first run — choose **More info → Run anyway**.*
+
+### Build from source
+Requires [Node.js](https://nodejs.org/), [Rust](https://rustup.rs/) (MSVC toolchain on Windows), and Python 3.12 (64-bit) + NSIS 3 for building Tagger:
+
+```powershell
+# 1. Build the companion Tagger (required before packaging the Windows player)
 cd tagger
-./run.ps1            # run from source
-./build.ps1          # portable and installer EXEs in tagger/dist
+./run.ps1            # run Tagger from source
+./build.ps1          # build portable + installer EXEs in tagger/dist
+
+# 2. Build or preview the Electron player + Rust native crates (engine/ and dj/)
+cd ../app
+npm install
+npm run dev:web      # browser preview at http://localhost:5180
+npm run dist:fast    # unpacked test build in app/dist/win-unpacked
+npm run dist         # Windows x64 installer + portable EXEs in app/dist
 ```
 
-For Windows releases, keep the app ID (`app.mplay3r`), package name (`mplay3r`), and per-user install scope stable so the installer recognizes the previous version. Upload both EXEs from `app/dist` and both from `tagger/dist` to the release.
+---
 
-## Project layout
+## Project Layout
 
-| Folder | What it is |
+| Path | Description |
 |---|---|
-| `app/` | The player (Electron, Svelte 5, TypeScript) |
-| `engine/` | Its Rust audio engine, loaded through napi-rs |
-| `dj/` | The DJ's audio analysis and song picking, in Rust |
-| `mobile/` | The Android app (Capacitor, Media3); see [mobile/README.md](mobile/README.md) |
-| `server/` | The library server for a Raspberry Pi; see [server/README.md](server/README.md) |
-| `tagger/` | MPlay3r Tagger, in Python; see [tagger/README.md](tagger/README.md). `tagger/app` and `tagger/engine` hold the older Electron tagger |
-| `docs/` | Design notes, such as the [DJ module spec](docs/dj-module-spec.md) |
+| `app/` | Desktop player UI and orchestration (Electron, Svelte 5, TypeScript) |
+| `engine/` | Gapless Rust audio decoding & playback engine (`symphonia`, `cpal`, `napi-rs`) |
+| `dj/` | Rust DSP feature extraction & SQLite `music.db` crate (`napi-rs`) |
+| `tagger/` | MPlay3r Tagger companion app (Python + pywebview); see [`tagger/README.md`](tagger/README.md) |
+| `mobile/` | Android companion app (Capacitor, Media3); see [`mobile/README.md`](mobile/README.md) |
+| `server/` | Lightweight Rust HTTP library server for Raspberry Pi / LAN; see [`server/README.md`](server/README.md) |
+| `docs/` | Screenshots and architecture notes (including the [DJ module spec](docs/dj-module-spec.md)) |
+
+---
+
+## Privacy & Data
+
+- **Local-first library**: Your music library, play history, and 40-D DSP features stay locally in `%APPDATA%\MPlay3r\music.db`.
+- **On-demand metadata lookups only**: Network requests are only made when you explicitly use Tagger lookup, Online Results search, or a configured home Library Server.
+- **Safe credential storage**: Tagger settings and undo backups live in `%APPDATA%\MPlay3r Tagger`, and Soulseek credentials are stored in Windows Credential Manager.
