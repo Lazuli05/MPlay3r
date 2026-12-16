@@ -1,6 +1,6 @@
 {
   "name": "mplay3r",
-  "version": "0.2.17",
+  "version": "0.2.18",
   "description": "Audiophile music player: Electron UI with a Rust audio engine",
   "main": "./out/main/index.js",
   "scripts": {
@@ -71,7 +71,7 @@
     "win": {
       "extraResources": [
         {
-          "from": "../tagger/dist/MPlay3r-Tagger-2.0.11-portable.exe",
+          "from": "../tagger/dist/MPlay3r-Tagger-2.0.12-portable.exe",
           "to": "MPlay3r-Tagger.exe"
         }
       ],

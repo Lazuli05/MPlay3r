@@ -596,6 +596,17 @@ class AutoAlbumTests(unittest.TestCase):
         with self.assertRaises(ConnectionError):
             self.api.web_releases("Offline")
 
+    def test_bare_artist_query_ranks_their_albums_above_same_named_singles(self):
+        c = self.c
+        c.lookup._parallel.side_effect = lambda *funcs: [f() for f in funcs]
+        c.lookup.fetch_json.side_effect = [
+            {"releases": [{"id": "1", "title": "Chief Keef", "artist-credit": [{"name": "Someone"}], "track-count": 1}]},
+            {"data": [{"id": 7, "title": "Finally Rich", "artist": {"name": "Chief Keef"}, "nb_tracks": 12}]},
+            {"results": [{"collectionId": 3, "collectionName": "Chief Keef Type Beat - Single",
+                          "artistName": "Producer", "trackCount": 1}]}]
+        albums = self.api.web_releases("chief keef")
+        self.assertEqual(albums[0]["title"], "Finally Rich")
+
     def test_complete_partial_album_without_redownloading_existing_song(self):
         import json
         import shutil
