@@ -256,7 +256,7 @@
   margin-left: calc(var(--np-beat-mid, 50%) - var(--beat-w) / 2);
 }
 :root[data-theme='glass'] .view-now-playing .slot-beat { align-items: center; }
-:root[data-theme='glass'] .view-now-playing .slot-beat .beat-segments { height: 22px; gap: 4px; }
+:root[data-theme='glass'] .view-now-playing .slot-beat .beat-segments { height: 32px; gap: 4px; }
 :root[data-theme='glass'] .view-now-playing .slot-beat .beat-half + .beat-half { margin-left: 14px; }
 /* The visualizer ends a little inside the bar's ends. */
 :root[data-theme='glass'] .view-now-playing .slot-visualizer { margin-inline: calc(var(--bar-inset) + 28px); }
@@ -506,10 +506,10 @@
 }
 :root[data-theme='glass'] .beat-left .beat-fill { background: linear-gradient(270deg, rgb(var(--album-accent) / 0.4), #fff); }
 /* Segments, if chosen with this theme. */
-:root[data-theme='glass'] .beat-segments { height: 16px; gap: 3px; }
+:root[data-theme='glass'] .beat-segments { height: 24px; gap: 3px; }
 :root[data-theme='glass'] .beat-seg {
   flex: 1;
-  height: calc(35% + 65% * (var(--i) + 1) / var(--n));
+  height: var(--h, calc(35% + 65% * (var(--i) + 1) / var(--n)));
   border-radius: 3px;
   background: rgba(255, 255, 255, 0.12);
   position: relative;
@@ -519,9 +519,11 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: #fff;
-  box-shadow: 0 0 8px rgb(var(--album-accent) / 0.8);
+  /* Low in the meter's range: the album colour; high: white. */
+  background: color-mix(in oklab, rgb(var(--album-accent)) calc((1 - var(--tone, 0.3)) * 85%), #fff);
+  box-shadow: 0 0 calc(6px + (1 - var(--tone, 0.3)) * 6px) rgb(var(--album-accent) / 0.85);
   opacity: var(--lit, 0);
+  transition: background 0.12s linear;
 }
 
 /* ---- Pages ---- */

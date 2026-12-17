@@ -146,8 +146,8 @@
             <button class="pill" class:on={settings.beatPlace === 'above'} onclick={() => (settings.beatPlace = 'above')}>Under the cover</button>
             <button class="pill" class:on={settings.beatPlace === 'centre'} onclick={() => (settings.beatPlace = 'centre')}>Centred</button>
           </div>
-          <label class="toggle"><input type="checkbox" bind:checked={settings.beatKick} /> <span>Kick</span></label>
-          <label class="toggle"><input type="checkbox" bind:checked={settings.beatSnare} /> <span>Snare</span></label>
+          <label class="toggle"><input type="checkbox" bind:checked={settings.beatKick} /> <span>Low beats</span></label>
+          <label class="toggle"><input type="checkbox" bind:checked={settings.beatSnare} /> <span>High beats</span></label>
           {/if}
 
           <button class="link-button" onclick={useThemeDefaults} disabled={settings.visualizer === null}>

@@ -18,7 +18,7 @@ export const SORTS: Array<{ id: SortKey; label: string }> = [
   { id: 'artist', label: 'Artist' }
 ]
 
-export type Detail = { kind: 'album'; id: string } | { kind: 'playlist'; id: string } | null
+export type Detail = { kind: 'album'; id: string } | { kind: 'playlist'; id: string } | { kind: 'daylist'; id: string } | null
 
 export type Item =
   | { kind: 'album'; album: LibAlbum }

@@ -12,6 +12,7 @@
   import { library } from './lib/state/library.svelte'
   import { browse } from './lib/state/browse.svelte'
   import { dj } from './lib/state/dj.svelte'
+  import { daylists } from './lib/state/daylists.svelte'
   import Settings from './views/Settings.svelte'
   import { installMarquee } from './lib/ui/marquee'
   import { accentFor, judgeBackdrop, luminance, type Rgb } from './lib/state/contrast'
@@ -50,6 +51,7 @@
         applyHandoffStorage(h.storage)
         settings.reload()
         browse.reload()
+        daylists.reload()
         if (h.view) settings.view = h.view
         if (h.detail !== undefined) browse.detail = h.detail
       })
@@ -57,6 +59,7 @@
     player.start()
     library.start()
     dj.start()
+    daylists.start()
     // Clipped text scrolls while hovered.
     return installMarquee()
   })

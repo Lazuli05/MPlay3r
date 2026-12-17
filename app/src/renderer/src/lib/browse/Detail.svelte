@@ -1,7 +1,8 @@
 <script lang="ts">
-  // An open album or playlist: header with art and actions, then its tracks.
-  // Double-click (or Enter) plays from a track; right-click for more.
-  // Playlist tracks can be dragged to reorder.
+  // An open album, playlist or daylist: header with art and actions, then its
+  // tracks. Double-click (or Enter) plays from a track; right-click for more.
+  // Playlist tracks can be dragged to reorder, with suggestions underneath.
+  import { displayTag } from '@shared/dj/genres'
   import type { LibTrack } from '@shared/library'
   import { bridge } from '../engine/bridge'
   import { browse } from '../state/browse.svelte'
@@ -13,17 +14,32 @@
   import { eqBars } from '../ui/eqBars'
   import { openMenu, type MenuItem } from './Menu.svelte'
   import { queueItems } from './trackMenu'
+  import Suggestions from './Suggestions.svelte'
+  import { daylists, untilLabel } from '../state/daylists.svelte'
 
   const album = $derived(browse.detail?.kind === 'album' ? library.albumById.get(browse.detail.id) ?? null : null)
   const playlist = $derived(browse.detail?.kind === 'playlist' ? library.playlists.find((p) => p.id === browse.detail?.id) ?? null : null)
 
-  const tracks: LibTrack[] = $derived(album ? library.albumTracks(album) : playlist ? library.playlistTracks(playlist) : [])
+  const daylist = $derived(browse.detail?.kind === 'daylist' ? daylists.byId(browse.detail.id) ?? null : null)
+
+  const tracks: LibTrack[] = $derived(
+    album ? library.albumTracks(album) : playlist ? library.playlistTracks(playlist) : daylist ? daylists.tracks(daylist) : []
+  )
   const paths = $derived(tracks.map((t) => t.path))
   const total = $derived(tracks.reduce((s, t) => s + t.duration, 0))
   const missing = $derived(playlist ? playlist.paths.length - tracks.length : 0)
   const discs = $derived(new Set(tracks.map((t) => t.discNo ?? 1)).size > 1)
-  const title = $derived(album?.title ?? playlist?.name ?? '')
-  const coverIds = $derived(album ? [album.id] : playlist ? library.playlistAlbums(playlist) : [])
+  const title = $derived(album?.title ?? playlist?.name ?? daylist?.name ?? '')
+  const coverIds = $derived.by(() => {
+    if (album) return [album.id]
+    if (playlist) return library.playlistAlbums(playlist)
+    const ids: string[] = []
+    for (const t of tracks) {
+      if (!ids.includes(t.albumId)) ids.push(t.albumId)
+      if (ids.length === 4) break
+    }
+    return ids
+  })
 
   let renaming = $state(false)
   let nameDraft = $state('')
@@ -35,6 +51,7 @@
   function playFrom(i: number): void {
     if (album) library.playAlbum(album, i)
     else if (playlist) library.playPlaylist(playlist, i)
+    else if (daylist) player.playPaths(paths, i)
   }
 
   function shuffleAll(): void {
@@ -54,8 +71,8 @@
       { label: 'Play from here', action: () => playFrom(i) },
       ...queueItems([t.path], t.title, playlist?.id)
     ]
-    if (playlist) {
-      items.push({ label: 'Remove from playlist', danger: true, action: () => removeAt(i) })
+    if (playlist) items.push({ label: 'Remove from playlist', danger: true, action: () => removeAt(i) })
+    if (playlist || daylist) {
       const a = library.albumById.get(t.albumId)
       if (a) items.splice(1, 0, { label: 'Go to album', action: () => browse.open({ kind: 'album', id: a.id }) })
     }
@@ -70,6 +87,7 @@
         { label: 'Delete playlist', danger: true, action: deletePlaylist }
       )
     }
+    if (daylist) items.push({ label: 'Save as playlist', divide: true, action: () => void daylists.save(daylist) })
     openMenu(e, items)
   }
 
@@ -159,14 +177,14 @@
   }
 </script>
 
-{#if album || playlist}
+{#if album || playlist || daylist}
   <div class="detail">
     <button class="pill detail-back" onclick={back}><Icon name="chevronLeft" size={16} /> {browse.artist ?? 'Back'}</button>
 
     <header class="detail-head">
       <div class="detail-art" use:tilt={6}><Cover ids={coverIds} size={512} /></div>
       <div class="detail-info">
-        <span class="detail-kind">{album ? 'Album' : 'Playlist'}</span>
+        <span class="detail-kind">{album ? 'Album' : daylist ? 'Daylist · made for you' : 'Playlist'}</span>
         {#if renaming}
           <!-- svelte-ignore a11y_autofocus -->
           <input
@@ -186,10 +204,19 @@
           {#if playlist}
             <button class="pill" onclick={startRename}><Icon name="edit" size={16} /> Rename</button>
           {/if}
+          {#if daylist}
+            <button class="pill" onclick={() => void daylists.save(daylist)}><Icon name="plus" size={16} /> Save as playlist</button>
+          {/if}
           <button class="pill icon-pill" onclick={headerMenu} aria-label="More"><Icon name="more" size={18} /></button>
         </div>
       </div>
     </header>
+
+    {#if daylist}
+      <p class="muted detail-note">
+        {daylist.genres.length ? `Around ${daylist.genres.map(displayTag).join(', ')}. ` : ''}New daylists {untilLabel(daylists.nextAt)}.
+      </p>
+    {/if}
 
     {#if missing > 0}
       <p class="muted detail-note">
@@ -231,8 +258,8 @@
               </span>
               <span class="track-title">
                 <span class="track-name">{t.title}</span>
-                {#if playlist || (t.artist && album && t.artist !== album.artist)}
-                  <span class="track-artist">{t.artist ?? ''}{playlist && t.album ? ` · ${t.album}` : ''}</span>
+                {#if playlist || daylist || (t.artist && album && t.artist !== album.artist)}
+                  <span class="track-artist">{t.artist ?? ''}{(playlist || daylist) && t.album ? ` · ${t.album}` : ''}</span>
                 {/if}
               </span>
               <span class="track-plays" title="Plays">{library.plays[t.path]?.count ?? ''}</span>
@@ -242,6 +269,10 @@
           </li>
         {/each}
       </ol>
+    {/if}
+
+    {#if playlist}
+      <Suggestions {playlist} />
     {/if}
   </div>
 {:else}

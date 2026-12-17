@@ -22,6 +22,21 @@ const IDLE: EngineStatus = {
   volume: 1, format: null, output: null, error: null
 }
 
+/**
+ * The beat meters' ranges as sub-bands of the engine's 64 log-spaced bands
+ * (30 Hz to 16 kHz, about 10% apart). Low: about 30 to 220 Hz, in five
+ * steps. High: about 220 Hz to 7 kHz, in four.
+ */
+const subBands = (from: number, to: number, step: number): Array<[number, number]> => {
+  const out: Array<[number, number]> = []
+  for (let a = from; a < to; a += step) out.push([a, Math.min(to, a + step)])
+  return out
+}
+const BEAT_LOW = subBands(0, 20, 4)
+const BEAT_HIGH = subBands(20, 52, 8)
+/** How many of its usual wobbles a band must jump by to count as a hit. */
+const BEAT_THRESHOLD = 1.5
+
 class Player {
   info = $state<EngineInfo | null>(null)
   // Status arrives as complete snapshots, including frequent position updates.
@@ -31,9 +46,14 @@ class Player {
   queue = $state<string[]>([])
   /** Spectrum bands 0..1. Not reactive on purpose: canvases read them each frame. */
   bands: Float32Array = new Float32Array(SPECTRUM_BANDS)
-  /** Beat levels 0..1, decaying after each hit. Not reactive; read per frame. */
+  /** Beat levels 0..1, decaying after each hit. Not reactive; read per frame.
+   *  `kick` is the low meter (sub bass to low toms), `snare` the high one
+   *  (snare body to hats). */
   kick = 0
   snare = 0
+  /** Where in its range each meter's last hit was, 0 (lowest) to 1 (highest). */
+  kickTone = 0.3
+  snareTone = 0.3
 
   playing = $derived(this.status.state === 'playing')
   hasTrack = $derived(this.status.path !== null)
@@ -52,8 +72,9 @@ class Player {
   private metaFor: string | null = null
   /** A saved position to seek to once the restored track has loaded. */
   private resumeAt: { path: string; secs: number } | null = null
-  private kickAvg = 0
-  private snareAvg = 0
+  /** Running average and usual deviation per sub-band, low and high meters. */
+  private lowAvg = { avg: new Float32Array(BEAT_LOW.length), dev: new Float32Array(BEAT_LOW.length) }
+  private highAvg = { avg: new Float32Array(BEAT_HIGH.length), dev: new Float32Array(BEAT_HIGH.length) }
   private lastBeatTime = 0
   private queueReplacedListeners = new Set<() => void>()
   private manualNavListeners = new Set<() => void>()
@@ -183,29 +204,29 @@ class Player {
     if (this.meta?.cover === meta.cover) this.palette = palette
   }
 
-  /** Onset detection: a band is "hit" when it jumps above its running average. */
+  /**
+   * Onset detection: a sub-band is "hit" when it jumps above its own running
+   * average. Each meter listens to a range of sub-bands and shows its
+   * strongest hit, so an 808 or a tom moves the low meter as well as a kick,
+   * and claps and hats move the high one as well as a snare. Where in the
+   * range the hit was goes to kickTone / snareTone, which tint the meters.
+   */
   private detectBeat(b: Float32Array): void {
-    const n = b.length
-    const avg = (from: number, to: number): number => {
-      let s = 0
-      const a = Math.floor(from * n), z = Math.max(a + 1, Math.floor(to * n))
-      for (let i = a; i < z; i++) s += b[i]
-      return s / (z - a)
-    }
-    const low = avg(0, 0.1)
-    const mid = avg(0.38, 0.62)
     // Keep the original 60 Hz response across different spectrum update rates.
     const now = performance.now()
     const steps = this.lastBeatTime ? Math.max(0.25, Math.min(4, (now - this.lastBeatTime) * 0.06)) : 1
     this.lastBeatTime = now
     const blend = 1 - Math.pow(0.92, steps)
     const decay = Math.pow(0.86, steps)
-    this.kickAvg += (low - this.kickAvg) * blend
-    this.snareAvg += (mid - this.snareAvg) * blend
-    const kickHit = Math.max(0, (low - this.kickAvg) * 6)
-    const snareHit = Math.max(0, (mid - this.snareAvg) * 7)
-    this.kick = Math.min(1, Math.max(this.kick * decay, kickHit))
-    this.snare = Math.min(1, Math.max(this.snare * decay, snareHit))
+    const low = onsets(b, BEAT_LOW, this.lowAvg, blend, 6)
+    const high = onsets(b, BEAT_HIGH, this.highAvg, blend, 7)
+    const kick = this.kick * decay
+    const snare = this.snare * decay
+    // A new hit sets the tone; the tail of an old one keeps its own.
+    if (low.hit > kick) this.kickTone += (low.tone - this.kickTone) * Math.min(1, low.hit * 2)
+    if (high.hit > snare) this.snareTone += (high.tone - this.snareTone) * Math.min(1, high.hit * 2)
+    this.kick = Math.min(1, Math.max(kick, low.hit))
+    this.snare = Math.min(1, Math.max(snare, high.hit))
   }
 
   async open(): Promise<void> {
@@ -401,6 +422,42 @@ export function useSpectrum(): () => void {
       player.kick = 0
       player.snare = 0
     }
+  }
+}
+
+/** The strongest onset across `ranges` and where it sits in them (0..1). */
+function onsets(
+  b: Float32Array,
+  ranges: Array<[number, number]>,
+  stats: { avg: Float32Array; dev: Float32Array },
+  blend: number,
+  gain: number
+): { hit: number; tone: number } {
+  const scale = b.length / SPECTRUM_BANDS
+  let best = 0
+  let sum = 0
+  let weighted = 0
+  ranges.forEach(([from, to], k) => {
+    const a = Math.floor(from * scale)
+    const z = Math.max(a + 1, Math.floor(to * scale))
+    let level = 0
+    for (let i = a; i < z; i++) level += b[i] ?? 0
+    level /= z - a
+    // Only the part of a jump beyond the band's usual wobble counts, so a
+    // busy band doesn't light the meter all the time.
+    const d = level - stats.avg[k]
+    const hit = Math.max(0, (d - BEAT_THRESHOLD * stats.dev[k] - 0.01) * gain)
+    stats.avg[k] += d * blend
+    stats.dev[k] += (Math.abs(d) - stats.dev[k]) * blend * 0.5
+    if (hit > best) best = hit
+    sum += hit
+    weighted += hit * k
+  })
+  // Mostly the strongest band, plus a little for hits spread across several.
+  const spread = sum / ranges.length
+  return {
+    hit: best * 0.85 + spread * 0.6,
+    tone: sum > 0 ? weighted / sum / Math.max(1, ranges.length - 1) : 0.3
   }
 }
 

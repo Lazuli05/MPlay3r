@@ -13,7 +13,16 @@ export function queueItems(
   exceptPlaylist?: string,
   kind?: 'track' | 'album' | 'playlist'
 ): MenuItem[] {
-  const lists = library.playlists.filter((p) => p.id !== exceptPlaylist)
+  // Most recently changed first, as the ones you're building are usually there.
+  const lists = library.playlists
+    .filter((p) => p.id !== exceptPlaylist)
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+  /** "Added" when the playlist already has every one of these songs. */
+  const noteFor = (p: (typeof lists)[number]): string | undefined => {
+    if (paths.length === 0) return undefined
+    const have = new Set(p.paths)
+    return paths.every((x) => have.has(x)) ? 'Added' : undefined
+  }
   const items: MenuItem[] = [
     { label: 'Play next', action: () => player.playNext(paths) },
     { label: 'Add to queue', action: () => player.enqueue(paths) }
@@ -28,14 +37,19 @@ export function queueItems(
   items.push({
     label: 'Add to playlist',
     items: [
-      ...lists.map((p) => ({ label: p.name, action: () => void library.addToPlaylist(p.id, paths) })),
       {
         label: '+ New playlist',
         action: async () => {
           const p = await library.createPlaylist(newPlaylistName, paths)
           browse.open({ kind: 'playlist', id: p.id })
         }
-      }
+      },
+      ...lists.map((p, i) => ({
+        label: p.name,
+        note: noteFor(p),
+        divide: i === 0,
+        action: () => void library.addToPlaylist(p.id, paths)
+      }))
     ]
   })
   return items

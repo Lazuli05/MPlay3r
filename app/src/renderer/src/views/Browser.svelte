@@ -8,6 +8,8 @@
   import Card from '../lib/browse/Card.svelte'
   import DownloadCard from '../lib/browse/DownloadCard.svelte'
   import { downloads } from '../lib/state/downloads.svelte'
+  import { daylists, type Daylist } from '../lib/state/daylists.svelte'
+  import { player } from '../lib/state/player.svelte'
   import Dice from '../lib/browse/Dice.svelte'
   import Detail from '../lib/browse/Detail.svelte'
   import SearchResults from '../lib/browse/SearchResults.svelte'
@@ -90,6 +92,15 @@
       const paths = item.albums.flatMap((a) => library.albumTracks(a).map((t) => t.path))
       openMenu(e, queueItems(paths, item.name))
     }
+  }
+
+  function daylistMenu(e: MouseEvent, d: Daylist): void {
+    const paths = daylists.tracks(d).map((t) => t.path)
+    openMenu(e, [
+      { label: 'Play', action: () => player.playPaths(paths, 0) },
+      ...queueItems(paths, d.name, undefined, 'playlist'),
+      { label: 'Save as playlist', divide: true, action: () => void daylists.save(d) }
+    ])
   }
 
   function key(item: (typeof browse.items)[number]): string {
@@ -234,6 +245,11 @@
                   <span class="special-art"><Icon name="plus" size={48} /></span>
                   <span class="card-title">New playlist</span>
                 </button>
+                {#each daylists.lists as d (d.id)}
+                  <div class="wall-cell" oncontextmenu={(e) => daylistMenu(e, d)} role="presentation">
+                    <Card item={{ kind: 'daylist', daylist: d }} />
+                  </div>
+                {/each}
               {/if}
               {#if browse.tab !== 'playlists'}
                 {#each downloads.placeholders as release (release.id)}

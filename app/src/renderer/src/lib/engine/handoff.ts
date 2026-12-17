@@ -3,7 +3,7 @@
 
 import type { HandoffState } from '@shared/handoff'
 
-const SYNC_KEYS = ['muq.settings.v1', 'muq.browse.v1'] as const
+const SYNC_KEYS = ['muq.settings.v1', 'muq.browse.v1', 'muq.daylists.v1'] as const
 
 export function applyHandoffStorage(storage?: Record<string, string | null>): void {
   if (!storage) return

@@ -1,12 +1,14 @@
 <script lang="ts">
-  // Kick and snare levels as rising segments.
+  // Low and high beat levels as rising, wedge-shaped segments, tinted by
+  // where in each meter's range the hit was (album colour low, white high).
   import { onMount } from 'svelte'
   import { player, useSpectrum } from '../../state/player.svelte'
   import { onFrame } from '../../ui/frameClock'
   import { settings, BEAT_PLACES } from '../../state/settings.svelte'
 
-  /** left: kick, right: snare; both: one bar, kick growing left from the
-   *  middle and snare growing right. `segments` per meter. */
+  /** left: low beats (kick, 808, toms), right: high (snare, claps, hats);
+   *  both: one bar, low growing left from the middle and high growing right.
+   *  `segments` per meter. */
   let { side, segments = 12 }: { side: 'left' | 'right' | 'both'; segments?: number } = $props()
 
   let el: HTMLDivElement
@@ -20,8 +22,15 @@
     // Avoid invalidating every segment via a shared inherited CSS variable.
     // Only the segments crossed by the moving edge need a new opacity.
     const levels = new WeakMap<Element, number>()
-    function paint(meter: Element | null, value: number): void {
+    const tones = new WeakMap<Element, number>()
+    function paint(meter: Element | null, value: number, tone: number): void {
       if (!meter) return
+      // Tone changes only on a new hit, so this inherited variable is rare.
+      const t = Math.round(tone * 12) / 12
+      if (tones.get(meter) !== t) {
+        tones.set(meter, t)
+        ;(meter as HTMLElement).style.setProperty('--tone', String(t))
+      }
       const level = Math.round(value * segments * 4) / 4
       const old = levels.get(meter) ?? 0
       if (level === old) return
@@ -62,9 +71,9 @@
       snare = ease(snare, live ? player.snare : 0, frames)
       if (!live && kick < 0.002 && snare < 0.002) kick = snare = 0
       if (side === 'both') {
-        paint(el.querySelector('.beat-left'), kick)
-        paint(el.querySelector('.beat-right'), snare)
-      } else paint(el, side === 'left' ? kick : snare)
+        paint(el.querySelector('.beat-left'), kick, player.kickTone)
+        paint(el.querySelector('.beat-right'), snare, player.snareTone)
+      } else paint(el, side === 'left' ? kick : snare, side === 'left' ? player.kickTone : player.snareTone)
       // Stop once silent and settled; sync() restarts on playback.
       if (live || kick || snare) return true
       last = 0
@@ -102,6 +111,11 @@
     }
   })
 
+  /** Segment height in %: short at the middle, rising faster towards the ends. */
+  function wedge(i: number, n: number): number {
+    return Math.round(14 + 86 * Math.pow((i + 1) / n, 1.5))
+  }
+
   let wake: () => void = () => {}
   $effect(() => {
     void player.playing
@@ -114,7 +128,7 @@
   class="beat beat-{side} beat-segments"
   bind:this={el}
   aria-hidden="true"
-  title="{side === 'both' ? 'Kick · Snare' : side === 'left' ? 'Kick' : 'Snare'} · click to move"
+  title="{side === 'both' ? 'Low beats · High beats' : side === 'left' ? 'Low beats' : 'High beats'} · click to move"
   onclick={cycle}
 >
   {#if side === 'both'}
@@ -127,7 +141,7 @@
 
 {#snippet meter(n: number)}
   {#each Array.from({ length: n }, (_, i) => i) as i (i)}
-    <span class="beat-seg" class:hot={i >= n * 0.75} style:--i={i} style:--n={n}></span>
+    <span class="beat-seg" class:hot={i >= n * 0.75} style:--i={i} style:--n={n} style:--h="{wedge(i, n)}%"></span>
   {/each}
 {/snippet}
 

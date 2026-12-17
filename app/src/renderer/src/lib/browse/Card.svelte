@@ -1,7 +1,9 @@
 <script lang="ts">
-  // One tile on the album wall: an album, a playlist, or an artist's stack of
-  // albums. Clicking opens it; the round button plays it straight away.
+  // One tile on the album wall: an album, a playlist, a daylist, or an
+  // artist's stack of albums. Clicking opens it; the round button plays it
+  // straight away.
   import type { Item } from '../state/browse.svelte'
+  import { daylists, type Daylist } from '../state/daylists.svelte'
   import { browse } from '../state/browse.svelte'
   import { library } from '../state/library.svelte'
   import { player } from '../state/player.svelte'
@@ -11,7 +13,7 @@
   import { downloads } from '../state/downloads.svelte'
   import DownloadBadge from './DownloadBadge.svelte'
 
-  let { item }: { item: Item } = $props()
+  let { item }: { item: Item | { kind: 'daylist'; daylist: Daylist } } = $props()
 
   // Tagger is adding songs to this album right now.
   const fetching = $derived(item.kind === 'album' ? downloads.forLibraryAlbum(item.album.id) : undefined)
@@ -31,6 +33,15 @@
         const n = library.playlistTracks(item.playlist).length
         return { title: item.playlist.name, sub: `Playlist · ${n} song${n === 1 ? '' : 's'}`, ids: library.playlistAlbums(item.playlist), live: false }
       }
+      case 'daylist': {
+        const tracks = daylists.tracks(item.daylist)
+        const ids: string[] = []
+        for (const t of tracks) {
+          if (!ids.includes(t.albumId)) ids.push(t.albumId)
+          if (ids.length === 4) break
+        }
+        return { title: item.daylist.name, sub: `Daylist · ${tracks.length} songs`, ids, live: false }
+      }
       case 'artist':
         return {
           title: item.name,
@@ -44,12 +55,14 @@
   function open(): void {
     if (item.kind === 'album') browse.open({ kind: 'album', id: item.album.id })
     else if (item.kind === 'playlist') browse.open({ kind: 'playlist', id: item.playlist.id })
+    else if (item.kind === 'daylist') browse.open({ kind: 'daylist', id: item.daylist.id })
     else browse.openArtist(item.name)
   }
 
   function play(): void {
     if (item.kind === 'album') library.playAlbum(item.album)
     else if (item.kind === 'playlist') library.playPlaylist(item.playlist)
+    else if (item.kind === 'daylist') player.playPaths(daylists.tracks(item.daylist).map((t) => t.path), 0)
     else {
       const paths = item.albums.flatMap((a) => library.albumTracks(a).map((t) => t.path))
       player.playPaths(paths, 0)
