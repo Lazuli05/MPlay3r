@@ -14,6 +14,7 @@
   import RemoteLibraries from '../lib/settings/RemoteLibraries.svelte'
   import DjTuning from '../lib/settings/DjTuning.svelte'
   import { ask } from '../lib/ui/Confirm.svelte'
+  import { APP_VERSION } from '../lib/version'
   import { PHONE_FOLDER } from '../lib/engine/mobile'
 
   const phone = bridge.platform === 'phone'
@@ -294,7 +295,9 @@
             <p class="warn">Audio engine not loaded: {player.info.loadError}</p>
           {/if}
           <dl class="facts">
-            <dt>Engine</dt><dd>{player.info?.version ?? '—'}</dd>
+            <dt>MPlay3r</dt><dd>{APP_VERSION}</dd>
+            <!-- The Rust audio engine is versioned on its own (engine/Cargo.toml). -->
+            <dt>Audio engine</dt><dd>{player.info?.version ?? '—'}</dd>
             {#if phone}
               <dt>Playing</dt><dd>{player.quality || '—'}</dd>
             {:else}
