@@ -9,6 +9,7 @@
   import NowPlaying from './views/NowPlaying.svelte'
   import Browser from './views/Browser.svelte'
   import Menu from './lib/browse/Menu.svelte'
+  import Confirm from './lib/ui/Confirm.svelte'
   import { library } from './lib/state/library.svelte'
   import { browse } from './lib/state/browse.svelte'
   import { dj } from './lib/state/dj.svelte'
@@ -158,6 +159,7 @@
   <Backdrop />
   <PhoneShell />
   <Menu />
+  <Confirm />
   {#if dj.notice}
     <div class="dj-toast surface" role="status" aria-live="polite">{dj.notice}</div>
   {/if}
@@ -177,6 +179,7 @@
     {/if}
   </main>
   <Menu />
+  <Confirm />
   {#if dj.notice}
     <div class="dj-toast surface" role="status" aria-live="polite">{dj.notice}</div>
   {/if}

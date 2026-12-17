@@ -15,6 +15,7 @@
   import { openMenu, type MenuItem } from './Menu.svelte'
   import { queueItems } from './trackMenu'
   import Suggestions from './Suggestions.svelte'
+  import { ask } from '../ui/Confirm.svelte'
   import { daylists, untilLabel } from '../state/daylists.svelte'
 
   const album = $derived(browse.detail?.kind === 'album' ? library.albumById.get(browse.detail.id) ?? null : null)
@@ -84,7 +85,7 @@
     if (playlist) {
       items.push(
         { label: 'Rename', action: startRename },
-        { label: 'Delete playlist', danger: true, action: deletePlaylist }
+        { label: 'Delete playlist', danger: true, action: () => void deletePlaylist() }
       )
     }
     if (daylist) items.push({ label: 'Save as playlist', divide: true, action: () => void daylists.save(daylist) })
@@ -104,11 +105,13 @@
     renaming = false
   }
 
-  function deletePlaylist(): void {
-    if (!playlist) return
-    if (!confirm(`Delete the playlist "${playlist.name}"? The songs stay in your library.`)) return
-    void library.deletePlaylist(playlist.id)
-    back()
+  async function deletePlaylist(): Promise<void> {
+    const p = playlist
+    if (!p) return
+    const ok = await ask({ title: `Delete "${p.name}"?`, message: 'The songs stay in your library.', confirm: 'Delete', danger: true })
+    if (!ok) return
+    void library.deletePlaylist(p.id)
+    if (browse.detail?.kind === 'playlist' && browse.detail.id === p.id) back()
   }
 
   /** Index into playlist.paths for the i-th shown track (missing files are skipped in the list). */
@@ -214,7 +217,7 @@
 
     {#if daylist}
       <p class="muted detail-note">
-        {daylist.genres.length ? `Around ${daylist.genres.map(displayTag).join(', ')}. ` : ''}New daylists {untilLabel(daylists.nextAt)}.
+        Your {daylists.when} mix{daylist.genres.length ? `, around ${daylist.genres.map(displayTag).join(', ')}` : ''}. New daylists {untilLabel(daylists.nextAt)}.
       </p>
     {/if}
 

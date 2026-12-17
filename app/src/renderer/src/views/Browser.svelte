@@ -10,6 +10,7 @@
   import { downloads } from '../lib/state/downloads.svelte'
   import { daylists, type Daylist } from '../lib/state/daylists.svelte'
   import { player } from '../lib/state/player.svelte'
+  import { ask } from '../lib/ui/Confirm.svelte'
   import Dice from '../lib/browse/Dice.svelte'
   import Detail from '../lib/browse/Detail.svelte'
   import SearchResults from '../lib/browse/SearchResults.svelte'
@@ -34,10 +35,15 @@
   const sortLabel = $derived(SORTS.find((s) => s.id === browse.sort)?.label ?? '')
   const randomLabel = $derived(browse.tab === 'albums' ? 'Random album' : browse.tab === 'playlists' ? 'Random playlist' : 'Surprise me')
   const playablePlaylists = $derived(library.playlists.filter((p) => library.playlistTracks(p).length > 0))
+  /** Song lists Random playlist picks from: your playlists and the daylists. */
+  const playableLists = $derived([
+    ...playablePlaylists.map((p) => library.playlistTracks(p).map((t) => t.path)),
+    ...daylists.lists.map((d) => daylists.tracks(d).map((t) => t.path)).filter((paths) => paths.length > 0)
+  ])
   const canRandom = $derived(
     browse.tab === 'albums' ? library.snap.albums.length > 0
-      : browse.tab === 'playlists' ? playablePlaylists.length > 0
-        : library.snap.albums.length + playablePlaylists.length > 0
+      : browse.tab === 'playlists' ? playableLists.length > 0
+        : library.snap.albums.length + playableLists.length > 0
   )
   const empty = $derived(library.loaded && library.snap.folders.length === 0)
 
@@ -55,14 +61,19 @@
   function random(): void {
     if (!canRandom) return
     if (browse.tab === 'albums') library.playRandomAlbum()
-    else if (browse.tab === 'playlists') library.playRandomPlaylist()
+    else if (browse.tab === 'playlists') playRandomList()
     else {
       const albums = library.snap.albums.length
-      const lists = playablePlaylists.length
+      const lists = playableLists.length
       if (albums + lists === 0) return
       if (Math.random() * (albums + lists) < albums) library.playRandomAlbum()
-      else library.playRandomPlaylist()
+      else playRandomList()
     }
+  }
+
+  function playRandomList(): void {
+    const lists = playableLists
+    if (lists.length) player.playPaths(lists[Math.floor(Math.random() * lists.length)], 0)
   }
 
   async function newPlaylist(): Promise<void> {
@@ -83,8 +94,9 @@
         {
           label: 'Delete playlist',
           danger: true,
-          action: () => {
-            if (confirm(`Delete the playlist "${p.name}"? The songs stay in your library.`)) void library.deletePlaylist(p.id)
+          action: async () => {
+            const ok = await ask({ title: `Delete "${p.name}"?`, message: 'The songs stay in your library.', confirm: 'Delete', danger: true })
+            if (ok) void library.deletePlaylist(p.id)
           }
         }
       ])

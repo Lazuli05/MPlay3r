@@ -35,6 +35,33 @@ const MIN_GENRE_TRACKS = 5
 const SEEDS = 4
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const PARTS = ['late night', 'daytime', 'evening']
+/** An old-style name's "Thursday daytime " start, from before names were genres only. */
+const OLD_PREFIX = new RegExp(`^(${WEEKDAYS.join('|')}) (${PARTS.join('|')}) `, 'i')
+
+/** "Thursday daytime": when the turn `slot` starts, for the description. */
+function whenOf(slot: number): string {
+  const start = new Date(slotEnd(slot - 1))
+  return `${WEEKDAYS[start.getDay()]} ${PARTS[Math.floor(start.getHours() / 8)] ?? 'daytime'}`
+}
+
+/**
+ * Genres with overlaps dropped: "east coast hip hop" already says "hip hop",
+ * so a genre inside one already kept (or holding one), as whole words, goes.
+ */
+function distinct(genres: string[]): string[] {
+  const within = (a: string, b: string): boolean => ` ${b} `.includes(` ${a} `)
+  const out: string[] = []
+  for (const g of genres) if (!out.some((o) => within(g, o) || within(o, g))) out.push(g)
+  return out
+}
+
+/** A daylist's name: its first two genres, "Shoegaze & dream pop". */
+function nameFor(genres: string[]): string {
+  return capitalise(genres.length ? genres.slice(0, 2).map(displayTag).join(' & ').toLowerCase() : 'daylist mix')
+}
+
+/** "shoegaze & dream pop" -> "Shoegaze & dream pop". */
+const capitalise = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 
 /** Which eight-hour turn of the local day `ms` falls in, counted from 1970. */
 function slotOf(ms: number): number {
@@ -52,7 +79,15 @@ function slotEnd(slot: number): number {
 function load(): Saved {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Saved | null
-    if (s && Array.isArray(s.lists)) return { slot: s.slot ?? -1, lists: s.lists, usedGenres: s.usedGenres ?? [] }
+    if (s && Array.isArray(s.lists)) {
+      // Names saved by older versions (with the day and time, or a repeated
+      // genre) are rebuilt from the genres.
+      const lists = s.lists.map((d) => {
+        const genres = distinct(d.genres ?? [])
+        return { ...d, genres, name: genres.length ? nameFor(genres) : capitalise(d.name.replace(OLD_PREFIX, '')) }
+      })
+      return { slot: s.slot ?? -1, lists, usedGenres: s.usedGenres ?? [] }
+    }
   } catch {
     // Start fresh.
   }
@@ -94,6 +129,8 @@ class Daylists {
   making = $state(false)
   /** When the next three arrive (ms). */
   nextAt = $derived(slotEnd(this.slot))
+  /** "Thursday daytime": the turn these three were made for. */
+  when = $derived(whenOf(this.slot))
 
   private usedGenres: string[] = []
   private timer: ReturnType<typeof setInterval> | null = null
@@ -182,8 +219,6 @@ class Daylists {
     // Bigger genres come up more often, but not overwhelmingly so.
     const picked = weightedPicks(genres, ([, l]) => Math.sqrt(l.length), COUNT)
 
-    const start = new Date(slotEnd(slot - 1))
-    const when = `${WEEKDAYS[start.getDay()]} ${PARTS[Math.floor(start.getHours() / 8)] ?? 'daytime'}`
     const out: Daylist[] = []
     const taken = new Set<string>()
 
@@ -230,14 +265,13 @@ class Daylists {
       const top = this.topGenres(paths, s.genre)
       out.push({
         id: `d${slot}-${n}`,
-        name: `${when} ${top.length ? top.slice(0, 2).map(displayTag).join(' & ').toLowerCase() : 'mix'}`,
+        // Just the genres; the day and time go in the description.
+        name: nameFor(top),
         genres: top,
         paths,
         createdAt: Date.now()
       })
     }
-    // Capitalise just the first letter: "Tuesday evening shoegaze & dream pop".
-    for (const d of out) d.name = d.name.charAt(0).toUpperCase() + d.name.slice(1)
     this.usedGenres = starts.map((s) => s.genre).filter((g): g is string => !!g)
     return out
   }
@@ -249,8 +283,8 @@ class Daylists {
       for (const tag of parseTags(library.trackByPath.get(p)?.genre)) counts.set(tag, (counts.get(tag) ?? 0) + 1)
     }
     const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([g]) => g)
-    const out = first ? [first, ...ranked.filter((g) => g !== first)] : ranked
-    return out.slice(0, 4)
+    const order = first ? [first, ...ranked.filter((g) => g !== first)] : ranked
+    return distinct(order).slice(0, 4)
   }
 }
 

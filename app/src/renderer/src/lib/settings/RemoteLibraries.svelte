@@ -4,6 +4,7 @@
   import { onMount } from 'svelte'
   import type { RemoteStatus } from '@shared/remote'
   import { bridge } from '../engine/bridge'
+  import { ask } from '../ui/Confirm.svelte'
   import Icon from '../ui/Icon.svelte'
 
   let list = $state<RemoteStatus[]>([])
@@ -37,7 +38,13 @@
   }
 
   async function remove(r: RemoteStatus): Promise<void> {
-    if (!confirm(`Remove "${r.name}"? Its music leaves your library here; nothing is deleted on the server.`)) return
+    const ok = await ask({
+      title: `Remove "${r.name}"?`,
+      message: 'Its music leaves your library here. Nothing is deleted on the server.',
+      confirm: 'Remove',
+      danger: true
+    })
+    if (!ok) return
     await bridge.library.remotes.remove(r.id)
     list = await bridge.library.remotes.list()
   }

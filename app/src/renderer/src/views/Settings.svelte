@@ -13,6 +13,7 @@
   let showMap = $state(false)
   import RemoteLibraries from '../lib/settings/RemoteLibraries.svelte'
   import DjTuning from '../lib/settings/DjTuning.svelte'
+  import { ask } from '../lib/ui/Confirm.svelte'
   import { PHONE_FOLDER } from '../lib/engine/mobile'
 
   const phone = bridge.platform === 'phone'
@@ -33,9 +34,13 @@
     { mode: 'strict', label: 'Strict' }
   ]
 
-  function confirmReanalyse(): void {
-    if (!confirm('Re-analyse the entire library? This clears cached audio features and runs in the background.')) return
-    void dj.reanalyse(true)
+  async function confirmReanalyse(): Promise<void> {
+    const ok = await ask({
+      title: 'Re-analyse the whole library?',
+      message: 'This clears the cached audio features and analyses every song again in the background.',
+      confirm: 'Re-analyse'
+    })
+    if (ok) void dj.reanalyse(true)
   }
 
   function useThemeDefaults(): void {
