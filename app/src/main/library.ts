@@ -159,6 +159,10 @@ export class Library extends EventEmitter {
     return this.tracks.find((t) => t.id === id)
   }
 
+  hasPath(path: string): boolean {
+    return this.indexed.has(path)
+  }
+
   /** Raw file size in bytes (used to keep music.db in step with index.json). */
   fileSize(path: string): number {
     return this.indexed.get(path)?.size ?? 0

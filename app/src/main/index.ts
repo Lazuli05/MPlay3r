@@ -1,5 +1,6 @@
 import { cpSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron'
 import { AUDIO_EXTENSIONS } from '@shared/library'
 import type { HandoffState } from '@shared/handoff'
@@ -24,6 +25,8 @@ let webHost: WebHost | null = null
 let pendingAppHandoff: HandoffState | null = null
 let liveQueue: string[] = []
 let liveSource: string[] = []
+/** Ad-hoc audio files opened via the file picker (outside indexed folders). */
+const openedPaths = new Set<string>()
 const rpcHandlers = new Map<string, (...args: unknown[]) => unknown>()
 let statusTimer: NodeJS.Timeout | null = null
 let spectrumTimer: NodeJS.Timeout | null = null
@@ -94,8 +97,31 @@ function createWindow(): void {
     syncSpectrum()
   })
 
-  if (process.env['ELECTRON_RENDERER_URL']) {
-    void mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])
+  // Lock down navigation: block popups, webviews, and any navigation away from
+  // the app's own UI (e.g. dragged links or files dropped onto the window).
+  const devUrl = process.env['ELECTRON_RENDERER_URL']
+  const appOrigin = devUrl ? new URL(devUrl).origin : null
+  const appFileHref = pathToFileURL(join(__dirname, '../renderer/index.html')).href
+  const isAllowedUrl = (url: string): boolean => {
+    if (appOrigin) {
+      try {
+        return new URL(url).origin === appOrigin
+      } catch {
+        return false
+      }
+    }
+    return url === appFileHref || url.startsWith(appFileHref + '?') || url.startsWith(appFileHref + '#')
+  }
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (!isAllowedUrl(url)) event.preventDefault()
+  })
+  mainWindow.webContents.on('will-attach-webview', (event) => {
+    event.preventDefault()
+  })
+
+  if (devUrl) {
+    void mainWindow.loadURL(devUrl)
   } else {
     void mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
   }
@@ -260,6 +286,9 @@ function registerIpc(): void {
       const t = library.snapshot().tracks.find((x) => x.path === path)
       return remotes.meta(path, t ?? {})
     }
+    if (!library.hasPath(path) && !openedPaths.has(path) && !liveQueue.includes(path)) {
+      throw new Error('Unknown track path')
+    }
     return readTrackMeta(path)
   })
   handle('library:get', () => library.snapshot())
@@ -313,7 +342,9 @@ function registerIpc(): void {
       ]
     }
     const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
-    return result.canceled ? [] : result.filePaths
+    if (result.canceled) return []
+    for (const p of result.filePaths) openedPaths.add(p)
+    return result.filePaths
   })
 
   ipcMain.handle('host:open-in-browser', async (_event, handoff: HandoffState | null) => {

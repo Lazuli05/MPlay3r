@@ -415,6 +415,9 @@
   border: 1px solid var(--glass-edge);
   box-shadow: var(--glass-shadow);
 }
+:root[data-theme='glass'] .scanner-popup {
+  background: var(--glass-fill-strong), rgb(var(--album-bg, var(--album-base)) / 0.88);
+}
 
 :root[data-theme='glass'] .knob { --knob-size: 56px; --knob-inset: 7px; }
 
@@ -600,3 +603,32 @@
 }
 :root[data-theme='glass'] .dice-pip { background: #17151f; box-shadow: inset 0 2px 2px rgba(0, 0, 0, 0.5); }
 :root[data-theme='glass'] .special:hover .dice-pip { background: rgb(var(--album-accent)); }
+
+/* ---- Reduced transparency ----
+   Disables backdrop-filter blur across glass panels, controls and popups and
+   replaces translucent fills with dense album-tinted surfaces for better
+   GPU performance and contrast. */
+:root[data-theme='glass'].reduced-transparency {
+  --glass-fill:
+    linear-gradient(135deg, rgba(255, 255, 255, calc(0.16 * var(--glass-tint, 1))), rgba(255, 255, 255, calc(0.06 * var(--glass-tint, 1)))),
+    rgb(var(--album-bg, var(--album-base)) / 0.94);
+  --glass-fill-strong:
+    linear-gradient(135deg, rgba(255, 255, 255, calc(0.28 * var(--glass-tint, 1))), rgba(255, 255, 255, calc(0.12 * var(--glass-tint, 1)))),
+    rgb(var(--album-bg, var(--album-base)) / 0.97);
+}
+:root[data-theme='glass'].reduced-transparency :is(
+  .sidebar-pill, .m-console, .surface, .key, .pill, .knob-body,
+  .m-info .quality, .panel-tabs .quality, .m-console .quality,
+  .cover-empty, .cover-placeholder, .special-art, .menu, .confirm, .np-resize
+) {
+  backdrop-filter: none !important;
+}
+:root[data-theme='glass'].reduced-transparency .menu {
+  background: rgb(22 20 30 / 0.96);
+}
+:root[data-theme='glass'].reduced-transparency .confirm {
+  background: rgb(22 20 30 / 0.97);
+}
+:root[data-theme='glass'].reduced-transparency .pill.on {
+  background: rgba(255, 255, 255, 0.94);
+}

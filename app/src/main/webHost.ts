@@ -3,10 +3,10 @@
 // real-time status/spectrum events to the browser tab, hands control back to
 // Electron on "Open app", and shuts down the backend when the last tab closes.
 
-import { randomBytes } from 'node:crypto'
+import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { extname, join, resolve } from 'node:path'
+import { extname, join, resolve, sep } from 'node:path'
 import type { HandoffState } from '@shared/handoff'
 
 const PREFERRED_PORT = 41357
@@ -46,6 +46,7 @@ export interface WebHostOptions {
 
 export class WebHost {
   private server: Server | null = null
+  private port = 0
   private token = ''
   private clients = new Set<ServerResponse>()
   private shutdownTimer: NodeJS.Timeout | null = null
@@ -80,12 +81,14 @@ export class WebHost {
         })
       })
       const port = await listenLocal(this.server, PREFERRED_PORT)
+      this.port = port
       this.scheduleShutdown(INITIAL_CONNECT_MS)
       return `http://127.0.0.1:${port}/`
     }
 
     const addr = this.server.address()
-    const port = typeof addr === 'object' && addr ? addr.port : PREFERRED_PORT
+    const port = typeof addr === 'object' && addr ? addr.port : this.port || PREFERRED_PORT
+    this.port = port
     this.scheduleShutdown(INITIAL_CONNECT_MS)
     return `http://127.0.0.1:${port}/`
   }
@@ -140,15 +143,32 @@ export class WebHost {
     }, ms)
   }
 
+  /** Rejects DNS-rebinding Host headers and cross-origin browser requests. */
+  private isAllowedOrigin(req: IncomingMessage): boolean {
+    const expectedHost = `127.0.0.1:${this.port}`
+    const host = (req.headers.host ?? '').toLowerCase()
+    if (host !== expectedHost) return false
+    const origin = req.headers.origin
+    if (origin !== undefined && origin.toLowerCase() !== `http://${expectedHost}`) return false
+    return true
+  }
+
   private authorized(req: IncomingMessage, url: URL): boolean {
+    if (!this.token) return false
     const header = req.headers['x-muq-token']
-    if (header === this.token) return true
-    if (url.searchParams.get('t') === this.token || url.searchParams.get('token') === this.token) return true
+    if (typeof header === 'string' && safeEqual(header, this.token)) return true
+    const qp = url.searchParams.get('t') ?? url.searchParams.get('token')
+    if (qp !== null && safeEqual(qp, this.token)) return true
     return false
   }
 
   private async handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+    if (!this.isAllowedOrigin(req)) {
+      res.writeHead(403)
+      res.end('Forbidden')
+      return
+    }
+    const url = new URL(req.url ?? '/', `http://127.0.0.1:${this.port}`)
     const pathname = url.pathname
 
     // ---- SSE event stream ----
@@ -313,9 +333,14 @@ export class WebHost {
     }
 
     const rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '')
+    if (rel.includes('\0')) {
+      res.writeHead(403)
+      res.end('Forbidden')
+      return
+    }
     const full = resolve(this.opts.rendererDir, rel)
     const root = resolve(this.opts.rendererDir)
-    if (!full.startsWith(root)) {
+    if (full !== root && !full.startsWith(root + sep)) {
       res.writeHead(403)
       res.end('Forbidden')
       return
@@ -364,6 +389,12 @@ function listenLocal(server: Server, preferredPort: number): Promise<number> {
       resolvePort(typeof addr === 'object' && addr ? addr.port : preferredPort)
     })
   })
+}
+
+function safeEqual(a: string, b: string): boolean {
+  const ab = Buffer.from(a)
+  const bb = Buffer.from(b)
+  return ab.length === bb.length && timingSafeEqual(ab, bb)
 }
 
 async function readJsonBody<T>(req: IncomingMessage, fallback: T): Promise<T> {

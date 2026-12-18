@@ -12,6 +12,7 @@
   import BeatMeter from './console/BeatMeter.svelte'
   import { library } from '../state/library.svelte'
   import { browse } from '../state/browse.svelte'
+  import { openCurrentTrackMenu } from '../browse/trackMenu'
 
   /** Another arrangement than the theme's main console (the side panel uses this). */
   let { grid }: { grid?: ResponsiveGrid } = $props()
@@ -58,6 +59,7 @@
   <button
     class="console-art"
     onclick={artClick}
+    oncontextmenu={openCurrentTrackMenu}
     aria-label={artLabel}
     title={player.meta ? `${player.meta.title}${player.meta.artist ? ' — ' + player.meta.artist : ''}` : 'Now Playing'}
   >
@@ -71,7 +73,7 @@
 {#snippet beatR()}<BeatMeter side="right" />{/snippet}
 {#snippet beatBoth()}<BeatMeter side="both" />{/snippet}
 {#snippet info()}
-  <button type="button" class="console-info" onclick={artClick} aria-label={artLabel}>
+  <button type="button" class="console-info" onclick={artClick} oncontextmenu={openCurrentTrackMenu} aria-label={artLabel}>
     {#if player.meta}
       <span class="ci-title" title={player.meta.title}>{player.meta.title}</span>
       {#if player.meta.artist}<span class="ci-line" title={player.meta.artist}>{player.meta.artist}</span>{/if}

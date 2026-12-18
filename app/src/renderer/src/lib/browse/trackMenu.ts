@@ -5,7 +5,8 @@ import { browse } from '../state/browse.svelte'
 import { dj } from '../state/dj.svelte'
 import { library } from '../state/library.svelte'
 import { player } from '../state/player.svelte'
-import type { MenuItem } from './Menu.svelte'
+import { settings } from '../state/settings.svelte'
+import { openMenu, type MenuItem } from './Menu.svelte'
 
 /** Play next / add to queue / Start DJ / add to playlist for a set of tracks. */
 export function queueItems(
@@ -44,6 +45,7 @@ export function queueItems(
         action: async () => {
           const p = await library.createPlaylist(newPlaylistName, paths)
           browse.open({ kind: 'playlist', id: p.id })
+          if (settings.view !== 'albums' && settings.view !== 'playlists') settings.view = 'playlists'
         }
       },
       ...lists.map((p, i) => ({
@@ -55,4 +57,29 @@ export function queueItems(
     ]
   })
   return items
+}
+
+/** Context menu for the currently playing track (player cover art & console). */
+export function openCurrentTrackMenu(e: MouseEvent): void {
+  const path = player.status.path
+  if (!path) return
+  const track = library.trackByPath.get(path)
+  const title =
+    track?.title ??
+    player.meta?.title ??
+    (path.split(/[\\/]/).pop() ?? path).replace(/\.[^.]+$/, '')
+  const items: MenuItem[] = []
+  if (track?.albumId && library.albumById.has(track.albumId)) {
+    const albumId = track.albumId
+    items.push({
+      label: 'Go to album',
+      action: () => {
+        browse.show('albums')
+        browse.open({ kind: 'album', id: albumId })
+        settings.view = 'albums'
+      }
+    })
+  }
+  items.push(...queueItems([path], title, undefined, 'track'))
+  openMenu(e, items)
 }

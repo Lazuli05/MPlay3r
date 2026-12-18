@@ -3,6 +3,7 @@
   import { browse } from '../state/browse.svelte'
   import { player } from '../state/player.svelte'
   import { settings } from '../state/settings.svelte'
+  import { openCurrentTrackMenu } from '../browse/trackMenu'
   import Icon from '../ui/Icon.svelte'
   import { tilt } from '../ui/tilt'
 
@@ -31,7 +32,8 @@
 
 <div class="m-cover">
   <div class="cover-stack">
-  <div class="cover-frame" use:tilt={{ max: 5, onTilt: syncReflection }}>
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="cover-frame" use:tilt={{ max: 5, onTilt: syncReflection }} oncontextmenu={openCurrentTrackMenu}>
     {#if !player.hasTrack}
       <!-- Nothing playing: the cover is the way into the library. -->
       <button class="cover-empty" onclick={() => { browse.show('albums'); settings.view = 'albums' }}>

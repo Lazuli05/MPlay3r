@@ -6,6 +6,7 @@
   import Backdrop from './lib/shell/Backdrop.svelte'
   import Sidebar from './lib/shell/Sidebar.svelte'
   import OptionsDock from './lib/shell/OptionsDock.svelte'
+  import ScannerPopup from './lib/shell/ScannerPopup.svelte'
   import NowPlaying from './views/NowPlaying.svelte'
   import Browser from './views/Browser.svelte'
   import Menu from './lib/browse/Menu.svelte'
@@ -116,7 +117,9 @@
 
   // Appearance settings, as CSS variables the themes read.
   $effect(() => {
-    const s = document.documentElement.style
+    const root = document.documentElement
+    const s = root.style
+    root.classList.toggle('reduced-transparency', settings.reducedTransparency)
     s.setProperty('--glass-tint', String(settings.glassTint))
     s.setProperty('--glass-blur', settings.glassBlur + 'px')
     s.setProperty('--backdrop-blur', settings.backdropBlur + 'px')
@@ -160,6 +163,7 @@
   <PhoneShell />
   <Menu />
   <Confirm />
+  <ScannerPopup />
   {#if dj.notice}
     <div class="dj-toast surface" role="status" aria-live="polite">{dj.notice}</div>
   {/if}
@@ -180,6 +184,7 @@
   </main>
   <Menu />
   <Confirm />
+  <ScannerPopup />
   {#if dj.notice}
     <div class="dj-toast surface" role="status" aria-live="polite">{dj.notice}</div>
   {/if}

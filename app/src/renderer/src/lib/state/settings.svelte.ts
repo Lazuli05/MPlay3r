@@ -34,6 +34,8 @@ interface Saved {
   glassTint: number
   /** Glass frost: blur radius in px. */
   glassBlur: number
+  /** Turns off glass backdrop-filter blur and uses opaque surfaces for better performance. */
+  reducedTransparency: boolean
   /** Blur of the album-art background in px. */
   backdropBlur: number
   coverTilt: boolean
@@ -88,6 +90,7 @@ export const DEFAULTS: Saved = {
   reflection: 0.25,
   glassTint: 1,
   glassBlur: 30,
+  reducedTransparency: false,
   backdropBlur: 90,
   coverTilt: true,
   vizBars: 40,
@@ -142,6 +145,7 @@ class Settings {
   reflection = $state(DEFAULTS.reflection)
   glassTint = $state(DEFAULTS.glassTint)
   glassBlur = $state(DEFAULTS.glassBlur)
+  reducedTransparency = $state(DEFAULTS.reducedTransparency)
   backdropBlur = $state(DEFAULTS.backdropBlur)
   coverTilt = $state(DEFAULTS.coverTilt)
   vizBars = $state(DEFAULTS.vizBars)
@@ -186,6 +190,7 @@ class Settings {
           reflection: this.reflection,
           glassTint: this.glassTint,
           glassBlur: this.glassBlur,
+          reducedTransparency: this.reducedTransparency,
           backdropBlur: this.backdropBlur,
           coverTilt: this.coverTilt,
           vizBars: this.vizBars,

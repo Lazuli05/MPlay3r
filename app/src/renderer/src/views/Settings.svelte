@@ -60,7 +60,7 @@
   }
 
   function resetLook(): void {
-    for (const k of ['reflection', 'glassTint', 'glassBlur', 'backdropBlur', 'albumColors', 'bgColor', 'coverTilt'] as const) {
+    for (const k of ['reflection', 'glassTint', 'glassBlur', 'reducedTransparency', 'backdropBlur', 'albumColors', 'bgColor', 'coverTilt'] as const) {
       ;(settings as unknown as Record<string, unknown>)[k] = DEFAULTS[k]
     }
   }
@@ -91,9 +91,10 @@
           </label>
           <label class="slider">
             <span>Glass frost</span>
-            <input type="range" min="0" max="60" step="1" bind:value={settings.glassBlur} />
-            <output>{settings.glassBlur === 0 ? 'Clear' : settings.glassBlur + ' px'}</output>
+            <input type="range" min="0" max="60" step="1" bind:value={settings.glassBlur} disabled={settings.reducedTransparency} />
+            <output>{settings.reducedTransparency ? 'Off' : settings.glassBlur === 0 ? 'Clear' : settings.glassBlur + ' px'}</output>
           </label>
+          <label class="toggle"><input type="checkbox" bind:checked={settings.reducedTransparency} /> <span>Reduced transparency (faster on older GPUs)</span></label>
           <label class="slider">
             <span>Background blur</span>
             <input type="range" min="20" max="160" step="2" bind:value={settings.backdropBlur} />
