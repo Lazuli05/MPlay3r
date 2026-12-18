@@ -2,6 +2,7 @@
 // track's tags, album colours, spectrum and beat levels.
 
 import { SPECTRUM_BANDS, type EngineInfo, type EngineStatus } from '@shared/engine'
+import type { PlayOrigin } from '@shared/handoff'
 import type { TrackMeta } from '@shared/meta'
 import { bridge } from '../engine/bridge'
 import { initialHandoff, takeAppHandoff } from '../engine/handoff'
@@ -15,6 +16,7 @@ interface Session {
   source: string[]
   index: number
   positionSecs: number
+  origin?: PlayOrigin | null
 }
 
 const IDLE: EngineStatus = {
@@ -44,6 +46,8 @@ class Player {
   meta = $state<TrackMeta | null>(null)
   palette = $state<Palette>(NEUTRAL)
   queue = $state<string[]>([])
+  /** Which album, playlist, daylist, or artist started the current queue. */
+  origin = $state<PlayOrigin | null>(null)
   /** Spectrum bands 0..1. Not reactive on purpose: canvases read them each frame. */
   bands: Float32Array = new Float32Array(SPECTRUM_BANDS)
   /** Beat levels 0..1, decaying after each hit. Not reactive; read per frame.
@@ -119,7 +123,7 @@ class Player {
     // When opened via browser handoff, adopt the live engine's queue without
     // resetting or pausing playback.
     if (initialHandoff && initialHandoff.queue.length > 0) {
-      this.adoptHandoff(initialHandoff.queue, initialHandoff.source)
+      this.adoptHandoff(initialHandoff.queue, initialHandoff.source, initialHandoff.origin ?? null)
       return
     }
     if (bridge.host?.mode === 'app') {
@@ -127,7 +131,7 @@ class Player {
       // if so, adopt its live queue instead of pausing/overwriting the engine.
       void takeAppHandoff(() => bridge.host!.takeHandoff()).then((h) => {
         if (h) {
-          this.adoptHandoff(h.queue, h.source)
+          this.adoptHandoff(h.queue, h.source, h.origin ?? null)
           return
         }
         this.restoreSession()
@@ -146,9 +150,10 @@ class Player {
   }
 
   /** Adopts an active queue from an app <-> browser handoff without touching the engine. */
-  adoptHandoff(queue: string[], source: string[]): void {
+  adoptHandoff(queue: string[], source: string[], origin: PlayOrigin | null = null): void {
     this.queue = [...queue]
     this.source = source.length > 0 ? [...source] : [...queue]
+    this.origin = origin
   }
 
   private saveSession(): void {
@@ -161,7 +166,8 @@ class Player {
       queue: this.queue,
       source: this.source,
       index: i,
-      positionSecs: this.status.positionSecs
+      positionSecs: this.status.positionSecs,
+      origin: this.origin
     }
     try {
       localStorage.setItem(SESSION_KEY, JSON.stringify(session))
@@ -182,6 +188,7 @@ class Player {
     const at = Math.max(0, Math.min(session.index, session.queue.length - 1))
     this.queue = session.queue
     this.source = Array.isArray(session.source) ? session.source : [...session.queue]
+    this.origin = session.origin ?? null
     bridge.pause()
     bridge.setQueue(session.queue, at)
     if (session.positionSecs > 1) this.resumeAt = { path: session.queue[at], secs: session.positionSecs }
@@ -238,7 +245,7 @@ class Player {
    * Replaces the queue and plays from `start`. With shuffle on (and
    * `allowShuffle`), the start track plays first and the rest are mixed.
    */
-  playPaths(paths: string[], start = 0, allowShuffle = true, notifyReplace = true): void {
+  playPaths(paths: string[], start = 0, allowShuffle = true, notifyReplace = true, origin: PlayOrigin | null = null): void {
     if (paths.length === 0) return
     let order = paths
     let at = Math.max(0, Math.min(start, paths.length - 1))
@@ -248,6 +255,7 @@ class Player {
     }
     this.source = [...paths]
     this.queue = order
+    this.origin = origin
     bridge.setQueue(order, at)
     bridge.play()
     if (notifyReplace) this.queueReplacedListeners.forEach((l) => l())
@@ -300,6 +308,7 @@ class Player {
     this.queue = nextQueue
     this.source = nextSource
     if (nextQueue.length === 0) {
+      this.origin = null
       bridge.stop()
       bridge.setQueue([], 0)
       return

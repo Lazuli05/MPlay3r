@@ -3,6 +3,7 @@
 
 import { EMA_HISTORY } from '@shared/dj/constants'
 import type { DjOptions, DjRequest, DjSeed, DjStatus } from '@shared/dj'
+import type { PlayOrigin } from '@shared/handoff'
 import { bridge } from '../engine/bridge'
 import { library } from './library.svelte'
 import { player } from './player.svelte'
@@ -410,10 +411,10 @@ class Dj {
   }
 
   /** Context menu on album/playlist: plays it and arms DJ to continue when it ends. */
-  startFromCollection(paths: string[]): void {
+  startFromCollection(paths: string[], origin: PlayOrigin | null = null): void {
     if (paths.length === 0) return
     settings.dj = true
-    player.playPaths(paths, 0, false, true)
+    player.playPaths(paths, 0, false, true, origin)
   }
 
   /** Change genre icon (only while picking): discards upcoming DJ picks and jumps to another tag. */

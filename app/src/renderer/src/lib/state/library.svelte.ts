@@ -102,11 +102,11 @@ class Library {
   // ---- playing ----
 
   playAlbum(a: LibAlbum, start = 0): void {
-    player.playPaths(this.albumTracks(a).map((t) => t.path), start, false)
+    player.playPaths(this.albumTracks(a).map((t) => t.path), start, false, true, { kind: 'album', id: a.id })
   }
 
   playPlaylist(p: Playlist, start = 0): void {
-    player.playPaths(this.playlistTracks(p).map((t) => t.path), start)
+    player.playPaths(this.playlistTracks(p).map((t) => t.path), start, true, true, { kind: 'playlist', id: p.id })
   }
 
   playRandomAlbum(): void {

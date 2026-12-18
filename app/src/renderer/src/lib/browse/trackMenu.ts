@@ -1,5 +1,6 @@
 // Menu entries shared by album and playlist track lists, and by cards.
 
+import type { PlayOrigin } from '@shared/handoff'
 import { browse } from '../state/browse.svelte'
 import { dj } from '../state/dj.svelte'
 import { library } from '../state/library.svelte'
@@ -11,7 +12,8 @@ export function queueItems(
   paths: string[],
   newPlaylistName: string,
   exceptPlaylist?: string,
-  kind?: 'track' | 'album' | 'playlist'
+  kind?: 'track' | 'album' | 'playlist',
+  origin?: PlayOrigin | null
 ): MenuItem[] {
   // Most recently changed first, as the ones you're building are usually there.
   const lists = library.playlists
@@ -30,9 +32,9 @@ export function queueItems(
   if (paths.length === 1 && (kind === undefined || kind === 'track')) {
     items.push({ label: 'Start DJ here', action: () => void dj.startFrom(paths[0]) })
   } else if (paths.length > 0 && kind === 'album') {
-    items.push({ label: 'Start DJ from this album', action: () => dj.startFromCollection(paths) })
+    items.push({ label: 'Start DJ from this album', action: () => dj.startFromCollection(paths, origin ?? null) })
   } else if (paths.length > 0 && kind === 'playlist') {
-    items.push({ label: 'Start DJ from this playlist', action: () => dj.startFromCollection(paths) })
+    items.push({ label: 'Start DJ from this playlist', action: () => dj.startFromCollection(paths, origin ?? null) })
   }
   items.push({
     label: 'Add to playlist',

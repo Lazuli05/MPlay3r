@@ -27,7 +27,7 @@
     if (!bridge.host || switching) return
     switching = true
     try {
-      const handoff = collectHandoff(player.queue, player.queueSource, settings.view, browse.detail)
+      const handoff = collectHandoff(player.queue, player.queueSource, settings.view, browse.detail, player.origin)
       const returning = bridge.host.mode === 'browser'
       await bridge.host.switchSurface(handoff)
       if (returning) onHandedOff?.()

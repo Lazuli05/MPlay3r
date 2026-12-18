@@ -37,8 +37,16 @@
   const playablePlaylists = $derived(library.playlists.filter((p) => library.playlistTracks(p).length > 0))
   /** Song lists Random playlist picks from: your playlists and the daylists. */
   const playableLists = $derived([
-    ...playablePlaylists.map((p) => library.playlistTracks(p).map((t) => t.path)),
-    ...daylists.lists.map((d) => daylists.tracks(d).map((t) => t.path)).filter((paths) => paths.length > 0)
+    ...playablePlaylists.map((p) => ({
+      paths: library.playlistTracks(p).map((t) => t.path),
+      origin: { kind: 'playlist', id: p.id } as const
+    })),
+    ...daylists.lists
+      .map((d) => ({
+        paths: daylists.tracks(d).map((t) => t.path),
+        origin: { kind: 'daylist', id: d.id } as const
+      }))
+      .filter((l) => l.paths.length > 0)
   ])
   const canRandom = $derived(
     browse.tab === 'albums' ? library.snap.albums.length > 0
@@ -73,7 +81,9 @@
 
   function playRandomList(): void {
     const lists = playableLists
-    if (lists.length) player.playPaths(lists[Math.floor(Math.random() * lists.length)], 0)
+    if (!lists.length) return
+    const pick = lists[Math.floor(Math.random() * lists.length)]
+    player.playPaths(pick.paths, 0, true, true, pick.origin)
   }
 
   async function newPlaylist(): Promise<void> {
@@ -84,13 +94,16 @@
   function cardMenu(e: MouseEvent, item: (typeof browse.items)[number]): void {
     if (item.kind === 'album') {
       const paths = library.albumTracks(item.album).map((t) => t.path)
-      openMenu(e, [{ label: 'Play', action: () => library.playAlbum(item.album) }, ...queueItems(paths, item.album.title, undefined, 'album')])
+      openMenu(e, [
+        { label: 'Play', action: () => library.playAlbum(item.album) },
+        ...queueItems(paths, item.album.title, undefined, 'album', { kind: 'album', id: item.album.id })
+      ])
     } else if (item.kind === 'playlist') {
       const p = item.playlist
       const paths = library.playlistTracks(p).map((t) => t.path)
       openMenu(e, [
         { label: 'Play', action: () => library.playPlaylist(p) },
-        ...queueItems(paths, p.name, p.id, 'playlist'),
+        ...queueItems(paths, p.name, p.id, 'playlist', { kind: 'playlist', id: p.id }),
         {
           label: 'Delete playlist',
           danger: true,
@@ -109,8 +122,8 @@
   function daylistMenu(e: MouseEvent, d: Daylist): void {
     const paths = daylists.tracks(d).map((t) => t.path)
     openMenu(e, [
-      { label: 'Play', action: () => player.playPaths(paths, 0) },
-      ...queueItems(paths, d.name, undefined, 'playlist'),
+      { label: 'Play', action: () => daylists.play(d) },
+      ...queueItems(paths, d.name, undefined, 'playlist', { kind: 'daylist', id: d.id }),
       { label: 'Save as playlist', divide: true, action: () => void daylists.save(d) }
     ])
   }

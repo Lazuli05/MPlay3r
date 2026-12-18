@@ -23,7 +23,8 @@ export function collectHandoff(
   queue: string[],
   source: readonly string[],
   view?: HandoffState['view'],
-  detail?: HandoffState['detail']
+  detail?: HandoffState['detail'],
+  origin?: HandoffState['origin']
 ): HandoffState {
   const storage: Record<string, string | null> = {}
   for (const key of SYNC_KEYS) {
@@ -36,6 +37,7 @@ export function collectHandoff(
   return {
     queue: [...queue],
     source: [...source],
+    origin: origin ?? null,
     view,
     detail,
     storage

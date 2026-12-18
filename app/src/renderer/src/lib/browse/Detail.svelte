@@ -3,6 +3,7 @@
   // tracks. Double-click (or Enter) plays from a track; right-click for more.
   // Playlist tracks can be dragged to reorder, with suggestions underneath.
   import { displayTag } from '@shared/dj/genres'
+  import type { PlayOrigin } from '@shared/handoff'
   import type { LibTrack } from '@shared/library'
   import { bridge } from '../engine/bridge'
   import { browse } from '../state/browse.svelte'
@@ -49,10 +50,17 @@
     browse.detail = null
   }
 
+  const origin: PlayOrigin | null = $derived(
+    album ? { kind: 'album', id: album.id }
+      : playlist ? { kind: 'playlist', id: playlist.id }
+        : daylist ? { kind: 'daylist', id: daylist.id }
+          : null
+  )
+
   function playFrom(i: number): void {
     if (album) library.playAlbum(album, i)
     else if (playlist) library.playPlaylist(playlist, i)
-    else if (daylist) player.playPaths(paths, i)
+    else if (daylist) daylists.play(daylist, i)
   }
 
   function shuffleAll(): void {
@@ -64,7 +72,7 @@
       const j = Math.floor(Math.random() * (i + 1))
       ;[rest[i], rest[j]] = [rest[j], rest[i]]
     }
-    player.playPaths([paths[start], ...rest], 0, false)
+    player.playPaths([paths[start], ...rest], 0, false, true, origin)
   }
 
   function rowMenu(e: MouseEvent, t: LibTrack, i: number): void {
@@ -81,7 +89,7 @@
   }
 
   function headerMenu(e: MouseEvent): void {
-    const items: MenuItem[] = queueItems(paths, title, playlist?.id, album ? 'album' : 'playlist')
+    const items: MenuItem[] = queueItems(paths, title, playlist?.id, album ? 'album' : 'playlist', origin)
     if (playlist) {
       items.push(
         { label: 'Rename', action: startRename },

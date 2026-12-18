@@ -8,6 +8,7 @@ import type { LibTrack } from '@shared/library'
 import { bridge } from '../engine/bridge'
 import { browse } from './browse.svelte'
 import { library } from './library.svelte'
+import { player } from './player.svelte'
 import { settings } from './settings.svelte'
 
 export interface Daylist {
@@ -162,6 +163,11 @@ class Daylists {
   /** A daylist's songs that are still in the library. */
   tracks(d: Daylist): LibTrack[] {
     return d.paths.map((p) => library.trackByPath.get(p)).filter((t): t is LibTrack => !!t)
+  }
+
+  /** Plays a daylist from `start` (default: first song). */
+  play(d: Daylist, start = 0): void {
+    player.playPaths(this.tracks(d).map((t) => t.path), start, true, true, { kind: 'daylist', id: d.id })
   }
 
   /** Keeps a daylist as an ordinary playlist and opens it. */
