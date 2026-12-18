@@ -76,7 +76,7 @@ MPlay3r/
 
 ### 3.1 Schema v1
 
-`libraries` and `tracks` keep the column names the tagger already reads and writes (`tagger/engine/src/db.rs`), so the tagger's "sync into music.db" works on this file unchanged.
+`libraries` and `tracks` keep the column names the old Electron tagger used, so databases it wrote still open unchanged.
 
 ```sql
 CREATE TABLE IF NOT EXISTS libraries (

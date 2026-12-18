@@ -1,8 +1,8 @@
 //! SQLite storage (`music.db`) for MPlay3r DJ.
 //!
-//! Compatible with `tagger/engine/src/db.rs`: shares `libraries` and `tracks`
-//! tables, uses WAL mode + 10 s busy_timeout + short transactions, and compares
-//! paths case-insensitively with `\` separators on Windows.
+//! Keeps the `libraries` and `tracks` tables of the old tagger's database
+//! (removed), uses WAL mode + 10 s busy_timeout + short transactions, and
+//! compares paths case-insensitively with `\` separators on Windows.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
