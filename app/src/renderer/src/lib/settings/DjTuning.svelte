@@ -1,6 +1,4 @@
 <script lang="ts">
-  // The DJ's real scoring parameters, each with what it does. The formula is
-  // in shared/dj.ts (DjTuning) and shared/dj/recommend.ts (scoreCandidates).
   import { DEFAULT_TUNING, type DjTuning } from '@shared/dj'
   import { settings } from '../state/settings.svelte'
 
@@ -70,7 +68,6 @@
   function reset(): void {
     settings.djTuning = { ...DEFAULT_TUNING }
   }
-  // How often a song that scores `gap` below the best is picked, relative to the best.
   const odds = (gap: number) => Math.round(Math.exp(-gap / t.temperature) * 100)
 </script>
 

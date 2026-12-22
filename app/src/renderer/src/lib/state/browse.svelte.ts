@@ -1,6 +1,3 @@
-// What the album browser is showing: tab, search, sort, an open album or
-// playlist, and the side player panel. Tab, sort and panel are remembered.
-
 import { untrack } from 'svelte'
 import { normalise, type LibAlbum, type Playlist } from '@shared/library'
 import { library } from './library.svelte'
@@ -18,7 +15,7 @@ export const SORTS: Array<{ id: SortKey; label: string }> = [
   { id: 'artist', label: 'Artist' }
 ]
 
-export type Detail = { kind: 'album'; id: string } | { kind: 'playlist'; id: string } | { kind: 'daylist'; id: string } | null
+export type Detail = { kind: 'album' | 'playlist' | 'daylist'; id: string } | null
 
 export type Item =
   | { kind: 'album'; album: LibAlbum }
@@ -29,7 +26,6 @@ interface Saved {
   sort: SortKey
   panelOpen: boolean
   panelWidth: number
-  /** Smallest album card width (px), from the size slider. */
   cardSize: number
 }
 
@@ -46,7 +42,6 @@ function load(): Saved {
 }
 
 const byText = (a: string, b: string): number => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true })
-/** Sort key for names: "The Beatles" files under B. */
 const sortName = (s: string): string => s.replace(/^(the|a|an)\s+/i, '')
 
 class Browse {
@@ -54,35 +49,22 @@ class Browse {
   query = $state('')
   sort = $state<SortKey>('last')
   detail = $state<Detail>(null)
-  /** Set when an artist stack is opened in Artist sort. */
   artist = $state<string | null>(null)
-  /** The search to go back to after opening an artist from its results. */
   searchReturn = $state<string | null>(null)
   panelOpen = $state(false)
   panelWidth = $state(360)
   cardSize = $state(168)
-  /** False while the albums / playlists pages are open: the "last" and "most"
-   *  listened order then stays as it was when the page opened, and catches up
-   *  once you leave (set by App). */
   live = $state(true)
-  /** Play stats the wall sorts by, keyed "a:albumId" / "p:playlistId". */
   private sortStats = $state.raw(new Map<string, { count: number; last: number }>())
 
   constructor() {
-    const s = load()
-    this.sort = s.sort
-    this.panelOpen = s.panelOpen
-    this.panelWidth = s.panelWidth
-    this.cardSize = s.cardSize
+    this.reload()
     $effect.root(() => {
       $effect(() => {
-        // Before plays have loaded, keep following them even on the page.
-        // Untrack sortStats so reading its size never re-triggers this effect
-        // when the library is empty or has no plays yet.
         if (!this.live && untrack(() => this.sortStats.size) > 0 && Object.keys(library.plays).length > 0) return
         const m = new Map<string, { count: number; last: number }>()
         for (const [id, s] of library.albumStats) m.set('a:' + id, s)
-        for (const p of library.playlists) m.set('p:' + p.id, library.playlistStats(p))
+        for (const p of library.playlists) m.set('p:' + p.id, library.stats(p.paths))
         this.sortStats = m
       })
       $effect(() => {
@@ -92,13 +74,9 @@ class Browse {
     })
   }
 
-  /** Re-applies saved browser preferences from localStorage (e.g. after returning from browser mode). */
   reload(): void {
-    const s = load()
-    this.sort = s.sort
-    this.panelOpen = s.panelOpen
-    this.panelWidth = s.panelWidth
-    this.cardSize = s.cardSize
+    const { sort, panelOpen, panelWidth, cardSize } = load()
+    Object.assign(this, { sort, panelOpen, panelWidth, cardSize })
   }
 
   show(tab: BrowseTab): void {
@@ -113,7 +91,6 @@ class Browse {
     this.detail = detail
   }
 
-  /** Shows one artist's albums; from search results, Back returns to the search. */
   openArtist(name: string): void {
     this.searchReturn = this.query.trim() ? this.query : null
     this.query = ''
@@ -127,10 +104,8 @@ class Browse {
     this.searchReturn = null
   }
 
-  /** Songs, albums and artists matching the search box. */
   results = $derived(search(this.query, library.snap.tracks, library.snap.albums, library.albumById, library.plays))
 
-  /** The cards for the current tab, search and sort. */
   items = $derived.by((): Item[] => {
     const q = normalise(this.query)
     const words = q ? q.split(' ') : []
@@ -167,7 +142,6 @@ class Browse {
         items.sort((a, b) => added(b) - added(a) || byText(name(a), name(b)))
         break
       case 'released': {
-        // Newest first; undated albums, then playlists, at the end.
         const year = (it: Item): number => (it.kind === 'album' && it.album.year ? it.album.year : -Infinity)
         const rank = (it: Item): number => (it.kind === 'playlist' ? 2 : year(it) === -Infinity ? 1 : 0)
         const artist = (it: Item): string => (it.kind === 'album' ? sortName(it.album.artist) : '')
@@ -188,7 +162,6 @@ class Browse {
           )
           break
         }
-        // One stack per artist; playlists follow, by name.
         const groups = new Map<string, LibAlbum[]>()
         for (const a of albums) {
           let g = groups.get(a.artist)

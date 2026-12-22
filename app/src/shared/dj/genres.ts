@@ -1,26 +1,13 @@
-// Zero-hardcoding tag parser and sub-word tokenizer.
-//
-// No hand-written genre family tables or hardcoded synonym maps:
-// - Splits raw genre tags cleanly (`; , / | &`)
-// - Normalises case, accents and punctuation
-// - Expands multi-word tags into exact tokens (weight 1.0) plus sub-word tokens
-//   ("sub:<word>", weight 0.32) so e.g. "alternative metal" naturally shares
-//   structure with "nu metal" or "alternative rock" without any hardcoded rules.
-
 import { SUBWORD_WEIGHT } from './constants'
 
-// Keep joined initials like R&B intact while still separating "rock & pop".
 const SPLIT_RE = /[;,/|]|(?<!\b\p{L})&|&(?!\p{L}\b)|\s+and\s+/iu
 const STOP_WORDS = new Set(['and', 'the', 'for', 'with', 'music', 'style', 'pop'])
 
 export interface TagInfo {
-  /** Deduplicated normalised exact tags, e.g. ["shoegaze", "alternative metal"]. */
   exact: string[]
-  /** Exact tokens (1.0) + sub-word tokens (SUBWORD_WEIGHT) for TF-IDF & SVD. */
   tokens: Array<[string, number]>
 }
 
-/** Strips accents, lower-cases and collapses punctuation/whitespace. */
 export function normaliseTag(raw: string): string {
   return raw
     .normalize('NFKD')
@@ -32,7 +19,6 @@ export function normaliseTag(raw: string): string {
     .trim()
 }
 
-/** Splits a raw metadata genre field into clean, deduplicated exact tags. */
 export function parseTags(raw: string | null | undefined): string[] {
   if (!raw) return []
   const out: string[] = []
@@ -48,7 +34,6 @@ export function parseTags(raw: string | null | undefined): string[] {
   return out
 }
 
-/** Expands exact tags into exact (1.0) + sub-word (SUBWORD_WEIGHT) weighted tokens. */
 export function buildTagInfo(raw: string | null | undefined): TagInfo {
   const exact = parseTags(raw)
   if (exact.length === 0) return { exact: [], tokens: [] }
@@ -69,7 +54,6 @@ export function buildTagInfo(raw: string | null | undefined): TagInfo {
   return { exact, tokens: [...weights.entries()] }
 }
 
-/** Formats a tag cleanly for UI labels (title case). */
 export function displayTag(tag: string): string {
   return tag.replace(/\b\w/g, (c) => c.toUpperCase())
 }

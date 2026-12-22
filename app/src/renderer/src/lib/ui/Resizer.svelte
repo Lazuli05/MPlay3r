@@ -1,7 +1,4 @@
 <script lang="ts">
-  // Resize handle for Now Playing parts, shown on hover. The cover scales
-  // squarely from its inner bottom corner; queue and lyrics resize height only
-  // from a vertical handle centred along their bottom edge. Double-click resets.
   import { tick, untrack } from 'svelte'
   import { settings } from '../state/settings.svelte'
 
@@ -10,13 +7,9 @@
 
   const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v))
 
-  // What is actually seen: for the cover that is the art, which stops growing
-  // once it fills its row's height even though its slot can keep widening.
   const target = (s: HTMLElement): HTMLElement => (part === 'cover' ? (s.querySelector<HTMLElement>('.cover-frame') ?? s) : s)
 
   let handle = $state<HTMLDivElement>()
-  // For the cover: sits on the inner bottom corner (bottom-left when the cover
-  // is on the right half of the window, clear of the right-edge dock).
   let corner = $state({ side: -6, bottom: -6, left: false })
   $effect(() => {
     const s = handle?.parentElement
@@ -53,9 +46,6 @@
     else settings.npLyricsH = h
   }
 
-  // The layout keeps parts inside the stage, so past some point a bigger value
-  // changes nothing. Each step is checked: once growing a value stops growing
-  // the part, that value becomes the most it can go to for this drag.
   let slot: HTMLElement | null = null
   let shown = { a: 0, b: 0, w: 0, h: 0 }
   let most = { a: Infinity, b: Infinity }
@@ -75,16 +65,13 @@
   }
   async function move(e: PointerEvent): Promise<void> {
     if (!start || !slot) return
-    // Dragging outward grows it, whichever corner the handle is on.
     const dx = (e.clientX - start.x) * (corner.left ? -1 : 1)
     const dy = e.clientY - start.y
     let a: number
     let b: number
     if (part === 'cover') {
-      // Centred both ways, so the corner moves half as far as the size grows.
       a = b = clamp(start.a * (1 + (dx + dy) / start.h), 0.5, 3)
     } else {
-      // Centred vertically: dragging the bottom edge moves half the height change.
       a = 1
       b = clamp(start.b * (1 + (2 * dy) / start.h), 0.4, 2.2)
     }
@@ -95,7 +82,6 @@
     await tick()
     if (mine !== step || !start) return
     const box = slot.getBoundingClientRect()
-    // Grew the value but not the part: hold it at the last value that did.
     const stuckA = part === 'cover' && a > shown.a && box.width <= shown.w + 0.5
     const stuckB = part !== 'cover' && b > shown.b && box.height <= shown.h + 0.5
     if (stuckA) most.a = shown.a
@@ -109,8 +95,6 @@
   const round = (v: number): number => Math.round(v * 100) / 100
 </script>
 
-<!-- While dragging the queue or lyrics, the box being set (the list inside
-     may fill it or not). -->
 {#if start && part !== 'cover'}<div class="np-outline" aria-hidden="true"></div>{/if}
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div

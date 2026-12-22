@@ -1,12 +1,7 @@
-// The Android app's bridge. Playback goes to the native Media3 player
-// (mobile/android/.../PlayerPlugin.java); the library is the phone's own
-// music (from Android's media index) plus any library servers the user
-// added; play counts, playlists and DJ history are kept on the phone.
-
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
-import { SPECTRUM_BANDS, type EngineInfo, type EngineStatus } from '@shared/engine'
-import { titleFromPath, type TrackMeta, parseLrc, type LyricLine } from '@shared/meta'
-import { EMPTY_LIBRARY, type LibAlbum, type LibrarySnapshot, type LibTrack, type PlayStat, type Playlist, type ScanProgress } from '@shared/library'
+import { IDLE_STATUS, SPECTRUM_BANDS, type EngineInfo, type EngineStatus } from '@shared/engine'
+import { blankMeta, readLyrics, titleFromPath, type TrackMeta } from '@shared/meta'
+import { EMPTY_LIBRARY, type LibrarySnapshot, type LibTrack, type PlayStat, type Playlist, type ScanProgress } from '@shared/library'
 import type { DjRequest, DjResult, DjStatus } from '@shared/dj'
 import { groupAlbums, idFor, sortAlbums, type IndexedTrack } from '@shared/group'
 import { cleanUrl, isRemotePath, probeServer, RemoteLibrary, splitRemotePath, type RemoteSource, type RemoteStatus } from '@shared/remote'
@@ -18,8 +13,6 @@ import { PhoneAnalysis } from './phoneAnalysis'
 export function isNativeApp(): boolean {
   return Capacitor.isNativePlatform()
 }
-
-// ---- native plugins ----
 
 interface QueueItem {
   id: string
@@ -63,8 +56,6 @@ interface MLibraryPlugin {
 const MPlayer = registerPlugin<MPlayerPlugin>('MPlayer')
 const MLibrary = registerPlugin<MLibraryPlugin>('MLibrary')
 
-// ---- storage on the phone ----
-
 const STORE = 'mplay3r.phone.v1'
 const PLAYS = 'mplay3r.plays.v1'
 const PLAYLISTS = 'mplay3r.playlists.v1'
@@ -74,13 +65,11 @@ const HISTORY_LIMIT = 4000
 interface Stored {
   phoneMusic: boolean
   remotes: RemoteSource[]
-  /** The app has asked once, on first launch, to read the phone's music. */
   asked?: boolean
 }
 
 interface HistoryEntry {
   path: string
-  /** ms since epoch */
   t: number
   skipped: boolean
 }
@@ -98,15 +87,12 @@ function save(key: string, value: unknown): void {
   try {
     localStorage.setItem(key, JSON.stringify(value))
   } catch {
-    // storage full: keep going without saving
   }
 }
 
-/** Folder name shown for the phone's own music. */
 export const PHONE_FOLDER = 'Phone storage'
 
 export function createMobileBridge(): Bridge {
-  // ---------------- library ----------------
   let stored: Stored = load<Stored>(STORE, { phoneMusic: true, remotes: [] })
   let plays: Record<string, PlayStat> = load(PLAYS, {})
   let playlists: Playlist[] = load(PLAYLISTS, [])
@@ -115,7 +101,7 @@ export function createMobileBridge(): Bridge {
   let phoneTracks: PhoneTrack[] = []
   const remotes = new Map<string, RemoteLibrary>(stored.remotes.map((r) => [r.id, new RemoteLibrary(r)]))
   let snap: LibrarySnapshot = EMPTY_LIBRARY
-  let progress: ScanProgress = { running: false, done: 0, total: 0, current: null }
+  let progress: ScanProgress = { running: false, done: 0, total: 0, changes: 0, current: null }
   const phoneByPath = new Map<string, PhoneTrack>()
   let trackByPath = new Map<string, LibTrack>()
   let trackPathById = new Map<string, string>()
@@ -139,16 +125,17 @@ export function createMobileBridge(): Bridge {
     progressListeners.forEach((l) => l(p))
   }
 
+  function remember(change: Partial<Stored>): void {
+    stored = { ...stored, ...change }
+    save(STORE, stored)
+  }
+
   function rebuild(): void {
-    const tracks: LibTrack[] = []
-    const albums: LibAlbum[] = []
     const local = phoneTracks.map((t): IndexedTrack => {
       const { mediaId: _m, uri: _u, mime: _mi, ...rest } = t
       return { ...rest, id: idFor(t.path) }
     })
-    const g = groupAlbums(local, '')
-    tracks.push(...g.tracks)
-    albums.push(...g.albums)
+    const { tracks, albums } = groupAlbums(local)
     for (const r of remotes.values()) {
       const rg = groupAlbums(r.tracks, r.scope)
       tracks.push(...rg.tracks)
@@ -176,8 +163,7 @@ export function createMobileBridge(): Bridge {
     }
     let { granted } = await MLibrary.permission()
     if (!granted && ask) {
-      stored = { ...stored, asked: true }
-      save(STORE, stored)
+      remember({ asked: true })
       granted = (await MLibrary.requestPermission()).granted
     }
     if (!granted) return
@@ -198,15 +184,14 @@ export function createMobileBridge(): Bridge {
   }
 
   async function scan(ask = false): Promise<void> {
-    setProgress({ running: true, done: 0, total: 0, current: null })
+    const before = snap
+    setProgress({ running: true, done: 0, total: 0, changes: 0, current: null })
     await Promise.all([scanPhone(ask), refreshRemotes()])
     rebuild()
-    setProgress({ running: false, done: 0, total: 0, current: null })
+    setProgress({ running: false, done: 0, total: 0, changes: before.scannedAt ? countChanges(before.tracks, snap.tracks) : 0, current: null })
     analysis.setTracks(phoneTracks.map((t) => ({ path: t.path, uri: t.uri, mtime: t.mtime, duration: t.duration })))
   }
 
-  // Remote libraries change rarely; look again every few minutes and when the app comes back.
-  // (Skipped while hidden: the visibilitychange handler below refreshes on return.)
   setInterval(() => {
     if (document.visibilityState !== 'visible') return
     void refreshRemotes().then((changed) => changed && rebuild())
@@ -237,18 +222,11 @@ export function createMobileBridge(): Bridge {
       title: t?.title ?? titleFromPath(path),
       artist: t?.artist ?? undefined,
       album: t?.album ?? undefined,
-      // Media3 reads covers embedded in phone files itself; remote ones it fetches.
       art: isRemotePath(path) ? artUrl(path, 640) : undefined
     }
   }
 
-  // ---------------- playback ----------------
-
-  const IDLE: EngineStatus = {
-    state: 'stopped', index: -1, path: null, positionSecs: 0, durationSecs: 0,
-    volume: 1, format: null, output: null, error: null
-  }
-  let native: EngineStatus = IDLE
+  let native: EngineStatus = IDLE_STATUS
   let nativeAt = performance.now()
   let lastCounted: string | null = null
   const statusListeners = new Set<(s: EngineStatus) => void>()
@@ -257,7 +235,6 @@ export function createMobileBridge(): Bridge {
   function onNativeStatus(s: EngineStatus): void {
     native = s
     nativeAt = performance.now()
-    // Count a play when a track becomes the one being heard.
     if (s.path !== lastCounted) {
       lastCounted = s.path
       if (s.path && s.state === 'playing') {
@@ -270,8 +247,6 @@ export function createMobileBridge(): Bridge {
     emitStatus()
   }
 
-  // The native side reports ~10 times a second; between reports the clock
-  // runs on here so progress bars and lyrics move smoothly.
   function emitStatus(): void {
     let s = native
     if (s.state === 'playing') {
@@ -280,7 +255,6 @@ export function createMobileBridge(): Bridge {
     }
     statusListeners.forEach((l) => l(s))
   }
-  // ~10 Hz is plenty for a progress bar; native reports keep the media session current.
   setInterval(() => {
     if (native.state === 'playing' && document.visibilityState === 'visible') emitStatus()
   }, 100)
@@ -300,14 +274,11 @@ export function createMobileBridge(): Bridge {
 
   const info: EngineInfo = { available: true, version: 'Media3', loadError: null }
 
-  // ---------------- DJ ----------------
-
   let catalogue: DjCatalogue | null = null
   let catalogueAnalysed = 0
   const djListeners = new Set<(s: DjStatus) => void>()
   const analysis = new PhoneAnalysis((st) => {
     djListeners.forEach((l) => l(djStatus()))
-    // Rebuild the DJ's catalogue once enough new tracks are analysed.
     if (catalogue && st.analysed - catalogueAnalysed >= Math.max(20, snap.tracks.length * 0.05)) catalogue = null
   })
 
@@ -349,8 +320,6 @@ export function createMobileBridge(): Bridge {
   async function context(hours: number) {
     return { catalogue: await ensureCatalogue(), recentHistoryPaths: recentHistory(hours), plays }
   }
-
-  // ---------------- the bridge ----------------
 
   const bridge: Bridge = {
     demo: false,
@@ -395,17 +364,14 @@ export function createMobileBridge(): Bridge {
     library: {
       get: async () => snap,
       progress: async () => progress,
-      // On the phone "adding a folder" means letting the app read its music.
       addFolder: async () => {
-        stored = { ...stored, phoneMusic: true }
-        save(STORE, stored)
+        remember({ phoneMusic: true })
         await scan(true)
         return true
       },
       removeFolder: async (folder) => {
         if (folder === PHONE_FOLDER) {
-          stored = { ...stored, phoneMusic: false }
-          save(STORE, stored)
+          remember({ phoneMusic: false })
           await scan()
         }
       },
@@ -431,8 +397,7 @@ export function createMobileBridge(): Bridge {
           const clean = cleanUrl(url)
           const info = await probeServer(clean, key.trim())
           const source: RemoteSource = { id: info.id, url: clean, key: key.trim(), name: info.name }
-          stored = { ...stored, remotes: [...stored.remotes.filter((r) => r.id !== info.id), source] }
-          save(STORE, stored)
+          remember({ remotes: [...stored.remotes.filter((r) => r.id !== info.id), source] })
           const lib = new RemoteLibrary(source)
           remotes.set(info.id, lib)
           await lib.refresh()
@@ -442,8 +407,7 @@ export function createMobileBridge(): Bridge {
         },
         remove: async (id) => {
           remotes.delete(id)
-          stored = { ...stored, remotes: stored.remotes.filter((r) => r.id !== id) }
-          save(STORE, stored)
+          remember({ remotes: stored.remotes.filter((r) => r.id !== id) })
           rebuild()
           emitRemotes()
         },
@@ -457,14 +421,13 @@ export function createMobileBridge(): Bridge {
         setPlaylists([...playlists, p])
         return p
       },
-      rename: async (id, name) => setPlaylists(playlists.map((p) => (p.id === id ? { ...p, name: name.trim() || p.name, updatedAt: Date.now() } : p))),
-      setPaths: async (id, paths) => setPlaylists(playlists.map((p) => (p.id === id ? { ...p, paths: [...paths], updatedAt: Date.now() } : p))),
+      rename: async (id, name) => editPlaylist(id, (p) => ({ name: name.trim() || p.name })),
+      setPaths: async (id, paths) => editPlaylist(id, () => ({ paths: [...paths] })),
       add: async (id, paths) =>
-        setPlaylists(playlists.map((p) => {
-          if (p.id !== id) return p
+        editPlaylist(id, (p) => {
           const have = new Set(p.paths)
-          return { ...p, paths: [...p.paths, ...paths.filter((x) => !have.has(x))], updatedAt: Date.now() }
-        })),
+          return { paths: [...p.paths, ...paths.filter((x) => !have.has(x))] }
+        }),
       remove: async (id) => setPlaylists(playlists.filter((p) => p.id !== id))
     },
     dj: {
@@ -497,7 +460,9 @@ export function createMobileBridge(): Bridge {
     playlistListeners.forEach((l) => l(playlists))
   }
 
-  // ---------------- track details ----------------
+  function editPlaylist(id: string, change: (p: Playlist) => Partial<Playlist>): void {
+    setPlaylists(playlists.map((p) => (p.id === id ? { ...p, ...change(p), updatedAt: Date.now() } : p)))
+  }
 
   const metaCache = new Map<string, TrackMeta>()
 
@@ -505,30 +470,14 @@ export function createMobileBridge(): Bridge {
     const hit = metaCache.get(path)
     if (hit) return hit
     const t = trackByPath.get(path)
-    const base: TrackMeta = {
-      path,
-      title: t?.title ?? titleFromPath(path),
-      artist: t?.artist ?? null,
-      album: t?.album ?? null,
-      albumArtist: t?.albumArtist ?? null,
-      year: t?.year ?? null,
-      trackNo: t?.trackNo ?? null,
-      cover: null,
-      syncedLyrics: null,
-      plainLyrics: null
-    }
-    let meta = base
+    let meta = blankMeta(path, t)
     const remote = remoteFor(path)
     if (remote) {
-      meta = await remote.meta(path, base)
+      meta = await remote.meta(path, meta)
     } else {
       const phone = phoneByPath.get(path)
       if (phone) {
-        meta = { ...base, cover: artUrl(path, 640) }
-        const lyrics = await embeddedLyrics(phone.uri)
-        meta.syncedLyrics = lyrics.synced
-        meta.plainLyrics = lyrics.plain
-        // A cover that doesn't load (no embedded art) is dropped so the UI shows its placeholder.
+        meta = { ...meta, cover: artUrl(path, 640), ...await embeddedLyrics(phone.uri) }
         if (!(await imageLoads(meta.cover!))) meta.cover = null
       }
     }
@@ -537,8 +486,6 @@ export function createMobileBridge(): Bridge {
     return meta
   }
 
-  // Start: read what's there, then keep the DJ's analysis going in the background.
-  // The first launch asks for the phone's music; later ones only ask from Settings.
   void scan(!stored.asked).then(() => analysis.scheduleStart())
 
   return bridge
@@ -553,32 +500,26 @@ function imageLoads(src: string): Promise<boolean> {
   })
 }
 
-/** Lyrics stored in a phone file's tags (sidecar .lrc files aren't readable on Android). */
-async function embeddedLyrics(uri: string): Promise<{ synced: LyricLine[] | null; plain: string | null }> {
-  const none = { synced: null, plain: null }
+function countChanges(before: LibTrack[], after: LibTrack[]): number {
+  const old = new Map(before.map((t) => [t.path, t.mtime]))
+  const kept = after.filter((t) => old.has(t.path))
+  return after.filter((t) => old.get(t.path) !== t.mtime).length + old.size - kept.length
+}
+
+async function embeddedLyrics(uri: string): Promise<ReturnType<typeof readLyrics>> {
   try {
     const { parseWebStream } = await import('music-metadata')
     const res = await fetch(Capacitor.convertFileSrc(uri))
-    if (!res.ok || !res.body) return none
+    if (!res.ok || !res.body) return readLyrics()
     const { common } = await parseWebStream(res.body, { mimeType: res.headers.get('content-type') ?? undefined }, {
       duration: false,
       skipCovers: true,
       skipPostHeaders: true
     })
     void res.body.cancel().catch(() => {})
-    for (const tag of common.lyrics ?? []) {
-      const synced = tag.syncText
-        .filter((l) => typeof l.timestamp === 'number')
-        .map((l) => ({ time: (l.timestamp as number) / 1000, text: l.text.trim() }))
-      if (synced.length > 0) return { synced: synced.sort((a, b) => a.time - b.time), plain: null }
-      if (tag.text) {
-        const parsed = parseLrc(tag.text)
-        if (parsed) return { synced: parsed, plain: null }
-        return { synced: null, plain: tag.text.trim() }
-      }
-    }
+    return readLyrics(common.lyrics)
   } catch (err) {
     console.warn('[phone] could not read lyrics', err)
   }
-  return none
+  return readLyrics()
 }

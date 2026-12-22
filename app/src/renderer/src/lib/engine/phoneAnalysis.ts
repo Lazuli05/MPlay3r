@@ -1,7 +1,3 @@
-// Background DJ analysis of songs stored on the phone. Songs from a library
-// server come with their features already worked out by the server.
-// Results are kept in IndexedDB, keyed by path and file time.
-
 import { Capacitor } from '@capacitor/core'
 import { DJ_VECTOR_LEN } from '@shared/dj'
 import type { DjFailedFile, DjStatus } from '@shared/dj'
@@ -25,11 +21,9 @@ interface StoredFeature {
   error: string | null
 }
 
-/** The analysis module sits beside index.html in the phone build. */
 const WASM_URL = new URL('djwasm.wasm', document.baseURI).href
 const DB = 'mplay3r'
 const STORE = 'features'
-/** Songs longer than this are skipped (the whole file is read into memory). */
 const MAX_BYTES = 200 * 1024 * 1024
 
 function openDb(): Promise<IDBDatabase> {
@@ -81,7 +75,6 @@ export class PhoneAnalysis {
       .map((s) => s.path)
   }
 
-  /** Moves these songs (the queue, a seed album) to the front. */
   prioritise(paths: string[]): void {
     const wanted = new Set(paths)
     const first = this.queue.filter((p) => wanted.has(p))
@@ -117,7 +110,6 @@ export class PhoneAnalysis {
     this.onStatus(this.status())
   }
 
-  /** Starts a little after launch, so the first screen isn't competing with it. */
   scheduleStart(): void {
     if (this.startTimer) return
     this.startTimer = setTimeout(() => void this.start(false), 15_000)
@@ -137,7 +129,6 @@ export class PhoneAnalysis {
     this.emit()
     try {
       while (this.queue.length > 0 && !this.paused) {
-        // The page is frozen in the background anyway; wait to be seen again.
         if (document.visibilityState !== 'visible') {
           await new Promise((r) => setTimeout(r, 2000))
           continue
@@ -152,7 +143,6 @@ export class PhoneAnalysis {
         if (result.error) this.failed.push({ path, error: result.error })
         this.current = null
         this.emit()
-        // Leave the phone some breathing room between songs.
         await new Promise((r) => setTimeout(r, 250))
       }
     } finally {

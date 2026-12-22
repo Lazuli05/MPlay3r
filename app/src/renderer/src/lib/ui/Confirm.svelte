@@ -1,20 +1,15 @@
 <script lang="ts" module>
-  // A styled yes/no dialog in place of the browser's plain confirm().
-  // One at a time; `await ask({...})` from anywhere resolves true on OK.
   export interface ConfirmOptions {
     title: string
     message?: string
-    /** The OK button's label, e.g. "Delete". */
     confirm?: string
     cancel?: string
-    /** Red OK button, for things that can't be undone. */
     danger?: boolean
   }
 
   let current = $state<(ConfirmOptions & { resolve: (ok: boolean) => void }) | null>(null)
 
   export function ask(options: ConfirmOptions): Promise<boolean> {
-    // A dialog already open counts as cancelled.
     current?.resolve(false)
     return new Promise((resolve) => {
       current = { ...options, resolve }
@@ -33,7 +28,6 @@
     c?.resolve(ok)
   }
 
-  // Enter confirms straight away, as the old dialog did.
   $effect(() => {
     if (current && okButton) okButton.focus()
   })
@@ -79,7 +73,6 @@
     background: rgba(8, 6, 14, 0.42);
   }
   .confirm {
-    /* Themes give .surface position: relative; a dialog must float. */
     position: fixed !important;
     z-index: 101;
     left: 50%;
@@ -88,7 +81,6 @@
     width: min(420px, calc(100vw - 32px));
     padding: 22px 22px 18px;
     border-radius: 22px;
-    /* Smoked glass like the menus: dark whatever the album colour. */
     color: #fff;
     background: linear-gradient(135deg, rgba(28, 26, 38, 0.86), rgba(18, 16, 26, 0.8));
     backdrop-filter: blur(26px) saturate(150%);

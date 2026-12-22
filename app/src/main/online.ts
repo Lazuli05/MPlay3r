@@ -7,8 +7,6 @@ import { app, ipcMain, net } from 'electron'
 import type { Library } from './library'
 import { cleanProgress, type DownloadProgress } from '@shared/online'
 
-// One private Windows pipe per player. No web-host RPC or renderer access to
-// Tagger credentials, file paths, process arguments or arbitrary Tagger APIs.
 let connection: Promise<Socket> | undefined
 let sequence = 0
 const pending = new Map<number, {
@@ -101,8 +99,7 @@ export function registerOnline(library: Library): void {
     if (typeof folder !== 'string' || !folder) throw new Error('Missing Tagger library folder')
     if (last) report({ ...last, phase: 'adding', tracks: last.tracks.map(t => ({ ...t, state: 'tagged', pct: 100 })) })
     library.relocateTracks(moved, previous)
-    if (library.snapshot().folders.some(f => folder === f || folder.startsWith(f + '\\'))) await library.scan()
-    else await library.addFolder(folder)
+    await library.addFolder(folder)
   })
   app.once('will-quit', () => { void connection?.then(socket => socket.end(), () => {}) })
 }

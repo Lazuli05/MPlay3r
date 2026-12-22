@@ -1,6 +1,3 @@
-// An image address that only changes once the new image has loaded, so a
-// cross-fade never fades in a half-drawn or blank picture.
-
 export function decoded(get: () => string | null): { readonly current: string | null } {
   let shown = $state<string | null>(get())
   $effect(() => {
@@ -12,7 +9,6 @@ export function decoded(get: () => string | null): { readonly current: string | 
     let live = true
     const img = new Image()
     img.src = src
-    // A broken image still switches, so the old cover doesn't linger.
     img.decode().catch(() => {}).then(() => {
       if (live) shown = src
     })
@@ -27,11 +23,6 @@ export function decoded(get: () => string | null): { readonly current: string | 
   }
 }
 
-/**
- * Like decoded(), but the address shown is a tiny copy of the image (longest
- * side getSize() px). For heavily blurred art, where the full picture would only
- * cost GPU memory.
- */
 export function shrunk(get: () => string | null, getSize: () => number): { readonly current: string | null } {
   let shown = $state<string | null>(null)
   $effect(() => {

@@ -1,5 +1,4 @@
 <script lang="ts">
-  // The Now Playing toggles, docked on the right like the menu on the left.
   import { settings } from '../state/settings.svelte'
   import { theme } from '../themes/theme.svelte'
   import Icon, { type IconName } from '../ui/Icon.svelte'
@@ -15,7 +14,6 @@
   ]
 </script>
 
-<!-- Only pops out; it has no pin. -->
 <Dock side="right" label="Now Playing panels" pinnable={false}>
   {#each ITEMS as item (item.key)}
     {@const on = settings[item.key]}

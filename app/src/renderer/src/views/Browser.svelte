@@ -1,6 +1,4 @@
 <script lang="ts">
-  // The album browser: Albums / Playlists / All, search, sort, the album wall
-  // (or an open album or playlist), and the resizable player panel.
   import { browse, SORTS, PANEL_MIN, type BrowseTab, type SortKey } from '../lib/state/browse.svelte'
   import { library } from '../lib/state/library.svelte'
   import { settings } from '../lib/state/settings.svelte'
@@ -9,13 +7,11 @@
   import DownloadCard from '../lib/browse/DownloadCard.svelte'
   import { downloads } from '../lib/state/downloads.svelte'
   import { daylists, type Daylist } from '../lib/state/daylists.svelte'
-  import { player } from '../lib/state/player.svelte'
-  import { ask } from '../lib/ui/Confirm.svelte'
   import Dice from '../lib/browse/Dice.svelte'
   import Detail from '../lib/browse/Detail.svelte'
   import SearchResults from '../lib/browse/SearchResults.svelte'
   import { openMenu } from '../lib/browse/Menu.svelte'
-  import { queueItems } from '../lib/browse/trackMenu'
+  import { confirmDelete, queueItems } from '../lib/browse/trackMenu'
   import PlayerPanel from '../lib/shell/PlayerPanel.svelte'
   import Page from './Page.svelte'
 
@@ -25,34 +21,26 @@
     { id: 'all', label: 'All' }
   ]
 
+  function showTab(tab: BrowseTab): void {
+    browse.show(tab)
+    // Keeps the sidebar on the same page. It has no "All", so that leaves it where it is.
+    if (tab !== 'all') settings.view = tab
+  }
+
   let splitWidth = $state(0)
-  /** The panel may take up to a third of the space; too narrow a window hides it. */
   const maxPanel = $derived(Math.floor(splitWidth / 3))
   const panelFits = $derived(maxPanel >= PANEL_MIN)
-  /** Pinned open beside the albums (it can also peek over them). */
   const panelShown = $derived(browse.panelOpen && panelFits)
 
   const sortLabel = $derived(SORTS.find((s) => s.id === browse.sort)?.label ?? '')
   const randomLabel = $derived(browse.tab === 'albums' ? 'Random album' : browse.tab === 'playlists' ? 'Random playlist' : 'Surprise me')
-  const playablePlaylists = $derived(library.playlists.filter((p) => library.playlistTracks(p).length > 0))
-  /** Song lists Random playlist picks from: your playlists and the daylists. */
   const playableLists = $derived([
-    ...playablePlaylists.map((p) => ({
-      paths: library.playlistTracks(p).map((t) => t.path),
-      origin: { kind: 'playlist', id: p.id } as const
-    })),
-    ...daylists.lists
-      .map((d) => ({
-        paths: daylists.tracks(d).map((t) => t.path),
-        origin: { kind: 'daylist', id: d.id } as const
-      }))
-      .filter((l) => l.paths.length > 0)
+    ...library.playlists.filter((p) => library.playlistTracks(p).length > 0).map((p) => () => library.playPlaylist(p)),
+    ...daylists.lists.filter((d) => daylists.tracks(d).length > 0).map((d) => () => daylists.play(d))
   ])
-  const canRandom = $derived(
-    browse.tab === 'albums' ? library.snap.albums.length > 0
-      : browse.tab === 'playlists' ? playableLists.length > 0
-        : library.snap.albums.length + playableLists.length > 0
-  )
+  const randomAlbums = $derived(browse.tab === 'playlists' ? 0 : library.snap.albums.length)
+  const randomLists = $derived(browse.tab === 'albums' ? 0 : playableLists.length)
+  const canRandom = $derived(randomAlbums + randomLists > 0)
   const empty = $derived(library.loaded && library.snap.folders.length === 0)
 
   function sortMenu(e: MouseEvent): void {
@@ -68,22 +56,8 @@
 
   function random(): void {
     if (!canRandom) return
-    if (browse.tab === 'albums') library.playRandomAlbum()
-    else if (browse.tab === 'playlists') playRandomList()
-    else {
-      const albums = library.snap.albums.length
-      const lists = playableLists.length
-      if (albums + lists === 0) return
-      if (Math.random() * (albums + lists) < albums) library.playRandomAlbum()
-      else playRandomList()
-    }
-  }
-
-  function playRandomList(): void {
-    const lists = playableLists
-    if (!lists.length) return
-    const pick = lists[Math.floor(Math.random() * lists.length)]
-    player.playPaths(pick.paths, 0, true, true, pick.origin)
+    if (Math.random() * (randomAlbums + randomLists) < randomAlbums) library.playRandomAlbum()
+    else playableLists[Math.floor(Math.random() * playableLists.length)]()
   }
 
   async function newPlaylist(): Promise<void> {
@@ -107,10 +81,7 @@
         {
           label: 'Delete playlist',
           danger: true,
-          action: async () => {
-            const ok = await ask({ title: `Delete "${p.name}"?`, message: 'The songs stay in your library.', confirm: 'Delete', danger: true })
-            if (ok) void library.deletePlaylist(p.id)
-          }
+          action: () => void confirmDelete(p)
         }
       ])
     } else {
@@ -138,23 +109,19 @@
   let wallScroll = 0
   let prevDetailKey: string | null = null
 
-  // Reset scroll to the top whenever an album/playlist opens or changes, and
-  // restore the wall's scroll position when returning to the list.
+  const detailKey = $derived(browse.detail ? `${browse.detail.kind}:${browse.detail.id}` : null)
   $effect.pre(() => {
-    const detailKey = browse.detail ? `${browse.detail.kind}:${browse.detail.id}` : null
     if (prevDetailKey === null && detailKey !== null && pageEl) {
       wallScroll = pageEl.scrollTop
     }
   })
   $effect(() => {
-    const detailKey = browse.detail ? `${browse.detail.kind}:${browse.detail.id}` : null
     if (detailKey === prevDetailKey) return
     prevDetailKey = detailKey
     if (!pageEl) return
     pageEl.scrollTop = detailKey !== null ? 0 : wallScroll
   })
 
-  // Album size: the slider, or the small and big icons beside it in steps.
   const SIZE_MIN = 110
   const SIZE_MAX = 340
   function sizeStep(dir: 1 | -1): void {
@@ -189,7 +156,7 @@
                 class:on={browse.tab === t.id}
                 role="tab"
                 aria-selected={browse.tab === t.id}
-                onclick={() => browse.show(t.id)}>{t.label}</button
+                onclick={() => showTab(t.id)}>{t.label}</button
               >
             {/each}
           </div>
@@ -219,7 +186,6 @@
             {/if}
           </label>
           <div class="head-tools">
-          <!-- Album size: smaller shows more at once, larger shows the covers big. -->
           <div class="card-size">
             <button class="size-step" onclick={() => sizeStep(-1)} aria-label="Smaller albums" title="Smaller"><Icon name="albums" size={13} /></button>
             <input type="range" min={SIZE_MIN} max={SIZE_MAX} step="2" bind:value={browse.cardSize} aria-label="Album size" title="Album size" />
@@ -305,8 +271,6 @@
   .browser-split > :global(.player-panel) {
     margin: 12px 14px 12px 0;
   }
-  /* The controls float over the albums as they scroll by, just below the
-     faded top of the scroll area. */
   .browse-head {
     position: sticky;
     top: 0;
@@ -335,7 +299,6 @@
     border: none;
     outline: none;
   }
-  /* Our own round clear button replaces the browser's tiny one. */
   .search input::-webkit-search-cancel-button {
     display: none;
   }
@@ -355,7 +318,6 @@
     cursor: pointer;
     transition: background 0.15s ease;
   }
-  /* A bigger invisible target around the circle. */
   .search-clear::before {
     content: '';
     position: absolute;
@@ -364,8 +326,6 @@
   .search-clear:hover {
     background: color-mix(in srgb, var(--ink) 28%, transparent);
   }
-  /* The size slider and sort button sit at the right end of the bar. */
-  /* Slides left out of the side player's way while it pops out (--panel-peek-head). */
   .head-tools {
     margin-left: auto;
     display: flex;

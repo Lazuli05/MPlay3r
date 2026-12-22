@@ -1,7 +1,4 @@
 <script lang="ts">
-  // Places named slots on a CSS grid described by the theme. A slot whose
-  // name is not in the grid's areas is simply not rendered, so a theme hides
-  // a module by leaving it out.
   import type { Snippet } from 'svelte'
   import type { GridSpec, ResponsiveGrid } from '../themes/types'
 
@@ -63,8 +60,6 @@
     min-height: 0;
     display: flex;
   }
-  /* The transport sits above its neighbours, so the DJ button's slide-out
-     covers the beat meter and song info instead of showing under them. */
   .layout > :global(.slot-transport) {
     position: relative;
     z-index: 3;

@@ -1,7 +1,4 @@
 <script lang="ts">
-  // "Recommended songs" under a playlist: songs that would fit, from the DJ's
-  // recommender seeded with the playlist (the newest additions count most).
-  // Adding one swaps in a fresh pick; Refresh replaces the lot.
   import { untrack } from 'svelte'
   import type { LibTrack, Playlist } from '@shared/library'
   import { bridge } from '../engine/bridge'
@@ -16,7 +13,6 @@
   let { playlist }: { playlist: Playlist } = $props()
 
   const SHOWN = 8
-  /** The newest songs this many deep seed the picks. */
   const SEED_DEPTH = 12
 
   interface Suggestion {
@@ -26,9 +22,7 @@
 
   let list = $state<Suggestion[]>([])
   let loading = $state(false)
-  /** Songs passed over by Refresh, so the next batch shows others. */
   let passed = new Set<string>()
-  /** Bumped whenever an older request's answer should be ignored. */
   let generation = 0
 
   async function fetchPicks(count: number, extraExclude: string[] = []): Promise<Suggestion[]> {
@@ -76,15 +70,11 @@
     await library.addToPlaylist(playlist.id, [s.track.path])
   }
 
-  // A new playlist opened: start over. Songs added from anywhere else top the
-  // list up instead of replacing it, so the rest stay where they are.
   let shownFor: string | null = null
   let lastCount = -1
   $effect(() => {
     const id = playlist.id
     const count = playlist.paths.length
-    // Only the playlist drives this; the list it rewrites must not re-run it
-    // (that would cancel the pending top-up).
     return untrack(() => follow(id, count))
   })
 
@@ -103,8 +93,6 @@
       return
     }
     if (!grew) return
-    // Drop picks the playlist now has, and fill back up after a short pause
-    // (adding several in a row fetches once).
     const have = new Set(playlist.paths)
     list = list.filter((s) => !have.has(s.track.path))
     const gen = generation

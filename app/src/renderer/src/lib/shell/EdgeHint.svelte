@@ -1,6 +1,4 @@
 <script lang="ts">
-  // A faint chevron at the middle of a screen edge, pointing in: there is
-  // something to pop out here. Fades away while that pop-out is open.
   let { side, hidden = false }: { side: 'left' | 'right'; hidden?: boolean } = $props()
 </script>
 

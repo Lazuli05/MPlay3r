@@ -1,6 +1,3 @@
-// Svelte action: the element leans slightly toward the mouse while hovered,
-// like a card held in the hand. Off for people who ask for reduced motion.
-
 import { settings } from '../state/settings.svelte'
 
 export type TiltOptions = number | { max?: number; onTilt?: (rx: number, ry: number, active: boolean) => void }

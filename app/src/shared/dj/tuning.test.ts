@@ -11,7 +11,6 @@ describe('DJ tuning', () => {
   })
 
   it('whitening counts two copies of a feature once', () => {
-    // Two perfectly correlated features and one independent one.
     const rows = Array.from({ length: 400 }, (_, i) => {
       const a = Math.sin(i * 1.3), c = Math.cos(i * 0.7)
       return [a, a, c]
@@ -21,7 +20,6 @@ describe('DJ tuning', () => {
     const w = zcaMatrix(cov, 3, rows.length)
     const out = rows.map(r => [0, 1, 2].map(i => w[i * 3] * r[0] + w[i * 3 + 1] * r[1] + w[i * 3 + 2] * r[2]))
     const energy = (k: number) => out.reduce((s, r) => s + r[k] * r[k], 0)
-    // The duplicated pair together carries about as much as the single feature.
     expect((energy(0) + energy(1)) / energy(2)).toBeGreaterThan(0.7)
     expect((energy(0) + energy(1)) / energy(2)).toBeLessThan(1.4)
   })
@@ -34,8 +32,6 @@ describe('DJ tuning', () => {
   })
 
   it('weights change what gets picked', () => {
-    // Seed: tag "a" with sound X at 120 BPM. Candidates: same tag but other
-    // sound, or other tag with the same sound.
     const vector = (dir: number, bpm: number) => {
       const v = Array(DJ_VECTOR_LEN).fill(0).map((_, i) => (i < DJ_SOUND_DIMS ? Math.sin(i * (dir + 1)) : 0))
       v[DJ_TEMPO_BPM] = bpm

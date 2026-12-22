@@ -1,7 +1,3 @@
-// Rebuilds each Rust native crate (engine/, dj/) only when its sources are
-// newer than the built .node file, so app-only builds skip slow Rust links.
-// Run: node scripts/engine-if-changed.mjs
-
 import { execSync } from 'node:child_process'
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'

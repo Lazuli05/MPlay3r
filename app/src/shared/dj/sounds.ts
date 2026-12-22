@@ -1,9 +1,6 @@
 import { DJ_VECTOR_LEN as D } from '../dj'
 import type { CatalogueTrack } from './recommend'
 
-// Rank in this library to avoid assuming a fixed mastering level or genre.
-// Scale by typical within-album variation, keeping intensity separate from
-// dynamic contrast (a track with quiet breaks can still be very intense).
 export interface Motion { intensity: number; contrast: number }
 
 export function calibrateMotion(tracks: CatalogueTrack[], features: (Float32Array | number[] | null)[],
@@ -36,7 +33,6 @@ export function calibrateMotion(tracks: CatalogueTrack[], features: (Float32Arra
       g.mean += delta / ++g.n
       residual += delta * (values[i]-g.mean)
     }
-    // Pool with a library-wide estimate for tiny or singles-only collections.
     const df = ids.length-groups.size
     const prior = Math.sqrt(ids.length)
     const variance = values.reduce((n,x) => n+(x-.5)**2,0)/Math.max(1,ids.length)
@@ -48,7 +44,6 @@ export function calibrateMotion(tracks: CatalogueTrack[], features: (Float32Arra
 
 export function continuity(a: Motion | null, b: Motion | null): number {
   if (!a || !b) return 1
-  // Two independent draws from a common album have twice its variance.
   return Math.exp(-((a.intensity-b.intensity)**2 + (a.contrast-b.contrast)**2)/4)
 }
 
@@ -57,11 +52,8 @@ export interface GenreSound {
   albums: number
   songs: number
   direction: Float32Array
-  // Excess cross-album similarity above the library baseline.
   cohesion: number
-  // Estimated fraction of centroid power that persists across albums.
   confidence: number
-  // Scale for metadata, reverting to ordinary tag matching without evidence.
   weight: number
 }
 
@@ -81,8 +73,6 @@ function normalize(v: Float32Array): number {
   return power
 }
 
-// Average cosine between tracks from DISTINCT albums, giving each album
-// equal weight. Squaring the sum removes the need for a quadratic pair loop.
 function population(indices: Iterable<number>, tracks: CatalogueTrack[], audio: Float32Array) {
   const groups = new Map<string, { sum: Float32Array; n: number; intensity: number; contrast: number }>()
   let songs = 0
@@ -123,7 +113,6 @@ export function learnSounds(tracks: CatalogueTrack[], audio: Float32Array, bucke
     const baseline = library.pair
     const excess = albums > 1 ? Math.max(0, pair - baseline) : 0
     const cohesion = Math.min(1, excess / Math.max(1e-8, 1-baseline))
-    // Attenuate small samples even if their albums are nearly identical.
     const support = albums > 1 ? (albums-1)/albums : 0
     const confidence = support * Math.min(1, excess / Math.max(1e-8, power-baseline))
     const weight = 1 - support * (1 - Math.sqrt(cohesion))
@@ -132,8 +121,6 @@ export function learnSounds(tracks: CatalogueTrack[], audio: Float32Array, bucke
   return sounds
 }
 
-// Pool all tags on a song once when building the catalogue. The session uses
-// the same operation with seed and recent-play weights.
 export type SoundMix = Pick<GenreSound, 'motion' | 'direction' | 'weight' | 'confidence'>
 export function mixSounds(items: [SoundMix, number][]): SoundMix | null {
   if (!items.length) return null
@@ -157,8 +144,6 @@ export function mixSounds(items: [SoundMix, number][]): SoundMix | null {
   return { motion: confidence ? motion : null, direction, weight: weight / total, confidence: power > 1e-12 ? Math.min(confidence, Math.sqrt(power)) / total : 0 }
 }
 
-// Blend learned acoustic proximity into tag co-occurrence. No similarity
-// boost from an unsupported tag, including a single multi-track album.
 export function soundLink(a: SoundMix, b: SoundMix, prior: number): number {
   const trust = Math.sqrt(a.confidence * b.confidence)
   const acoustic = (1 + dot(a.direction, b.direction)) / 2

@@ -1,12 +1,13 @@
 import { DJ_SOUND_DIMS as S, DJ_VECTOR_LEN as D } from '../dj'
+import type { Mood } from './mood'
 import type { DjCatalogue } from './recommend'
 
 export interface MapTrack {
   path: string
   albumId: string
   tags: string[]
-  /** The DJ's normalized, whitened sound vector (first DJ_SOUND_DIMS entries used). */
   sound: number[] | null
+  mood?: Mood | null
 }
 
 export function mapTracks(cat: DjCatalogue): MapTrack[] {
@@ -15,7 +16,8 @@ export function mapTracks(cat: DjCatalogue): MapTrack[] {
     const vector = t.hasDsp ? cat.dspFlat.subarray(offset, offset + S) : null
     return {
       path: t.path, albumId: t.albumId, tags: t.exactTags,
-      sound: vector?.some(v => v !== 0) ? Array.from(vector) : null
+      sound: vector?.some(v => v !== 0) ? Array.from(vector) : null,
+      mood: t.mood
     }
   })
 }
@@ -45,26 +47,18 @@ function valid(t: MapTrack): t is MapTrack & { sound: number[] } {
   return !!t.sound && t.sound.length >= S && t.sound.slice(0, S).every(Number.isFinite)
 }
 
-/**
- * t-SNE: places points so each one's nearest neighbours in the full sound
- * space stay its neighbours on the map. Distances between far-apart clusters
- * mean little; closeness within a cluster is what it preserves. Seeded, so
- * the same library always gives the same map.
- */
 export function layout(vectors: number[][], perplexity = 12): Point[] {
   const n = vectors.length
   if (n === 0) return []
   if (n === 1) return [{ x: 0.5, y: 0.5 }]
   if (n === 2) return [{ x: 0, y: 0.5 }, { x: 1, y: 0.5 }]
 
-  // Squared distances between unit vectors: 2 - 2 cos.
   const d2 = new Float64Array(n * n)
   for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) {
     const d = Math.max(0, 2 - 2 * dot(vectors[a], vectors[b]))
     d2[a * n + b] = d2[b * n + a] = d
   }
 
-  // Conditional probabilities with a per-point width that gives the perplexity.
   const perp = Math.min(perplexity, (n - 1) / 3)
   const target = Math.log(perp)
   const P = new Float64Array(n * n)
@@ -92,7 +86,6 @@ export function layout(vectors: number[][], perplexity = 12): Point[] {
     P[a * n + b] = P[b * n + a] = p
   }
 
-  // Seeded small random start.
   let seed = 0x9e3779b9
   const rand = () => {
     seed = (seed + 0x6d2b79f5) >>> 0
@@ -105,8 +98,6 @@ export function layout(vectors: number[][], perplexity = 12): Point[] {
   const velocity = new Float64Array(2 * n)
   const gains = new Float64Array(2 * n).fill(1)
   const iterations = n > 1500 ? 300 : 600
-  // Learning rate n / exaggeration (Belkina et al. 2019): stable for a dozen
-  // albums and for thousands.
   const rate = Math.max(1, n / 12)
   const num = new Float64Array(n * n)
   const grad = new Float64Array(2 * n)
@@ -142,8 +133,6 @@ export function layout(vectors: number[][], perplexity = 12): Point[] {
   return Array.from({ length: n }, (_, a) => ({ x: y[2 * a], y: y[2 * a + 1] }))
 }
 
-// Scale to 0..1, letting the outer 2% overhang so one odd album can't squeeze
-// everything else into a corner.
 function fit(points: Point[]): void {
   if (!points.length) return
   for (const key of ['x', 'y'] as const) {
@@ -154,11 +143,6 @@ function fit(points: Point[]): void {
   }
 }
 
-/**
- * Albums are laid out by t-SNE from their average sound. A song sits among the albums
- * that sound most like it (its own album usually first). A genre sits at the
- * mean of its mapped songs. Unanalysed songs count towards totals only.
- */
 export function musicMap(rows: MapTrack[]): Record<Layer, Entry[]> {
   const songs = rows.filter(valid)
   const albumIds: string[] = []

@@ -1,6 +1,3 @@
-// Runs the DJ's audio analysis (Rust, compiled to WebAssembly: mobile/djwasm)
-// off the main thread. Receives a whole audio file, answers with its features.
-
 import { DJ_VECTOR_LEN as D } from '@shared/dj'
 
 interface Exports {

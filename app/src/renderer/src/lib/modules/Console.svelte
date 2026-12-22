@@ -1,5 +1,4 @@
 <script lang="ts">
-  // The control bar. Its inner arrangement comes from the theme too.
   import { player } from '../state/player.svelte'
   import { settings } from '../state/settings.svelte'
   import { theme } from '../themes/theme.svelte'
@@ -14,12 +13,10 @@
   import { browse } from '../state/browse.svelte'
   import { openCurrentTrackMenu } from '../browse/trackMenu'
 
-  /** Another arrangement than the theme's main console (the side panel uses this). */
   let { grid }: { grid?: ResponsiveGrid } = $props()
 
   const cover = $derived(player.meta?.cover ?? null)
 
-  // The last known format, kept while the next song is still opening.
   let shownQuality = $state('')
   $effect(() => {
     if (player.quality) shownQuality = player.quality
@@ -35,7 +32,6 @@
         : 'Show Now Playing'
   )
 
-  /** Cycles: Now Playing → current track's album → album list → Now Playing. */
   function artClick(): void {
     if (settings.view === 'now-playing') {
       const albumId = player.status.path ? library.trackByPath.get(player.status.path)?.albumId : undefined
@@ -51,7 +47,6 @@
     }
     settings.view = 'now-playing'
   }
-  /** Meters in the bar (they can show above the visualizer instead). */
   const showBeat = $derived(settings.showBeat && theme.beatInBar)
 </script>
 
@@ -84,7 +79,6 @@
   </button>
 {/snippet}
 
-<!-- Grouped sides, so the middle (time bar and buttons) stays centred. -->
 {#snippet left()}
   <div class="c-side c-left">
     <div class="c-art">{@render art()}</div>
@@ -95,8 +89,6 @@
   <div class="c-side c-right">
     <div class="c-vol">
       {@render volume()}
-      <!-- Always takes its space: between songs the format is briefly unknown, and
-           the badge dropping out would make the whole bar shrink for a moment. -->
       <span class="quality" class:quality-idle={!player.hasTrack || !shownQuality}>{shownQuality || 'FLAC'}</span>
     </div>
   </div>
@@ -149,7 +141,6 @@
   .c-right {
     justify-content: flex-end;
   }
-  /* The knob with the audio format under it. */
   .c-vol {
     flex: 0 1 auto;
     min-width: 0;

@@ -7,9 +7,6 @@
   const duration = $derived(player.status.durationSecs)
   const position = $derived(dragging ?? player.status.positionSecs)
   let trackWidth = $state(0)
-  // Snapped to whole device pixels: the fill only changes (and the window only
-  // redraws) when the bar visibly moves, a few times a second, not on every
-  // status update.
   const ratio = $derived.by(() => {
     const r = duration > 0 ? Math.min(1, position / duration) : 0
     const px = trackWidth * (window.devicePixelRatio || 1)

@@ -1,6 +1,3 @@
-// Synchronously consumes any <meta name="muq-handoff"> payload injected by the
-// local browser host before Svelte state singletons read localStorage.
-
 import type { HandoffState } from '@shared/handoff'
 
 const SYNC_KEYS = ['muq.settings.v1', 'muq.browse.v1', 'muq.daylists.v1'] as const
@@ -13,7 +10,6 @@ export function applyHandoffStorage(storage?: Record<string, string | null>): vo
       try {
         localStorage.setItem(key, val)
       } catch {
-        // storage unavailable
       }
     }
   }
@@ -59,12 +55,10 @@ function readMetaHandoff(): HandoffState | null {
   }
 }
 
-/** One-shot handoff decoded at module load time (before settings/browse/player boot). */
 export const initialHandoff: HandoffState | null = readMetaHandoff()
 
 let appHandoffPromise: Promise<HandoffState | null> | null = null
 
-/** Fetches the Electron app's pending return-from-browser handoff once and shares the result. */
 export function takeAppHandoff(fetcher: () => Promise<HandoffState | null>): Promise<HandoffState | null> {
   appHandoffPromise ??= fetcher().catch(() => null)
   return appHandoffPromise

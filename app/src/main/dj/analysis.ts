@@ -1,24 +1,22 @@
-// Keeps music.db in step with the player's JSON library and manages background
-// DSP analysis (delayed startup, rescan auto-pause, prioritisation, quit cleanup).
-
 import { EventEmitter } from 'node:events'
 import type { DjFailedFile, DjStatus } from '@shared/dj'
-import type { LibrarySnapshot, ScanProgress } from '@shared/library'
+import type { ScanProgress } from '@shared/library'
 import type { Library } from '../library'
 import { isRemotePath } from '@shared/remote'
 import type { NativeAnalyzer, NativeDj, NativeFeatureRow, NativeTrackRow } from './native'
 
 const STARTUP_DELAY_MS = 10_000
+const pathKey = (path: string): string => path.replace(/\//g, '\\').toLowerCase()
 
 export class DjAnalysis extends EventEmitter {
   private analyzer: NativeAnalyzer | null = null
   private features: NativeFeatureRow[] = []
   private featureByPath = new Map<string, NativeFeatureRow>()
-  private running = false
+  running = false
   private userPaused = false
   private scanPaused = false
   private current: string | null = null
-  private startTimer: NodeJS.Timeout | null = null
+  private startTimer: NodeJS.Timeout | undefined
   private started = false
   private syncing = false
   private resyncNeeded = false
@@ -34,21 +32,17 @@ export class DjAnalysis extends EventEmitter {
     super()
   }
 
-  /** Opens/migrates music.db, loads cached features immediately, and wires library events. */
   async init(): Promise<void> {
-    if (!this.native.available) {
-      this.emitStatus()
-      return
-    }
+    if (!this.native.available) return
     try {
       this.native.openDb(this.dbPath)
-      await this.syncFromLibrary(this.library.snapshot())
+      await this.syncFromLibrary()
       await this.reloadFeatures()
     } catch (err) {
       console.warn('[dj] init failed', err)
     }
 
-    this.analyzer = this.native.createAnalyzer(this.dbPath, 0)
+    this.analyzer = this.native.createAnalyzer(this.dbPath)
     this.analyzer.onProgress((p) => {
       if (this.closed) return
       this.running = !p.finished
@@ -63,59 +57,46 @@ export class DjAnalysis extends EventEmitter {
       })
     })
 
-    this.library.on('changed', (snap: LibrarySnapshot) => {
-      void this.onLibraryChanged(snap)
-    })
-    this.library.on('progress', (p: ScanProgress) => {
-      this.onScanProgress(p)
-    })
-
+    this.library.on('changed', () => void this.onLibraryChanged())
+    this.library.on('progress', (p: ScanProgress) => this.onScanProgress(p))
     this.emitStatus()
   }
 
-  /** Schedules background analysis to begin 10 s after the window is shown. */
   scheduleStart(): void {
-    if (!this.native.available || this.started || this.closed) return
-    if (this.startTimer) clearTimeout(this.startTimer)
+    if (!this.analyzer || this.started || this.closed) return
+    clearTimeout(this.startTimer)
     this.startTimer = setTimeout(() => {
-      this.startTimer = null
       this.started = true
       void this.enqueuePending()
     }, STARTUP_DELAY_MS)
   }
 
-  private async onLibraryChanged(snap: LibrarySnapshot): Promise<void> {
-    if (!this.native.available || this.closed) return
-    await this.syncFromLibrary(snap)
+  private async onLibraryChanged(): Promise<void> {
+    if (this.closed) return
+    await this.syncFromLibrary()
     await this.reloadFeatures()
-    this.emit('features', snap.tracks.length)
+    this.emit('features', -1)
     this.emitStatus()
-    if (this.started) {
-      await this.enqueuePending()
-    }
+    if (this.started) await this.enqueuePending()
   }
 
   private onScanProgress(p: ScanProgress): void {
-    if (!this.analyzer) return
-    if (p.running && !this.scanPaused) {
-      this.scanPaused = true
-      this.analyzer.pause()
-      this.emitStatus()
-    } else if (!p.running && this.scanPaused) {
-      this.scanPaused = false
-      if (!this.userPaused) this.analyzer.resume()
-      this.emitStatus()
-    }
+    const pause = p.running && p.total > 0
+    if (pause === this.scanPaused) return
+    this.scanPaused = pause
+    if (pause) this.analyzer?.pause()
+    else if (!this.userPaused) this.analyzer?.resume()
+    this.emitStatus()
   }
 
-  private async syncFromLibrary(snap: LibrarySnapshot): Promise<void> {
+  private async syncFromLibrary(): Promise<void> {
     if (this.syncing) {
       this.resyncNeeded = true
       return
     }
     this.syncing = true
     try {
-      // Library servers analyse their own tracks.
+      const snap = this.library.snapshot()
       const skipped = this.library.skippedTracks()
       this.skipped = new Set(skipped.map(t => t.path))
       const rows: NativeTrackRow[] = [...snap.tracks, ...skipped].filter((t) => !isRemotePath(t.path)).map((t) => ({
@@ -130,7 +111,6 @@ export class DjAnalysis extends EventEmitter {
         discNo: t.discNo ?? undefined,
         duration: t.duration,
         fileSize: this.library.fileSize(t.path),
-        // Library stores mtime in ms; music.db stores seconds (matching tagger).
         fileMtime: t.mtime / 1000
       }))
       await this.native.syncTracks(this.dbPath, rows, snap.folders)
@@ -140,26 +120,24 @@ export class DjAnalysis extends EventEmitter {
       this.syncing = false
       if (this.resyncNeeded && !this.closed) {
         this.resyncNeeded = false
-        await this.syncFromLibrary(this.library.snapshot())
+        await this.syncFromLibrary()
       }
     }
   }
 
   private async reloadFeatures(): Promise<void> {
-    if (!this.native.available) return
     try {
       this.features = await this.native.loadFeatures(this.dbPath)
-      this.featureByPath = new Map(this.features.map((f) => [f.path.replace(/\//g, '\\').toLowerCase(), f]))
+      this.featureByPath = new Map(this.features.map((f) => [pathKey(f.path), f]))
     } catch (err) {
       console.warn('[dj] loadFeatures failed', err)
     }
   }
 
   private async enqueuePending(): Promise<void> {
-    if (!this.native.available || !this.analyzer || this.closed) return
+    if (!this.analyzer || this.closed) return
     try {
       const paths = new Set(await this.native.pendingAnalysis(this.dbPath))
-      // Retry stale failures once per session without clearing successful analyses.
       for (const row of this.features) {
         if (row.error && !this.retried.has(row.path) && !this.skipped.has(row.path)) {
           paths.add(row.path)
@@ -178,19 +156,14 @@ export class DjAnalysis extends EventEmitter {
     }
   }
 
-  /** Moves important tracks (current queue, seed album) to the front of the analysis queue. */
   prioritise(paths: string[]): void {
     if (!this.analyzer || paths.length === 0) return
     this.analyzer.prioritise(paths.filter(path => !this.skipped.has(path)))
   }
 
-  /** Triggers analysis immediately; when `force` is true, clears cached features first. */
   async analyse(force = false): Promise<void> {
-    if (!this.native.available || !this.analyzer || this.closed) return
-    if (this.startTimer) {
-      clearTimeout(this.startTimer)
-      this.startTimer = null
-    }
+    if (!this.analyzer || this.closed) return
+    clearTimeout(this.startTimer)
     this.started = true
     this.userPaused = false
     if (force) {
@@ -199,7 +172,7 @@ export class DjAnalysis extends EventEmitter {
       await this.reloadFeatures()
       this.emit('features', -1)
     }
-    await this.syncFromLibrary(this.library.snapshot())
+    await this.syncFromLibrary()
     await this.enqueuePending()
     if (!this.scanPaused) this.analyzer.resume()
     this.emitStatus()
@@ -219,10 +192,7 @@ export class DjAnalysis extends EventEmitter {
 
   cancel(): void {
     this.closed = true
-    if (this.startTimer) {
-      clearTimeout(this.startTimer)
-      this.startTimer = null
-    }
+    clearTimeout(this.startTimer)
     this.analyzer?.cancel()
   }
 
@@ -231,26 +201,18 @@ export class DjAnalysis extends EventEmitter {
   }
 
   status(): DjStatus {
-    const snap = this.library.snapshot()
-    const local = snap.tracks.filter((t) => !isRemotePath(t.path))
-    const total = local.length
+    const local = this.library.snapshot().tracks.filter((t) => !isRemotePath(t.path))
     let analysed = 0
     const failedFiles: DjFailedFile[] = []
-
     for (const t of local) {
-      const f = this.featureByPath.get(t.path.replace(/\//g, '\\').toLowerCase())
-      if (!f) continue
-      if (f.error) {
-        failedFiles.push({ path: t.path, error: f.error })
-      } else if (f.vector) {
-        analysed++
-      }
+      const f = this.featureByPath.get(pathKey(t.path))
+      if (f?.error) failedFiles.push({ path: t.path, error: f.error })
+      else if (f?.vector) analysed++
     }
-
     return {
       available: this.native.available,
       analysed,
-      total,
+      total: local.length,
       failed: failedFiles.length,
       running: this.running,
       paused: this.userPaused || this.scanPaused,
@@ -260,6 +222,6 @@ export class DjAnalysis extends EventEmitter {
   }
 
   private emitStatus(): void {
-    this.emit('status', this.status())
+    this.emit('status')
   }
 }

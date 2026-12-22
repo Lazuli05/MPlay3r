@@ -1,7 +1,3 @@
-// Previous / play-pause / next buttons in the Windows taskbar thumbnail
-// (the preview that shows when hovering the app's taskbar button).
-// The icons are drawn here, so no image files are needed.
-
 import { nativeImage, type BrowserWindow, type NativeImage } from 'electron'
 
 const SIZE = 32
@@ -27,7 +23,6 @@ function inside(shape: Shape, x: number, y: number): boolean {
   return hit
 }
 
-/** White shapes on transparent, smoothed by sampling each pixel 4×4 times. */
 function draw(shapes: Shape[]): NativeImage {
   const buf = Buffer.alloc(SIZE * SIZE * 4)
   for (let py = 0; py < SIZE; py++) {
@@ -41,7 +36,7 @@ function draw(shapes: Shape[]): NativeImage {
         }
       }
       const a = Math.round((n / 16) * 255)
-      buf.fill(a, (py * SIZE + px) * 4, (py * SIZE + px) * 4 + 4) // premultiplied white (BGRA)
+      buf.fill(a, (py * SIZE + px) * 4, (py * SIZE + px) * 4 + 4)
     }
   }
   return nativeImage.createFromBitmap(buf, { width: SIZE, height: SIZE, scaleFactor: 2 })
@@ -55,7 +50,6 @@ export interface ThumbarActions {
   next: () => void
 }
 
-/** Shows the buttons; call again when playing starts or stops. Windows only. */
 export function setThumbar(win: BrowserWindow, playing: boolean, act: ThumbarActions): void {
   if (process.platform !== 'win32' || win.isDestroyed()) return
   icons ??= {

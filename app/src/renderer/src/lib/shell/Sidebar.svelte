@@ -1,5 +1,4 @@
 <script lang="ts">
-  // Main navigation, docked on the left. Pinned by default.
   import { bridge } from '../engine/bridge'
   import { collectHandoff } from '../engine/handoff'
   import { browse } from '../state/browse.svelte'

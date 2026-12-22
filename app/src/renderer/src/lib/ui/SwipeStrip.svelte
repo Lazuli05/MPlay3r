@@ -4,18 +4,13 @@
   export interface StripPanel {
     id: string
     label: string
-    /** Small grey text after the label (for example "none"). */
     note?: string
     body: Snippet
-    /** Only render the body while it is the one shown (the visualizer). */
     lazy?: boolean
   }
 </script>
 
 <script lang="ts">
-  // Several modules side by side in one box, one shown at a time: picked from
-  // the tabs above it or swiped between. The phone's Now Playing puts lyrics,
-  // queue and visualizer in one ("strip" in its layout).
   import { pager } from '../phone/swipe'
 
   let { panels, index, onChange }: { panels: StripPanel[]; index: number; onChange: (i: number) => void } = $props()
@@ -85,7 +80,6 @@
     display: flex;
     height: 100%;
   }
-  /* Promoted to its own layer only while a finger is dragging it. */
   :global(.swiping) .strip-track {
     will-change: transform;
   }

@@ -1,6 +1,3 @@
-// Library servers added on the desktop: kept in the library folder as
-// remotes.json, polled every few minutes, their tracks merged into the library.
-
 import { EventEmitter } from 'node:events'
 import { readFile, rename, writeFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -24,7 +21,6 @@ export class Remotes extends EventEmitter {
     try {
       list = JSON.parse(await readFile(join(this.dir, 'remotes.json'), 'utf8')) as RemoteSource[]
     } catch {
-      // none yet
     }
     for (const s of list) this.libs.set(s.id, new RemoteLibrary(s))
   }
@@ -40,7 +36,6 @@ export class Remotes extends EventEmitter {
     }
   }
 
-  /** Fetches every server's track list; emits "tracks" when one changed. */
   async refresh(): Promise<void> {
     const changed = await Promise.all([...this.libs.values()].map((l) => l.refresh().catch(() => false)))
     this.emit('status', this.list())
@@ -50,7 +45,6 @@ export class Remotes extends EventEmitter {
   start(): void {
     void this.refresh()
     this.timer = setInterval(() => {
-      // Nobody is looking (window hidden, no browser tab): catch up when they are.
       if (!this.active) this.stale = true
       else void this.refresh()
     }, POLL_MS)
@@ -59,7 +53,6 @@ export class Remotes extends EventEmitter {
   private active = true
   private stale = false
 
-  /** Pauses the periodic poll while the UI is hidden; refreshes on return if one was skipped. */
   setActive(on: boolean): void {
     if (on === this.active) return
     this.active = on
@@ -105,7 +98,6 @@ export class Remotes extends EventEmitter {
     return p ? this.libs.get(p.id) : undefined
   }
 
-  /** The URL the engine streams a remote path from (other paths unchanged). */
   playable(path: string): string {
     return this.for(path)?.streamUrl(path) || path
   }
@@ -115,7 +107,6 @@ export class Remotes extends EventEmitter {
     return lists.flat()
   }
 
-  /** Tags, lyrics and the cover (as a data: URL, like local files) of a remote track. */
   async meta(path: string, base: Partial<TrackMeta>): Promise<TrackMeta | null> {
     const lib = this.for(path)
     if (!lib) return null

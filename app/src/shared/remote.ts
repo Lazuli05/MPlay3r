@@ -1,27 +1,14 @@
-// Client for an MPlay3r library server (../../../server): a Raspberry Pi or
-// another computer sharing its music. Runs in the phone's page and in the
-// desktop's main process (both have fetch).
-//
-// A remote track's path is "mplay3r://<server id>/<path on the server>", so
-// playlists, play counts and the DJ's history keep working if the server
-// moves to a new address.
-
 import type { FeatureInput } from './dj/recommend'
 import { idFor, type IndexedTrack } from './group'
-import { parseLrc, titleFromPath, type TrackMeta } from './meta'
+import { blankMeta, parseLrc, type TrackMeta } from './meta'
 
 export const REMOTE_PREFIX = 'mplay3r://'
 export const DEFAULT_PORT = 8723
 
-/** A library server the user added. */
 export interface RemoteSource {
-  /** The server's own id (from /api/info). */
   id: string
-  /** Base URL as typed and cleaned up, e.g. "http://192.168.1.20:8723". */
   url: string
-  /** Access key, if the server has one. */
   key: string
-  /** The server's name, for display. */
   name: string
 }
 
@@ -49,7 +36,6 @@ interface ServerInfo {
 
 interface ServerTrack extends Omit<IndexedTrack, 'id'> {}
 
-/** "192.168.1.20" → "http://192.168.1.20:8723"; keeps a given scheme and port. */
 export function cleanUrl(input: string): string {
   let s = input.trim().replace(/\/+$/, '')
   if (!s) throw new Error('Enter the server address')
@@ -63,7 +49,6 @@ export function isRemotePath(path: string): boolean {
   return path.startsWith(REMOTE_PREFIX)
 }
 
-/** Splits "mplay3r://<id>/<path>" into its server id and server path. */
 export function splitRemotePath(path: string): { id: string; path: string } | null {
   if (!isRemotePath(path)) return null
   const rest = path.slice(REMOTE_PREFIX.length)
@@ -72,7 +57,6 @@ export function splitRemotePath(path: string): { id: string; path: string } | nu
   return { id: rest.slice(0, i), path: rest.slice(i + 1) }
 }
 
-/** Asks a server who it is; throws a readable error when it can't be reached. */
 export async function probeServer(url: string, key: string, timeoutMs = 6000): Promise<ServerInfo> {
   const ctl = new AbortController()
   const timer = setTimeout(() => ctl.abort(), timeoutMs)
@@ -96,7 +80,6 @@ function withKey(url: string, key: string): string {
 }
 
 export class RemoteLibrary {
-  /** Tracks as the grouping code wants them, with mplay3r:// paths. */
   tracks: IndexedTrack[] = []
   folders: string[] = []
   status: RemoteStatus
@@ -115,7 +98,6 @@ export class RemoteLibrary {
     return this.source.id
   }
 
-  /** The scope that keeps this server's albums apart from others. */
   get scope(): string {
     return `remote:${this.source.id}|`
   }
@@ -128,7 +110,6 @@ export class RemoteLibrary {
     return `${this.source.url}/api/${path}${qs ? '?' + qs : ''}`
   }
 
-  /** Fetches the track list if it changed. Returns true when it did. */
   async refresh(): Promise<boolean> {
     let info: ServerInfo
     try {
@@ -137,12 +118,17 @@ export class RemoteLibrary {
       this.status = { ...this.status, online: false, error: err instanceof Error ? err.message : String(err) }
       return false
     }
+    const { analysed } = this.status
     this.status = {
       ...this.status,
       name: info.name, online: true, error: null,
       tracks: info.tracks, analysed: info.analysed, scanning: info.scan.running
     }
-    if (info.revision === this.revision && this.tracks.length > 0) return false
+    if (info.revision === this.revision && this.tracks.length > 0) {
+      if (info.analysed === analysed) return false
+      this.featuresAt = 0
+      return true
+    }
     const res = await fetch(this.api('tracks'), { cache: 'no-store' })
     if (!res.ok) return false
     const body = (await res.json()) as { revision: number; folders: string[]; tracks: ServerTrack[] }
@@ -168,35 +154,21 @@ export class RemoteLibrary {
   }
 
   async meta(path: string, base: Partial<TrackMeta>): Promise<TrackMeta> {
-    const meta: TrackMeta = {
-      path,
-      title: base.title ?? titleFromPath(path),
-      artist: base.artist ?? null,
-      album: base.album ?? null,
-      albumArtist: base.albumArtist ?? null,
-      year: base.year ?? null,
-      trackNo: base.trackNo ?? null,
-      cover: this.coverUrl(path, 640) || null,
-      syncedLyrics: null,
-      plainLyrics: null
-    }
+    const meta = { ...blankMeta(path, base), cover: this.coverUrl(path, 640) || null }
     const p = splitRemotePath(path)
     if (!p) return meta
     try {
       const res = await fetch(this.api('lyrics', { p: p.path }))
       if (res.ok) {
         const { lrc, lyrics } = (await res.json()) as { lrc: string | null; lyrics: string | null }
-        // A sidecar .lrc wins, as on the desktop; many taggers put LRC text in the lyrics tag.
         meta.syncedLyrics = (lrc && parseLrc(lrc)) || (lyrics && parseLrc(lyrics)) || null
         if (!meta.syncedLyrics && lyrics) meta.plainLyrics = lyrics.trim()
       }
     } catch {
-      // offline: no lyrics
     }
     return meta
   }
 
-  /** DJ features the server has worked out so far (re-fetched at most every 5 minutes). */
   async djFeatures(): Promise<FeatureInput[]> {
     if (Date.now() - this.featuresAt < 5 * 60_000) return this.features
     try {
@@ -208,7 +180,6 @@ export class RemoteLibrary {
         this.featuresAt = Date.now()
       }
     } catch {
-      // keep what we had
     }
     return this.features
   }
@@ -217,7 +188,6 @@ export class RemoteLibrary {
     try {
       await fetch(this.api('rescan'), { method: 'POST' })
     } catch {
-      // offline
     }
   }
 }

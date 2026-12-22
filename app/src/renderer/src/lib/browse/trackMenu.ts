@@ -1,26 +1,40 @@
-// Menu entries shared by album and playlist track lists, and by cards.
-
 import type { PlayOrigin } from '@shared/handoff'
+import type { Playlist } from '@shared/library'
+import { titleFromPath } from '@shared/meta'
 import { browse } from '../state/browse.svelte'
 import { dj } from '../state/dj.svelte'
 import { library } from '../state/library.svelte'
 import { player } from '../state/player.svelte'
 import { settings } from '../state/settings.svelte'
+import { ask } from '../ui/Confirm.svelte'
 import { openMenu, type MenuItem } from './Menu.svelte'
 
-/** Play next / add to queue / Start DJ / add to playlist for a set of tracks. */
+export async function confirmDelete(p: Playlist): Promise<boolean> {
+  const ok = await ask({ title: `Delete "${p.name}"?`, message: 'The songs stay in your library.', confirm: 'Delete', danger: true })
+  if (ok) void library.deletePlaylist(p.id)
+  return ok
+}
+
+export function albumItems(id: string | null | undefined): MenuItem[] {
+  if (!id || !library.albumById.has(id)) return []
+  const action = (): void => {
+    browse.show('albums')
+    browse.open({ kind: 'album', id })
+    settings.view = 'albums'
+  }
+  return [{ label: 'Go to album', action }]
+}
+
 export function queueItems(
   paths: string[],
   newPlaylistName: string,
   exceptPlaylist?: string,
-  kind?: 'track' | 'album' | 'playlist',
+  kind: 'track' | 'album' | 'playlist' = 'track',
   origin?: PlayOrigin | null
 ): MenuItem[] {
-  // Most recently changed first, as the ones you're building are usually there.
   const lists = library.playlists
     .filter((p) => p.id !== exceptPlaylist)
     .sort((a, b) => b.updatedAt - a.updatedAt)
-  /** "Added" when the playlist already has every one of these songs. */
   const noteFor = (p: (typeof lists)[number]): string | undefined => {
     if (paths.length === 0) return undefined
     const have = new Set(p.paths)
@@ -30,13 +44,9 @@ export function queueItems(
     { label: 'Play next', action: () => player.playNext(paths) },
     { label: 'Add to queue', action: () => player.enqueue(paths) }
   ]
-  if (paths.length === 1 && (kind === undefined || kind === 'track')) {
-    items.push({ label: 'Start DJ here', action: () => void dj.startFrom(paths[0]) })
-  } else if (paths.length > 0 && kind === 'album') {
-    items.push({ label: 'Start DJ from this album', action: () => dj.startFromCollection(paths, origin ?? null) })
-  } else if (paths.length > 0 && kind === 'playlist') {
-    items.push({ label: 'Start DJ from this playlist', action: () => dj.startFromCollection(paths, origin ?? null) })
-  }
+  if (kind !== 'track') {
+    if (paths.length > 0) items.push({ label: `Start DJ from this ${kind}`, action: () => dj.startFromCollection(paths, origin ?? null) })
+  } else if (paths.length === 1) items.push({ label: 'Start DJ here', action: () => void dj.startFrom(paths[0]) })
   items.push({
     label: 'Add to playlist',
     items: [
@@ -59,27 +69,10 @@ export function queueItems(
   return items
 }
 
-/** Context menu for the currently playing track (player cover art & console). */
 export function openCurrentTrackMenu(e: MouseEvent): void {
   const path = player.status.path
   if (!path) return
   const track = library.trackByPath.get(path)
-  const title =
-    track?.title ??
-    player.meta?.title ??
-    (path.split(/[\\/]/).pop() ?? path).replace(/\.[^.]+$/, '')
-  const items: MenuItem[] = []
-  if (track?.albumId && library.albumById.has(track.albumId)) {
-    const albumId = track.albumId
-    items.push({
-      label: 'Go to album',
-      action: () => {
-        browse.show('albums')
-        browse.open({ kind: 'album', id: albumId })
-        settings.view = 'albums'
-      }
-    })
-  }
-  items.push(...queueItems([path], title, undefined, 'track'))
-  openMenu(e, items)
+  const title = track?.title ?? player.meta?.title ?? titleFromPath(path)
+  openMenu(e, [...albumItems(track?.albumId), ...queueItems([path], title)])
 }

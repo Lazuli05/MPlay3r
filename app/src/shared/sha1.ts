@@ -1,7 +1,3 @@
-// SHA-1 of a string's UTF-8 bytes, as hex. Synchronous and dependency-free so
-// album and track ids come out the same in Node, the browser and the phone.
-// (Used for ids only, not for security.)
-
 export function sha1Hex(text: string): string {
   const bytes = new TextEncoder().encode(text)
   const bitLen = bytes.length * 8

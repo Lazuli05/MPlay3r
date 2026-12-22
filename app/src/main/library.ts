@@ -1,12 +1,8 @@
-// The music library: scans the user's folders, groups tracks into albums,
-// keeps play counts and playlists. Everything is stored as JSON in the app's
-// data folder; rescans only re-read files whose size or time changed.
-
 import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { watch, type FSWatcher } from 'node:fs'
 import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
-import { extname, join, relative, sep } from 'node:path'
+import { extname, join, sep } from 'node:path'
 import { emptyAudio, isFrameAudio, readAudio } from './audioInfo'
 import {
   AUDIO_EXTENSIONS,
@@ -24,6 +20,12 @@ import { isRemotePath } from '@shared/remote'
 const AUDIO = new Set(AUDIO_EXTENSIONS.map((e) => '.' + e))
 const PARSE_CONCURRENCY = 8
 
+const under = (folder: string, path: string): boolean =>
+  path === folder || path.startsWith(folder.endsWith(sep) ? folder : folder + sep)
+const underAny = (folders: string[], path: string): boolean => folders.some((f) => under(f, path))
+
+type AudioFile = Pick<IndexedTrack, 'path' | 'size' | 'mtime'>
+
 interface Stored {
   folders: string[]
   scannedAt: number | null
@@ -34,25 +36,24 @@ export class Library extends EventEmitter {
   private folders: string[] = []
   private indexed = new Map<string, IndexedTrack>()
   private tracks: LibTrack[] = []
+  private trackById = new Map<string, LibTrack>()
   private albums: LibAlbum[] = []
-  /** Tracks of library servers, each with the scope that keeps its albums apart. */
+  private albumById = new Map<string, LibAlbum>()
   private remote: Array<{ scope: string; tracks: IndexedTrack[] }> = []
   private plays: Record<string, PlayStat> = {}
   private playlists: Playlist[] = []
   private scannedAt: number | null = null
   private skipped: IndexedTrack[] = []
-  private progress: ScanProgress = { running: false, done: 0, total: 0, current: null }
+  private progress: ScanProgress = { running: false, done: 0, total: 0, changes: 0, current: null }
   private scanQueued = false
   private saveTimers = new Map<string, NodeJS.Timeout>()
   private watchers = new Map<string, FSWatcher>()
-  private watchTimer: NodeJS.Timeout | null = null
+  private watchTimer: NodeJS.Timeout | undefined
   private watching = false
 
   constructor(private readonly dir: string) {
     super()
   }
-
-  // ---- persistence ----
 
   private file(name: string): string {
     return join(this.dir, name)
@@ -66,7 +67,6 @@ export class Library extends EventEmitter {
     }
   }
 
-  /** Writes soon, coalescing bursts; writes to a temp file then renames. */
   private save(name: string, data: () => unknown, delay = 400): void {
     clearTimeout(this.saveTimers.get(name))
     this.saveTimers.set(
@@ -89,11 +89,6 @@ export class Library extends EventEmitter {
     }
   }
 
-  /**
-   * Loads what was saved. On the very first run (nothing saved yet) the
-   * `defaultFolder` (the user's Music folder) is added if it exists; after
-   * that the user's own choice of folders stands, even if it is none.
-   */
   async load(defaultFolder?: string): Promise<void> {
     const stored = await this.readJson<Stored | null>('index.json', null)
     let folders = stored?.folders ?? []
@@ -101,7 +96,6 @@ export class Library extends EventEmitter {
       try {
         if ((await stat(defaultFolder)).isDirectory()) folders = [defaultFolder]
       } catch {
-        // no Music folder
       }
     }
     this.folders = folders
@@ -113,27 +107,23 @@ export class Library extends EventEmitter {
     this.rebuild()
   }
 
+  private stored(): Stored {
+    return { folders: this.folders, scannedAt: this.scannedAt, tracks: [...this.indexed.values()] }
+  }
+
   private saveIndex(): void {
-    this.save('index.json', (): Stored => ({
-      folders: this.folders,
-      scannedAt: this.scannedAt,
-      tracks: [...this.indexed.values()]
-    }))
+    this.save('index.json', () => this.stored())
   }
 
   async flush(): Promise<void> {
-    for (const [name, timer] of this.saveTimers) {
-      clearTimeout(timer)
-      this.saveTimers.delete(name)
-    }
+    for (const timer of this.saveTimers.values()) clearTimeout(timer)
+    this.saveTimers.clear()
     await Promise.all([
-      this.writeNow('index.json', { folders: this.folders, scannedAt: this.scannedAt, tracks: [...this.indexed.values()] }),
+      this.writeNow('index.json', this.stored()),
       this.writeNow('plays.json', this.plays),
       this.writeNow('playlists.json', this.playlists)
     ])
   }
-
-  // ---- reading ----
 
   snapshot(): LibrarySnapshot {
     return {
@@ -152,23 +142,21 @@ export class Library extends EventEmitter {
   }
 
   album(id: string): LibAlbum | undefined {
-    return this.albums.find((a) => a.id === id)
+    return this.albumById.get(id)
   }
 
   track(id: string): LibTrack | undefined {
-    return this.tracks.find((t) => t.id === id)
+    return this.trackById.get(id)
   }
 
   hasPath(path: string): boolean {
     return this.indexed.has(path)
   }
 
-  /** Raw file size in bytes (used to keep music.db in step with index.json). */
   fileSize(path: string): number {
     return this.indexed.get(path)?.size ?? 0
   }
 
-  // Keep these rows in music.db so a partial download doesn't erase play history.
   skippedTracks(): IndexedTrack[] {
     return this.skipped
   }
@@ -177,72 +165,54 @@ export class Library extends EventEmitter {
     this.emit('changed', this.snapshot())
   }
 
-  // ---- folders and scanning ----
-
   async addFolder(folder: string): Promise<void> {
-    const covered = this.folders.some((f) => folder === f || folder.startsWith(f.endsWith(sep) ? f : f + sep))
-    if (covered) return
-    // A new parent folder replaces any folders inside it.
-    this.folders = [...this.folders.filter((f) => !f.startsWith(folder.endsWith(sep) ? folder : folder + sep)), folder]
-    this.syncWatchers()
-    this.saveIndex()
-    this.changed()
+    if (!underAny(this.folders, folder)) {
+      this.folders = [...this.folders.filter((f) => !under(folder, f)), folder]
+      this.syncWatchers()
+      this.saveIndex()
+      this.changed()
+    }
     await this.scan()
   }
 
   async removeFolder(folder: string): Promise<void> {
     this.folders = this.folders.filter((f) => f !== folder)
     this.syncWatchers()
-    const prefix = folder.endsWith(sep) ? folder : folder + sep
-    const removed: string[] = []
-    for (const path of [...this.indexed.keys()]) {
-      if (path.startsWith(prefix) && !this.inFolders(path)) {
-        this.indexed.delete(path)
-        removed.push(path)
-      }
-    }
-    this.prunePlays(removed)
+    if (this.progress.running) this.scanQueued = true
+    const gone = (path: string): boolean => under(folder, path) && !underAny(this.folders, path)
+    for (const path of this.indexed.keys()) if (gone(path)) this.indexed.delete(path)
+    this.prunePlays(gone)
     this.rebuild()
     this.saveIndex()
     this.changed()
   }
 
-  /** Watches all configured source folders for added, modified or deleted files/folders. */
   startWatching(): void {
     this.watching = true
     this.syncWatchers()
   }
 
-  /** Stops all folder watchers (called on app quit). */
   close(): void {
     this.watching = false
-    if (this.watchTimer) {
-      clearTimeout(this.watchTimer)
-      this.watchTimer = null
-    }
-    for (const w of this.watchers.values()) {
-      try { w.close() } catch { /* ignore */ }
-    }
-    this.watchers.clear()
+    clearTimeout(this.watchTimer)
+    for (const folder of this.watchers.keys()) this.unwatch(folder)
+  }
+
+  private unwatch(folder: string): void {
+    try { this.watchers.get(folder)?.close() } catch { }
+    this.watchers.delete(folder)
   }
 
   private syncWatchers(): void {
     if (!this.watching) return
-    const wanted = new Set(this.folders)
-    for (const [folder, w] of this.watchers) {
-      if (!wanted.has(folder)) {
-        try { w.close() } catch { /* ignore */ }
-        this.watchers.delete(folder)
-      }
-    }
+    for (const folder of this.watchers.keys()) if (!this.folders.includes(folder)) this.unwatch(folder)
     for (const folder of this.folders) {
       if (this.watchers.has(folder)) continue
       try {
         const w = watch(folder, { recursive: true }, () => this.scheduleWatchScan())
         w.on('error', (err) => {
           console.warn('[library] watcher error for', folder, err)
-          try { w.close() } catch { /* ignore */ }
-          this.watchers.delete(folder)
+          this.unwatch(folder)
         })
         this.watchers.set(folder, w)
       } catch (err) {
@@ -252,83 +222,66 @@ export class Library extends EventEmitter {
   }
 
   private scheduleWatchScan(): void {
-    if (this.watchTimer) clearTimeout(this.watchTimer)
-    // Coalesce bursts (e.g. deleting or copying a whole album folder).
-    this.watchTimer = setTimeout(() => {
-      this.watchTimer = null
-      void this.scan()
-    }, 1200)
+    clearTimeout(this.watchTimer)
+    this.watchTimer = setTimeout(() => void this.scan(), 1200)
   }
 
-  private prunePlays(removedPaths: string[]): void {
-    if (removedPaths.length === 0) return
-    let touched = false
-    for (const p of removedPaths) {
-      if (p in this.plays) {
-        delete this.plays[p]
-        touched = true
-      }
-    }
-    if (touched) {
-      this.save('plays.json', () => this.plays, 400)
-      this.emit('plays', this.plays)
-    }
+  private prunePlays(gone: (path: string) => boolean): void {
+    const paths = Object.keys(this.plays).filter(gone)
+    if (paths.length === 0) return
+    for (const p of paths) delete this.plays[p]
+    this.savePlays()
   }
 
-  private inFolders(path: string): boolean {
-    return this.folders.some((f) => path.startsWith(f.endsWith(sep) ? f : f + sep))
+  private savePlays(delay?: number): void {
+    this.save('plays.json', () => this.plays, delay)
+    this.emit('plays', this.plays)
   }
 
-  /** Rescans every folder. A scan requested while one runs starts again after it. */
   async scan(): Promise<void> {
     if (this.progress.running) {
       this.scanQueued = true
       return
     }
-    this.setProgress({ running: true, done: 0, total: 0, current: null })
+    this.setProgress({ running: true, done: 0, total: 0, changes: 0, current: null })
     try {
-      const files: Array<{ path: string; size: number; mtime: number }> = []
-      for (const folder of this.folders) await this.walk(folder, files)
+      const files: AudioFile[] = []
+      const unreadable: string[] = []
+      for (const folder of this.folders) await this.walk(folder, files, unreadable)
 
       const seen = new Set(files.map((f) => f.path))
-      const removed: string[] = []
-      for (const path of [...this.indexed.keys()]) {
-        if (!seen.has(path)) {
-          this.indexed.delete(path)
-          removed.push(path)
-        }
-      }
-      // Also purge any stale entries in plays.json whose file is no longer in the library.
-      for (const path of Object.keys(this.plays)) {
-        if (!seen.has(path) && !isRemotePath(path)) removed.push(path)
-      }
-      this.prunePlays(removed)
+      const gone = (path: string): boolean => !seen.has(path) && !underAny(unreadable, path)
+      let changes = 0
+      for (const path of this.indexed.keys()) if (gone(path) && this.indexed.delete(path)) changes++
+      this.prunePlays((path) => !isRemotePath(path) && gone(path))
 
       const todo = files.filter((f) => {
         const old = this.indexed.get(f.path)
         return !old || old.size !== f.size || old.mtime !== f.mtime ||
           (isFrameAudio(f.path) && old.audioScanVersion !== 1)
       })
-      const hadChanges = removed.length > 0 || todo.length > 0 || this.scannedAt === null
-      this.setProgress({ running: true, done: 0, total: todo.length, current: null })
+      const total = todo.length
+      changes += total
+      this.setProgress({ running: true, done: 0, total, changes, current: null })
 
       let done = 0
       let lastEmit = 0
       const worker = async (): Promise<void> => {
         for (let f = todo.shift(); f; f = todo.shift()) {
-          this.indexed.set(f.path, await readTrack(f.path, f.size, f.mtime))
+          this.indexed.set(f.path, await readTrack(f))
           done++
           const now = Date.now()
           if (now - lastEmit > 150) {
             lastEmit = now
-            this.setProgress({ running: true, done, total: this.progress.total, current: f.path })
+            this.setProgress({ running: true, done, total, changes, current: f.path })
           }
         }
       }
       await Promise.all(Array.from({ length: PARSE_CONCURRENCY }, worker))
 
+      const first = this.scannedAt === null
       this.scannedAt = Date.now()
-      if (hadChanges) {
+      if (changes || first) {
         this.rebuild()
         this.saveIndex()
         this.changed()
@@ -336,7 +289,7 @@ export class Library extends EventEmitter {
     } catch (err) {
       console.warn('[library] scan failed', err)
     } finally {
-      this.setProgress({ running: false, done: this.progress.total, total: this.progress.total, current: null })
+      this.setProgress({ ...this.progress, running: false, done: this.progress.total, current: null })
     }
     if (this.scanQueued) {
       this.scanQueued = false
@@ -344,27 +297,24 @@ export class Library extends EventEmitter {
     }
   }
 
-  private async walk(dir: string, out: Array<{ path: string; size: number; mtime: number }>): Promise<void> {
-    let entries
+  private async walk(dir: string, out: AudioFile[], unreadable: string[]): Promise<void> {
     try {
-      entries = await readdir(dir, { withFileTypes: true })
-    } catch {
-      return
-    }
-    this.setProgress({ ...this.progress, current: dir })
-    for (const e of entries) {
-      if (e.name.startsWith('.')) continue
-      const full = join(dir, e.name)
-      if (e.isDirectory()) {
-        await this.walk(full, out)
-      } else if (e.isFile() && AUDIO.has(extname(e.name).toLowerCase())) {
-        try {
-          const s = await stat(full)
-          out.push({ path: full, size: s.size, mtime: Math.round(s.mtimeMs) })
-        } catch {
-          // vanished while scanning
+      for (const e of await readdir(dir, { withFileTypes: true })) {
+        if (e.name.startsWith('.')) continue
+        const path = join(dir, e.name)
+        if (e.isDirectory()) {
+          await this.walk(path, out, unreadable)
+        } else if (e.isFile() && AUDIO.has(extname(e.name).toLowerCase())) {
+          try {
+            const s = await stat(path)
+            out.push({ path, size: s.size, mtime: Math.round(s.mtimeMs) })
+          } catch {
+            unreadable.push(path)
+          }
         }
       }
+    } catch {
+      unreadable.push(dir)
     }
   }
 
@@ -372,8 +322,6 @@ export class Library extends EventEmitter {
     this.progress = p
     this.emit('progress', { ...p })
   }
-
-  // ---- grouping ----
 
   private rebuild(): void {
     const local = [...this.indexed.values()]
@@ -385,20 +333,17 @@ export class Library extends EventEmitter {
       albums.push(...g.albums)
     }
     this.tracks = tracks
+    this.trackById = new Map(tracks.map((t) => [t.id, t]))
     this.albums = this.remote.length ? sortAlbums(albums) : albums
+    this.albumById = new Map(albums.map((a) => [a.id, a]))
   }
 
-  /** Replaces the library servers' tracks. */
   setRemote(remote: Array<{ scope: string; tracks: IndexedTrack[] }>): void {
     this.remote = remote
     this.rebuild()
     this.changed()
   }
 
-  // ---- plays ----
-
-  /** Tagger can move an existing single into its album. The file watcher may
-   * already have pruned its old play count by the time the import returns. */
   relocateTracks(moved: Record<string, string>, previous: Record<string, PlayStat>): void {
     if (!Object.keys(moved).length) return
     for (const [from, to] of Object.entries(moved)) {
@@ -408,24 +353,16 @@ export class Library extends EventEmitter {
         delete this.plays[from]
       }
     }
-    this.save('plays.json', () => this.plays, 400)
-    this.emit('plays', this.plays)
-    for (const list of this.playlists) {
-      if (list.paths.some(path => Object.hasOwn(moved, path))) {
-        list.paths = list.paths.map(path => Object.hasOwn(moved, path) ? moved[path] : path)
-      }
-    }
+    this.savePlays()
+    for (const list of this.playlists) list.paths = list.paths.map((path) => Object.hasOwn(moved, path) ? moved[path] : path)
     this.savePlaylists()
   }
 
   recordPlay(path: string): void {
     const s = this.plays[path] ?? { count: 0, last: 0 }
     this.plays[path] = { count: s.count + 1, last: Date.now() }
-    this.save('plays.json', () => this.plays, 2000)
-    this.emit('plays', this.plays)
+    this.savePlays(2000)
   }
-
-  // ---- playlists ----
 
   createPlaylist(name: string, paths: string[] = []): Playlist {
     const now = Date.now()
@@ -465,15 +402,9 @@ export class Library extends EventEmitter {
     this.save('playlists.json', () => this.playlists, 200)
     this.emit('playlists', this.playlists)
   }
-
-  /** For "date added" sorting of folders shown relative to a library root. */
-  relativeToRoot(path: string): string {
-    const root = this.folders.find((f) => path.startsWith(f))
-    return root ? relative(root, path) : path
-  }
 }
 
-async function readTrack(path: string, size: number, mtime: number): Promise<IndexedTrack> {
+async function readTrack({ path, size, mtime }: AudioFile): Promise<IndexedTrack> {
   const base: IndexedTrack = {
     id: idFor(path),
     path,
@@ -487,9 +418,10 @@ async function readTrack(path: string, size: number, mtime: number): Promise<Ind
     genre: null,
     duration: 0,
     mtime,
-    size
+    size,
+    audioScanVersion: 1
   }
-  if (size === 0) return { ...base, scanIssue: emptyAudio, audioScanVersion: 1 }
+  if (size === 0) return { ...base, scanIssue: emptyAudio }
   try {
     const { common, duration, bitrateKbps, issue } = await readAudio(path, true, size)
     return {
@@ -502,7 +434,7 @@ async function readTrack(path: string, size: number, mtime: number): Promise<Ind
       discNo: common.discNumber ?? null,
       year: common.year ?? null,
       genre: common.genres?.length ? common.genres.join('; ') : null,
-      duration, bitrateKbps, scanIssue: issue, audioScanVersion: 1
+      duration, bitrateKbps, scanIssue: issue
     }
   } catch {
     return base

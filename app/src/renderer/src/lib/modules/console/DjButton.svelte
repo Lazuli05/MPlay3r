@@ -1,7 +1,4 @@
 <script lang="ts">
-  // DJ toggle button with hover/focus slide-out pill for quick DJ actions.
-  // Positioned left of Previous; the pill overlays whatever sits to its left
-  // (or flips upward in narrow bars) so transport buttons never shift.
   import { dj } from '../../state/dj.svelte'
   import { player } from '../../state/player.svelte'
   import { settings } from '../../state/settings.svelte'
@@ -103,8 +100,6 @@
     role="toolbar"
     aria-label="DJ actions"
   >
-    <!-- Always shown, so the slide-out keeps the same three buttons; it only
-         works once the DJ is playing its own picks. -->
     <button
       class="dj-act"
       onclick={() => void act(() => dj.changeGenre())}
@@ -186,7 +181,6 @@
     scale: 1 1;
   }
 
-  /* In narrow control bars when close to the left edge, open upward instead. */
   .dj-pill.upward {
     right: auto;
     left: 50%;
@@ -199,8 +193,6 @@
     translate: calc(-50% + var(--up-shift, 0px)) 0;
   }
 
-  /* Invisible hover bridge between the DJ button and the pill so moving the
-     mouse across the 6 px gap never drops hover. */
   .dj-pill::after {
     content: '';
     position: absolute;
@@ -230,7 +222,6 @@
     scale: 0.92;
   }
 
-  /* The other keys get this from Transport's styles, which don't reach here. */
   .key-dj {
     flex: none;
     display: grid;
@@ -240,13 +231,11 @@
     font: inherit;
   }
 
-  /* A DJ session is running: a thin ring in the accent colour. */
   .key-dj.picking {
     outline: 1.5px solid color-mix(in srgb, var(--accent) 75%, transparent);
     outline-offset: 2px;
   }
 
-  /* Only while songs are being fetched does the record turn. */
   .key-dj.busy :global(.icon) {
     animation: dj-spin 1.2s linear infinite;
   }

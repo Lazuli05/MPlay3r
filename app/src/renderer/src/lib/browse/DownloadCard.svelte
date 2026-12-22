@@ -1,6 +1,4 @@
 <script lang="ts">
-  // A release Tagger is still downloading, shown on the album wall straight
-  // away. It can't be opened or played until it lands in the library.
   import type { Release } from '../state/downloads.svelte'
   import Icon from '../ui/Icon.svelte'
   import DownloadBadge from './DownloadBadge.svelte'

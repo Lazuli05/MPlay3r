@@ -1,9 +1,4 @@
 <script lang="ts">
-  // The phone app: Albums, Now Playing and Settings side by side, swiped
-  // between (or picked from the bar at the top). Each page is the desktop
-  // view itself, laid out by the theme's phone layouts (themes/phone.ts).
-  // Follows settings.view, so anything that opens a page on the desktop
-  // opens it here too.
   import { onMount } from 'svelte'
   import { settings, type ViewId } from '../state/settings.svelte'
   import { browse } from '../state/browse.svelte'
@@ -24,8 +19,6 @@
     settings.view = PAGES[i].view
   }
 
-  // Android's back gesture closes an open album, then returns to Now Playing,
-  // and only then leaves the app.
   let pushed = false
   $effect(() => {
     const away = index !== 1 || !!browse.detail
@@ -121,7 +114,6 @@
     display: flex;
     height: 100%;
   }
-  /* Promoted to its own layer only while a finger is dragging it. */
   :global(.swiping) .phone-track {
     will-change: transform;
   }
@@ -132,13 +124,9 @@
     overflow: hidden;
     container-type: size;
   }
-  /* Everything inside scrolls only up and down (except horizontal sliders/knobs).
-     Without this a touch drag that starts in a scrolling list is taken by the
-     browser as a scroll and never reaches the swipe between pages. */
   .phone-pages :global(*:not([role='slider'], input[type='range'], .knob)) {
     touch-action: pan-y;
   }
-  /* The library and settings scroll inside (their .page), not here. */
   .phone-page :global(.page) {
     overscroll-behavior: contain;
   }

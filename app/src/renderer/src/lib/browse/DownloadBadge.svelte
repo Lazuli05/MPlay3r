@@ -1,6 +1,4 @@
 <script lang="ts">
-  // Laid over an album's art while Tagger downloads and tags it: overall
-  // percent, a bar, and what's happening right now.
   import { summary } from '@shared/online'
   import { downloads } from '../state/downloads.svelte'
 

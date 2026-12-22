@@ -73,7 +73,6 @@
     }
   }
 
-  /** The album's status line: its own job, or a song download running inside it. */
   function albumStatus(album: Album): string | undefined {
     const job = downloads.get(album) ?? downloads.forRelease(album.id)[0]
     return downloads.label(job)
@@ -164,7 +163,6 @@
   .card-play:disabled { opacity: .6; cursor: default; }
   .track-row, .heading { display: flex; align-items: center; gap: 12px; padding: 5px 8px; border-radius: 8px; }
   .track-row { position: relative; overflow: hidden; }
-  /* A song's progress fills its row from the left: accent while downloading, softer while tagging. */
   .track-bar {
     position: absolute; left: 0; bottom: 0; height: 2px; width: var(--pct);
     background: var(--accent); transition: width .4s ease; pointer-events: none;

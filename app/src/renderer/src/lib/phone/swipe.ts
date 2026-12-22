@@ -1,20 +1,12 @@
-// Side-to-side paging for touch screens. The element's first child is the
-// track holding the pages side by side; dragging sideways moves it and
-// letting go settles on a page. Vertical drags are left to scrolling.
-//
-// A gesture that starts inside an element marked data-own-swipe (an inner
-// pager, a slider) belongs to that element and never moves this pager.
-
 export interface PagerOptions {
   count: number
   index: number
   onChange: (index: number) => void
-  /** This pager's own name, so nested pagers don't both react. */
   name: string
 }
 
 const DECIDE_PX = 10
-const FLICK_SPEED = 0.35 // px per ms
+const FLICK_SPEED = 0.35
 
 export function pager(node: HTMLElement, options: PagerOptions) {
   let opts = options
@@ -35,7 +27,6 @@ export function pager(node: HTMLElement, options: PagerOptions) {
   const owns = (target: EventTarget | null): boolean => {
     const el = target as Element | null
     const owner = el?.closest?.('[data-own-swipe], input, textarea, select, [role="slider"]')
-    // An inner element that owns its swipes, unless it is this pager itself.
     return !!owner && owner !== node && node.contains(owner) && owner.getAttribute('data-own-swipe') !== opts.name
   }
 
@@ -55,7 +46,7 @@ export function pager(node: HTMLElement, options: PagerOptions) {
     const dy = e.clientY - start.y
     if (!dragging) {
       if (Math.abs(dy) > DECIDE_PX && Math.abs(dy) > Math.abs(dx)) {
-        start = null // a scroll
+        start = null
         return
       }
       if (Math.abs(dx) < DECIDE_PX || Math.abs(dx) < Math.abs(dy) * 1.2) return
@@ -67,7 +58,6 @@ export function pager(node: HTMLElement, options: PagerOptions) {
     if (now > lastT) speed = speed * 0.6 + ((e.clientX - lastX) / (now - lastT)) * 0.4
     lastX = e.clientX
     lastT = now
-    // Resist past the first and last page.
     const atEdge = (dx > 0 && opts.index === 0) || (dx < 0 && opts.index === opts.count - 1)
     place(atEdge ? dx * 0.25 : dx, false)
   }
@@ -84,7 +74,6 @@ export function pager(node: HTMLElement, options: PagerOptions) {
     let next = opts.index
     if (dx < -width * 0.22 || speed < -FLICK_SPEED) next = Math.min(opts.count - 1, opts.index + 1)
     else if (dx > width * 0.22 || speed > FLICK_SPEED) next = Math.max(0, opts.index - 1)
-    // The drag ends with a click on whatever is under the finger: swallow it.
     const swallow = (ev: MouseEvent): void => { ev.stopPropagation(); ev.preventDefault() }
     window.addEventListener('click', swallow, { capture: true, once: true })
     setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 0)

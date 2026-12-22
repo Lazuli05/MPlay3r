@@ -7,13 +7,11 @@
   import Icon from '../ui/Icon.svelte'
   import { tilt } from '../ui/tilt'
 
-  /** Show a faint mirror image under the cover (Now Playing only). */
   let { reflect = false }: { reflect?: boolean } = $props()
   const mirrored = $derived(reflect && settings.reflection > 0)
 
   import { decoded } from '../ui/decoded.svelte'
 
-  // Swaps only once the next cover has loaded, then cross-fades quickly.
   const next = decoded(() => player.meta?.cover ?? null)
   const src = $derived(next.current)
   const alt = $derived(player.meta ? `${player.meta.album ?? player.meta.title} cover` : '')
@@ -35,7 +33,6 @@
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="cover-frame" use:tilt={{ max: 5, onTilt: syncReflection }} oncontextmenu={openCurrentTrackMenu}>
     {#if !player.hasTrack}
-      <!-- Nothing playing: the cover is the way into the library. -->
       <button class="cover-empty" onclick={() => { browse.show('albums'); settings.view = 'albums' }}>
         <Icon name="albums" size={38} />
         <span>Go to library</span>
@@ -53,7 +50,6 @@
     {/if}
   </div>
   {#if mirrored}
-    <!-- The cover, upside down and fading out, as if standing on glass. -->
     <div class="cover-reflection" bind:this={reflectionEl} aria-hidden="true">
       {#key src}
         <div class="reflection-layer" transition:fade={{ duration: 300 }}>
@@ -79,9 +75,6 @@
     display: flex;
     flex-direction: column;
   }
-  /* The reflection lies flat in front of the cover, like the cover standing on
-     a glossy table: mirrored, tipped back in perspective so it widens toward
-     you, and fading out. It takes no room in the layout. */
   .cover-reflection {
     position: absolute;
     top: calc(100% + 10px);
@@ -90,7 +83,6 @@
     aspect-ratio: 1;
     display: grid;
     pointer-events: none;
-    /* Tipping it back thins it out, so it gets a little more strength. */
     opacity: min(1, calc(var(--reflection, 0.25) * 1.7));
     transform-origin: 50% 0;
     transform: perspective(700px) rotateX(48deg);
@@ -98,8 +90,6 @@
     mask-image: linear-gradient(180deg, #000, rgba(0, 0, 0, 0.5) 30%, transparent 80%);
     overflow: hidden;
   }
-  /* Layers are pinned to the frame, so a cover that isn't square (or two
-     overlapping mid-fade) can never stretch it. */
   .reflection-layer {
     position: absolute;
     inset: 0;

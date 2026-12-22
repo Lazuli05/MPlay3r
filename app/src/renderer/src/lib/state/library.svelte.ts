@@ -1,6 +1,3 @@
-// The library as the UI sees it: albums, tracks, play counts and playlists,
-// kept in step with the main process, plus helpers to play things.
-
 import { EMPTY_LIBRARY, normalise, type LibAlbum, type LibrarySnapshot, type LibTrack, type PlayStat, type Playlist, type ScanProgress } from '@shared/library'
 import { bridge } from '../engine/bridge'
 import { player } from './player.svelte'
@@ -9,13 +6,13 @@ class Library {
   snap = $state.raw<LibrarySnapshot>(EMPTY_LIBRARY)
   plays = $state.raw<Record<string, PlayStat>>({})
   playlists = $state.raw<Playlist[]>([])
-  progress = $state<ScanProgress>({ running: false, done: 0, total: 0, current: null })
+  progress = $state<ScanProgress>({ running: false, done: 0, total: 0, changes: 0, current: null })
+  updated = $state(false)
   loaded = $state(false)
 
   trackById = $derived(new Map(this.snap.tracks.map((t) => [t.id, t])))
   trackByPath = $derived(new Map(this.snap.tracks.map((t) => [t.path, t])))
   albumById = $derived(new Map(this.snap.albums.map((a) => [a.id, a])))
-  /** Search text per album: title, artist and every track title. */
   albumSearch = $derived(
     new Map(
       this.snap.albums.map((a) => [
@@ -24,24 +21,7 @@ class Library {
       ])
     )
   )
-  /** Per album: total plays and the last time any of its tracks played. */
-  albumStats = $derived.by(() => {
-    const out = new Map<string, PlayStat>()
-    for (const a of this.snap.albums) {
-      let count = 0
-      let last = 0
-      for (const id of a.trackIds) {
-        const t = this.trackById.get(id)
-        const s = t ? this.plays[t.path] : undefined
-        if (s) {
-          count += s.count
-          last = Math.max(last, s.last)
-        }
-      }
-      out.set(a.id, { count, last })
-    }
-    return out
-  })
+  albumStats = $derived(new Map(this.snap.albums.map((a) => [a.id, this.stats(this.albumTracks(a).map((t) => t.path))])))
 
   start(): void {
     const apply = (s: LibrarySnapshot): void => {
@@ -53,7 +33,13 @@ class Library {
     void bridge.library.get().then(apply)
     void bridge.library.progress().then((p) => (this.progress = p))
     bridge.library.onChanged(apply)
-    bridge.library.onProgress((p) => (this.progress = p))
+    let timer: ReturnType<typeof setTimeout>
+    bridge.library.onProgress((p) => {
+      clearTimeout(timer)
+      this.updated = !p.running && p.changes > 0
+      if (this.updated) timer = setTimeout(() => (this.updated = false), 3000)
+      this.progress = p
+    })
     bridge.library.onPlays((p) => (this.plays = p))
     bridge.library.onPlaylists((p) => (this.playlists = p))
   }
@@ -62,15 +48,14 @@ class Library {
     return a.trackIds.map((id) => this.trackById.get(id)).filter((t): t is LibTrack => !!t)
   }
 
-  /** A playlist's tracks; paths no longer in the library are skipped. */
   playlistTracks(p: Playlist): LibTrack[] {
     return p.paths.map((path) => this.trackByPath.get(path)).filter((t): t is LibTrack => !!t)
   }
 
-  playlistStats(p: Playlist): PlayStat {
+  stats(paths: string[]): PlayStat {
     let count = 0
     let last = 0
-    for (const path of p.paths) {
+    for (const path of paths) {
       const s = this.plays[path]
       if (s) {
         count += s.count
@@ -80,32 +65,19 @@ class Library {
     return { count, last }
   }
 
-  /** Up to four distinct album covers for a playlist's mosaic. */
-  playlistAlbums(p: Playlist): string[] {
-    const ids: string[] = []
-    for (const path of p.paths) {
-      const t = this.trackByPath.get(path)
-      if (t && !ids.includes(t.albumId)) ids.push(t.albumId)
-      if (ids.length === 4) break
-    }
-    return ids
-  }
-
   coverUrl(albumId: string, size = 320): string {
-    return bridge.library.coverUrl(albumId, size)
+    return bridge.library.coverUrl(albumId, size, this.albumById.get(albumId)?.addedAt)
   }
 
   trackCoverUrl(trackId: string, size = 320): string {
-    return bridge.library.trackCoverUrl(trackId, size)
+    return bridge.library.trackCoverUrl(trackId, size, this.trackById.get(trackId)?.mtime)
   }
 
-  // ---- playing ----
-
-  playAlbum(a: LibAlbum, start = 0): void {
-    player.playPaths(this.albumTracks(a).map((t) => t.path), start, false, true, { kind: 'album', id: a.id })
+  playAlbum(a: LibAlbum, start?: number): void {
+    player.playPaths(this.albumTracks(a).map((t) => t.path), start, true, true, { kind: 'album', id: a.id })
   }
 
-  playPlaylist(p: Playlist, start = 0): void {
+  playPlaylist(p: Playlist, start?: number): void {
     player.playPaths(this.playlistTracks(p).map((t) => t.path), start, true, true, { kind: 'playlist', id: p.id })
   }
 
@@ -114,18 +86,12 @@ class Library {
     if (list.length) this.playAlbum(list[Math.floor(Math.random() * list.length)])
   }
 
-  /** Plays one random song from the library (Play with nothing loaded). */
   playRandomSong(): void {
     const list = this.snap.tracks
     if (list.length) player.playPaths([list[Math.floor(Math.random() * list.length)].path], 0, false)
   }
 
-  playRandomPlaylist(): void {
-    const list = this.playlists.filter((p) => this.playlistTracks(p).length > 0)
-    if (list.length) this.playPlaylist(list[Math.floor(Math.random() * list.length)])
-  }
 
-  // ---- folders and playlists ----
 
   addFolder(): Promise<boolean> { return bridge.library.addFolder() }
   removeFolder(f: string): Promise<void> { return bridge.library.removeFolder(f) }

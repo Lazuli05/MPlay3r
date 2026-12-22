@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import type { HandoffState } from '@shared/handoff'
   import { player } from './lib/state/player.svelte'
-  import { settings } from './lib/state/settings.svelte'
+  import { reloadSettings, settings } from './lib/state/settings.svelte'
   import { theme } from './lib/themes/theme.svelte'
   import Backdrop from './lib/shell/Backdrop.svelte'
   import Sidebar from './lib/shell/Sidebar.svelte'
@@ -25,54 +26,46 @@
   import { applyHandoffStorage, initialHandoff, takeAppHandoff } from './lib/engine/handoff'
   import PhoneShell from './lib/phone/PhoneShell.svelte'
 
-  /** The phone gets its own layout: pages swiped side to side. */
   const phone = bridge.platform === 'phone'
   if (phone) document.documentElement.classList.add('phone')
 
-  /** Shown in the browser tab if window.close() was blocked after switching back to the app. */
   let handedOff = $state(false)
 
   $effect(() => installTones())
 
-  // The window size, for judging how the backdrop is drawn and auto-floating the sidebar when narrow.
-  const winSize = $state({ w: innerWidth, h: innerHeight })
-  const narrowWindow = $derived(winSize.w < 760)
-  $effect(() => {
-    const onResize = (): void => { winSize.w = innerWidth; winSize.h = innerHeight }
-    addEventListener('resize', onResize)
-    return () => removeEventListener('resize', onResize)
-  })
+  let winWidth = $state(innerWidth)
+  let winHeight = $state(innerHeight)
+  const narrowWindow = $derived(winWidth < 760)
+
+  function restoreView({ view, detail }: HandoffState): void {
+    if (view) settings.view = view
+    if (detail !== undefined) browse.detail = detail
+  }
 
   onMount(() => {
-    if (initialHandoff) {
-      if (initialHandoff.view) settings.view = initialHandoff.view
-      if (initialHandoff.detail !== undefined) browse.detail = initialHandoff.detail
-    } else if (bridge.host?.mode === 'app') {
+    if (initialHandoff) restoreView(initialHandoff)
+    else if (bridge.host?.mode === 'app') {
       void takeAppHandoff(() => bridge.host!.takeHandoff()).then((h) => {
         if (!h) return
         applyHandoffStorage(h.storage)
-        settings.reload()
+        reloadSettings()
         browse.reload()
         daylists.reload()
-        if (h.view) settings.view = h.view
-        if (h.detail !== undefined) browse.detail = h.detail
+        restoreView(h)
       })
     }
     player.start()
     library.start()
     dj.start()
     daylists.start()
-    // Clipped text scrolls while hovered.
     return installMarquee()
   })
 
-  // The listened order holds still while the library pages are open.
   $effect(() => {
     const v = settings.view
     browse.live = v !== 'albums' && v !== 'playlists'
   })
 
-  // Theme id, fonts and album colours go on <html> so every stylesheet sees them.
   $effect(() => {
     const root = document.documentElement
     root.dataset.theme = theme.def.id
@@ -81,33 +74,25 @@
   })
   $effect(() => {
     const root = document.documentElement
-    // With album colours off, a calm fixed blue stands in for the cover's.
-    // A chosen background colour replaces the album's colours altogether.
     const fixed = hexRgb(settings.bgColor)
     const { accent, base } = fixed
       ? { base: fixed, accent: fixed.map((c) => Math.round(c + (255 - c) * 0.4)) }
       : settings.albumColors
         ? player.palette
         : { accent: [120, 165, 255], base: [22, 30, 50] }
-    // Colours fade to the new album's, in step with the cover crossfade.
     tweenVar(root, '--album-accent', accent)
     tweenVar(root, '--album-base', base)
-    // The blurred cover shows behind everything unless a fixed colour replaces
-    // it (even with album colours off), so judge readability against it as drawn.
     const cells = fixed ? [fixed] : player.palette.backdrop
     const seen = cells
-      ? judgeBackdrop(cells, fixed ? 1 : GRID, winSize.w, winSize.h)
+      ? judgeBackdrop(cells, fixed ? 1 : GRID, winWidth, winHeight)
       : { darkText: false, ink: [255, 255, 255] as Rgb, accentAgainst: luminance([20, 24, 36]), mean: [20, 24, 36] }
     tweenVar(root, '--album-bg', seen.mean)
     root.dataset.tone = seen.darkText ? 'light' : 'dark'
     tweenVar(root, '--ink-rgb', seen.ink)
-    // The accent, shifted lighter or darker (same hue) to stay readable as text.
     tweenVar(root, '--album-accent-text', accentFor(accent, seen))
-    // And each section that sits straight on the backdrop, from the part behind it.
     setToneSource(cells ? { cells, grid: fixed ? 1 : GRID, accent } : null)
   })
 
-  /** `#rrggbb` as [r, g, b], or null when it is not a colour. */
   function hexRgb(hex: string): number[] | null {
     const m = /^#([0-9a-f]{6})$/i.exec(hex)
     if (!m) return null
@@ -115,7 +100,6 @@
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
   }
 
-  // Appearance settings, as CSS variables the themes read.
   $effect(() => {
     const root = document.documentElement
     const s = root.style
@@ -145,10 +129,17 @@
   }
 </script>
 
-<svelte:window onkeydown={keydown} />
+<svelte:window onkeydown={keydown} bind:innerWidth={winWidth} bind:innerHeight={winHeight} />
 
-<!-- On Now Playing the docks float over the page, so showing or hiding them
-     never moves the player. Other pages make room for a pinned sidebar. -->
+{#snippet overlays()}
+  <Menu />
+  <Confirm />
+  <ScannerPopup />
+  {#if dj.notice}
+    <div class="dj-toast surface" role="status" aria-live="polite">{dj.notice}</div>
+  {/if}
+{/snippet}
+
 {#if handedOff}
 <div class="shell handed-off">
   <Backdrop />
@@ -161,12 +152,7 @@
 <div class="shell phone-root" class:album-tint={theme.def.albumTint}>
   <Backdrop />
   <PhoneShell />
-  <Menu />
-  <Confirm />
-  <ScannerPopup />
-  {#if dj.notice}
-    <div class="dj-toast surface" role="status" aria-live="polite">{dj.notice}</div>
-  {/if}
+  {@render overlays()}
 </div>
 {:else}
 <div class="shell" class:sidebar-pinned={settings.sidebarPinned && settings.view !== 'now-playing' && !narrowWindow} class:album-tint={theme.def.albumTint}>
@@ -182,12 +168,7 @@
       <Settings />
     {/if}
   </main>
-  <Menu />
-  <Confirm />
-  <ScannerPopup />
-  {#if dj.notice}
-    <div class="dj-toast surface" role="status" aria-live="polite">{dj.notice}</div>
-  {/if}
+  {@render overlays()}
 </div>
 {/if}
 
@@ -214,10 +195,8 @@
   .shell {
     position: relative;
     height: 100%;
-    /* clip, not hidden: a hidden box can still be scrolled by code, which slid the window sideways. */
     overflow: clip;
   }
-  /* A size container, so layouts can size parts against the stage. */
   .stage {
     container-type: size;
     position: relative;

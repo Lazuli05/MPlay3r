@@ -26,7 +26,6 @@
     return coverIds.get(entry)!
   }
   let covers = $state.raw<(Mark & { dim: boolean })[]>([])
-  // Reuse each label's offset from its own map point through pans and zooms.
   const anchors = { Genres: new WeakMap<Entry, Point>(), Albums: new WeakMap<Entry, Point>(), Songs: new WeakMap<Entry, Point>() }
   let coverSize = $derived(Math.min(144, Math.max(18, Math.min(36,
     Math.sqrt(width * height / Math.max(1,data.Albums.length)) * .62)) * scale ** .68))
@@ -109,7 +108,6 @@
       }
     }
     if (layer === 'Albums') {
-      // Paint the most prominent records last. Hit testing uses this same order.
       primary.reverse()
       const tiles = primary.map(m => ({ ...m, dim: !related(m.entry) }))
       const rank = (m: typeof tiles[number]) => m.entry === selected ? 2 : m.dim ? 0 : 1
@@ -160,11 +158,8 @@
       circle(highlight,highlight.radius+4,'#ffffff22',1,'#ffffff')
       label(highlight,true)
     }
-    // Keep label hit targets stable during hover.
     const visible = primary.filter(m => m.entry !== selected &&
       (!selected || m.entry.tracks.some(t => selectedMembers.has(t.path))))
-    // Give tags priority over track names. Album artwork stays unobstructed
-    // by title labels, with full names in the tooltip and details panel.
     for (const m of tags) {
       if (boxes.length >= maxLabels) break
       if (m.entry !== selected) label(m)
@@ -185,7 +180,6 @@
   }
 
   $effect(() => {
-    // Read reactive inputs here so the canvas redraws once per animation frame.
     void [width,height,dx,dy,scale,layer,labels,data,active,selected,current,name,summary]
     cancelAnimationFrame(handle)
     handle = requestAnimationFrame(draw)

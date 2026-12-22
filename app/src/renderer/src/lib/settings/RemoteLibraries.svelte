@@ -1,6 +1,4 @@
 <script lang="ts">
-  // Library servers: a Raspberry Pi (or another computer) running
-  // mplay3r-server, added by its address.
   import { onMount } from 'svelte'
   import type { RemoteStatus } from '@shared/remote'
   import { bridge } from '../engine/bridge'
@@ -30,7 +28,6 @@
       adding = false
       list = await bridge.library.remotes.list()
     } catch (err) {
-      // Electron wraps errors from the main process: keep just the message.
       error = (err instanceof Error ? err.message : String(err)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
     } finally {
       busy = false

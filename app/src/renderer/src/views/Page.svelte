@@ -1,7 +1,4 @@
 <script lang="ts">
-  // Frame for every page that isn't Now Playing: the page plus the console,
-  // arranged by the theme. `showConsole` false leaves the console out (the
-  // album browser does this while its player panel is open).
   import type { Snippet } from 'svelte'
   import { theme } from '../lib/themes/theme.svelte'
   import Layout from '../lib/ui/Layout.svelte'

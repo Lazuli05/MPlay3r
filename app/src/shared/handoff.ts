@@ -1,6 +1,3 @@
-// State carried across an Electron <-> browser handoff so settings, queue and
-// view stay identical without interrupting playback.
-
 export type PlayOrigin =
   | { kind: 'album'; id: string }
   | { kind: 'playlist'; id: string }

@@ -1,7 +1,3 @@
-// A pretend engine and library for designing the UI in a browser: made-up
-// albums with generated covers, a moving clock and a spectrum with a beat.
-// Nothing here touches files or makes sound.
-
 import { SPECTRUM_BANDS, type EngineInfo, type EngineStatus } from '@shared/engine'
 import type { LyricLine, TrackMeta } from '@shared/meta'
 import type { LibAlbum, LibrarySnapshot, LibTrack, PlayStat, Playlist, ScanProgress } from '@shared/library'
@@ -9,8 +5,6 @@ import type { DjRequest, DjResult, DjStatus } from '@shared/dj'
 import type { Bridge } from './bridge'
 import { parseTags } from '@shared/dj/genres'
 import { cleanUrl, probeServer, type RemoteStatus } from '@shared/remote'
-
-// ---- deterministic fake library ----
 
 function rng(seed: number): () => number {
   let s = seed >>> 0
@@ -111,8 +105,6 @@ function lyricsFor(duration: number): LyricLine[] {
   return LYRICS.map((text, i) => ({ time: 12 + i * step, text }))
 }
 
-// ---- the bridge ----
-
 export function createDemoBridge(): Bridge {
   const lib = buildLibrary()
   const byPath = new Map(lib.tracks.map((t) => [t.path, t]))
@@ -144,7 +136,6 @@ export function createDemoBridge(): Bridge {
   const djStatusListeners = new Set<(s: DjStatus) => void>()
   const bands = new Float32Array(SPECTRUM_BANDS)
 
-  // Fake DJ analysis progress that counts up smoothly in browser preview.
   let djAnalysed = Math.floor(lib.tracks.length * 0.65)
   let djPaused = false
   let djRunning = true
@@ -256,7 +247,6 @@ export function createDemoBridge(): Bridge {
         spectrumListeners.forEach((l) => l(copy))
       }
     }
-    // While paused, only speak up when something changed.
     const s = status()
     const key = state === 'playing' ? '' : JSON.stringify(s)
     if (state === 'playing' || key !== lastKey) {
@@ -276,18 +266,15 @@ export function createDemoBridge(): Bridge {
     playlists,
     scannedAt: Date.now()
   })
-  const idle: ScanProgress = { running: false, done: 0, total: 0, current: null }
+  const idle: ScanProgress = { running: false, done: 0, total: 0, changes: 0, current: null }
   const emitPlaylists = (): void => playlistListeners.forEach((l) => l(playlists))
 
-  // Library servers can be added for real (the address is checked), but their
-  // music isn't merged into the made-up library.
   let remotes: RemoteStatus[] = []
   const remoteListeners = new Set<(l: RemoteStatus[]) => void>()
   const emitRemotes = (): void => remoteListeners.forEach((l) => l(remotes))
 
   return {
     demo: true,
-    // ?phone in the address previews the phone layout.
     platform: new URLSearchParams(location.search).has('phone') ? 'phone' : 'demo',
     info: async () => info,
     onStatus: (l) => (statusListeners.add(l), () => statusListeners.delete(l)),
@@ -305,7 +292,6 @@ export function createDemoBridge(): Bridge {
         year: t?.year ?? null,
         trackNo: t?.trackNo ?? null,
         cover: album ? lib.covers.get(album.id) ?? null : null,
-        // Every third song has no lyrics, to show the page without them.
         syncedLyrics: t && (t.trackNo ?? 1) % 3 !== 2 ? lyricsFor(t.duration) : null,
         plainLyrics: null
       }

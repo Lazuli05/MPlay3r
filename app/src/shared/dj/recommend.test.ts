@@ -85,13 +85,13 @@ describe('MPlay3r DJ zero-hardcoding recommender', () => {
   it('never returns tracks in exclude, seed album, or no-repeat window', () => {
     const { tracks, features } = buildMixedLibrary(120)
     const cat = buildCatalogue(tracks, features, true)
-    const seedTrack = tracks[0] // alb_0
+    const seedTrack = tracks[0]
     const seedAlbumPaths = new Set(tracks.filter((t) => t.albumId === seedTrack.albumId).map((t) => t.path))
     const excluded = [tracks[4].path, tracks[8].path]
     const recentlyPlayed = new Set([tracks[12].path, tracks[16].path])
     const nowMs = Date.UTC(2026, 11, 9, 12, 0, 0)
     const plays = {
-      [tracks[20].path]: { count: 3, last: nowMs - 2 * 3600 * 1000 } // 2h ago (< 6h window)
+      [tracks[20].path]: { count: 3, last: nowMs - 2 * 3600 * 1000 }
     }
 
     const res = recommend(
@@ -146,7 +146,7 @@ describe('MPlay3r DJ zero-hardcoding recommender', () => {
     const { tracks, features } = buildMixedLibrary(120)
     const cat = buildCatalogue(tracks, features, true)
     const byPath = new Map(tracks.map((t) => [t.path, t]))
-    const seed = tracks[0] // shoegaze; alternative metal; grunge
+    const seed = tracks[0]
 
     const res = recommend(
       {
@@ -169,10 +169,8 @@ describe('MPlay3r DJ zero-hardcoding recommender', () => {
 
   it('does not favour untagged songs just because their tag terms are missing', () => {
     const { tracks, features } = buildMixedLibrary(120)
-    const seed = tracks[0] // shoegaze; alternative metal; grunge
-    // The seed's own scene sounds a bit unlike it.
+    const seed = tracks[0]
     for (let i = 4; i < tracks.length; i += 4) features[i].vector = makeVec(1.15, 0.85, (i % 7) * 0.01)
-    // A handful of untagged songs from other scenes that happen to sound just like the seed.
     for (const i of [2, 6, 10, 14, 18, 22, 26, 30]) {
       tracks[i].genre = null
       tracks[i].year = seed.year
@@ -227,7 +225,7 @@ describe('MPlay3r DJ zero-hardcoding recommender', () => {
     const { tracks, features } = buildMixedLibrary(120)
     const cat = buildCatalogue(tracks, features, true)
     const byPath = new Map(tracks.map((t) => [t.path, t]))
-    const seed = tracks[0] // shoegaze; alternative metal; grunge
+    const seed = tracks[0]
 
     const res = changeGenre(
       {
@@ -250,7 +248,7 @@ describe('MPlay3r DJ zero-hardcoding recommender', () => {
 
   it('picks valid randomSeed tracks > 90 s and avoids 24 h recent plays', () => {
     const { tracks, features } = buildMixedLibrary(40)
-    tracks[0].duration = 35 // too short
+    tracks[0].duration = 35
     const cat = buildCatalogue(tracks, features, true)
     const picked = randomSeed({
       catalogue: cat,
@@ -267,7 +265,6 @@ describe('MPlay3r DJ zero-hardcoding recommender', () => {
     const { tracks, features } = buildMixedLibrary(20_000)
     const cat = buildCatalogue(tracks, features, true)
 
-    // Warm up JIT once
     recommend(
       {
         seed: { kind: 'track', paths: [tracks[0].path], label: tracks[0].title },
@@ -280,7 +277,6 @@ describe('MPlay3r DJ zero-hardcoding recommender', () => {
       { catalogue: cat, recentHistoryPaths: new Set(), plays: {}, rng: seededRng(2) }
     )
 
-    // Best of five, so a garbage-collection pause doesn't fail the run.
     let elapsedMs = Infinity
     let res!: ReturnType<typeof recommend>
     for (let run = 0; run < 5; run++) {

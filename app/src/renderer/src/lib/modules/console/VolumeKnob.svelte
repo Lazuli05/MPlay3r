@@ -1,5 +1,4 @@
 <script lang="ts">
-  // Rotary volume: drag up/down (or around), scroll, or use the arrow keys.
   import { player } from '../../state/player.svelte'
   import { settings } from '../../state/settings.svelte'
 
@@ -78,7 +77,6 @@
     touch-action: none;
   }
   .knob.turning { cursor: grabbing; }
-  /* !important: theme materials set position: relative on surfaces. */
   .knob-ring,
   .knob-body {
     position: absolute !important;

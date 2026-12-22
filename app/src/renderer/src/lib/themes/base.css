@@ -1,8 +1,4 @@
-/* Shared structure. Colours, materials and type live in the theme files. */
-
 :root {
-  /* Text sizes: small details and normal text. Lyrics and the song title
-     have their own sizes in each theme. */
   --fs-small: 12px;
   --fs-body: 15px;
   color-scheme: dark;
@@ -52,7 +48,6 @@ button:disabled {
   cursor: default;
 }
 
-/* No focus rings: Space and Tab shouldn't light up buttons. */
 :focus-visible {
   outline: none;
 }
@@ -65,11 +60,6 @@ h1, h2, h3 {
 .muted { color: var(--ink-2); }
 .warn { color: #ff8a8a; }
 
-/* ---- Pages ---- */
-
-/* The scroll area reaches past its grid cell so the soft shadows of cards
-   and pills fade out inside it instead of being cut off in a straight line.
-   (No fading mask: masking a scroller breaks the glass blur inside it.) */
 .page {
   --bleed: 28px;
   height: calc(100% + var(--bleed) * 2);
@@ -82,8 +72,6 @@ h1, h2, h3 {
   gap: 18px;
   user-select: text;
 }
-/* Page contents keep their full height (a long album would otherwise squash
-   to the page height and run under the console instead of scrolling). */
 .page > * {
   flex-shrink: 0;
 }
@@ -184,23 +172,7 @@ h1, h2, h3 {
   flex-direction: column;
   gap: 2px;
 }
-.queue-row {
-  display: flex;
-  gap: 14px;
-  width: 100%;
-  text-align: left;
-  padding: 8px 10px;
-  cursor: pointer;
-}
-.queue-no {
-  width: 2em;
-  color: var(--ink-3);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-.queue-row.current { color: var(--accent); font-weight: 700; }
 
-/* Thin scrollbars that suit both themes. */
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb {
@@ -237,8 +209,6 @@ h1, h2, h3 {
   text-align: left;
 }
 
-/* ---- Album wall and track lists (structure; themes add the look) ---- */
-
 .card-title {
   font-weight: 700;
   font-family: var(--font-display);
@@ -255,7 +225,6 @@ h1, h2, h3 {
 .menu-item.danger { color: #ff8a8a; }
 .track-row:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
 
-/* A labelled range: name, slider, value. */
 .slider {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(90px, 1.15fr) minmax(44px, auto);
@@ -278,17 +247,12 @@ h1, h2, h3 {
   white-space: nowrap;
 }
 
-/* Pages run the full height, under the console, which floats over them;
-   the last row can still scroll clear of it. */
 .layout:not(.view-now-playing) > .slot-page {
   grid-row: 1 / -1 !important;
   grid-column: 1 / -1 !important;
 }
 .layout:not(.view-now-playing) > .slot-console {
-  /* Same width as the bar on Now Playing (Liquid Glass spans the whole row). */
   margin-inline: clamp(0px, 3%, 56px);
-  /* Gets shorter on the right to make room for the side player while it pops
-     out over the page. */
   margin-right: calc(clamp(0px, 3%, 56px) + var(--panel-peek, 0px));
   transition: margin-right 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
   position: relative;

@@ -1,19 +1,15 @@
 <script lang="ts">
-  // The play queue on Now Playing: the song playing, then what's next.
-  // Click a song to jump to it; songs already played are folded away.
-  import { browse } from '../state/browse.svelte'
+  import { titleFromPath } from '@shared/meta'
   import { dj } from '../state/dj.svelte'
   import { library } from '../state/library.svelte'
   import { clock, player } from '../state/player.svelte'
-  import { settings } from '../state/settings.svelte'
-  import { openMenu, type MenuItem } from '../browse/Menu.svelte'
-  import { queueItems } from '../browse/trackMenu'
+  import { openMenu } from '../browse/Menu.svelte'
+  import { albumItems, queueItems } from '../browse/trackMenu'
   import Icon from '../ui/Icon.svelte'
   import Cover from '../browse/Cover.svelte'
   import { flip } from 'svelte/animate'
   import { fade, slide } from 'svelte/transition'
 
-  /** Compact: in the side player, under a tab that already says what it is. */
   let { compact = false }: { compact?: boolean } = $props()
 
   let showPlayed = $state(false)
@@ -34,7 +30,7 @@
         key: `${path}#${occ}`,
         path,
         trackId: t?.id ?? null,
-        title: t?.title ?? (path.split(/[\\/]/).pop() ?? path).replace(/\.[^.]+$/, ''),
+        title: t?.title ?? titleFromPath(path),
         artist: t?.artist ?? null,
         albumId: t?.albumId ?? null,
         duration: t?.duration ?? 0,
@@ -46,20 +42,12 @@
   const firstDjIndex = $derived(rows.find((r) => r.isDj && r.i > index)?.i ?? -1)
   const remaining = $derived(Math.max(0, player.queue.length - index - 1))
 
-  // Skipping or adding songs animates: a finished song slides away and the
-  // rest glide up. A whole new queue (another album) swaps at once instead,
-  // so dozens of rows don't all move together.
   let calm = true
   let lastQueue: string[] = []
   $effect.pre(() => {
     const q = player.queue
-    const singleRemoval =
-      q.length === lastQueue.length - 1 &&
-      (() => {
-        let j = 0
-        for (let k = 0; k < lastQueue.length && j < q.length; k++) if (lastQueue[k] === q[j]) j++
-        return j === q.length
-      })()
+    const cut = lastQueue.findIndex((p, k) => q[k] !== p)
+    const singleRemoval = q.length === lastQueue.length - 1 && q.every((p, k) => p === lastQueue[k < cut ? k : k + 1])
     calm = q === lastQueue || singleRemoval || (q.length >= lastQueue.length && lastQueue.every((p, k) => q[k] === p))
     lastQueue = q
   })
@@ -69,28 +57,15 @@
     flip(node, move, { duration: calm ? 260 : 0 })
 
   function rowMenu(e: MouseEvent, r: (typeof rows)[number]): void {
-    const items: MenuItem[] = []
-    if (r.albumId && library.albumById.has(r.albumId)) {
-      const albumId = r.albumId
-      items.push({
-        label: 'Go to album',
-        action: () => {
-          browse.show('albums')
-          browse.open({ kind: 'album', id: albumId })
-          settings.view = 'albums'
-        }
-      })
-    }
-    items.push(...queueItems([r.path], r.title, undefined, 'track'))
-    items.push({ label: 'Remove from queue', danger: true, action: () => player.removeAt(r.i) })
-    openMenu(e, items)
+    openMenu(e, [
+      ...albumItems(r.albumId),
+      ...queueItems([r.path], r.title),
+      { label: 'Remove from queue', danger: true, action: () => player.removeAt(r.i) }
+    ])
   }
 
-  // When the song changes, the playing song moves to the top of the list.
   $effect(() => {
     void index
-    // Scroll only the list: scrollIntoView would also scroll every container
-    // above it, sliding the whole window when the queue is in the hidden panel.
     const row = scroller?.querySelector<HTMLElement>('.q-row.current')
     if (!scroller || !row) return
     const top = scroller.scrollTop + row.getBoundingClientRect().top - scroller.getBoundingClientRect().top
@@ -175,7 +150,6 @@
     font-size: var(--fs-small);
     opacity: 0.65;
   }
-  /* Only shows when the mouse is over the queue (always visible on touch). */
   .q-played {
     opacity: 0;
     transition: opacity 0.2s ease;
@@ -201,12 +175,9 @@
     padding: 0 6px 0 20px;
     opacity: 0.6;
   }
-  /* The scrollbar only shows while the mouse is over the queue. */
   .q-list:not(:hover)::-webkit-scrollbar-thumb {
     background-color: transparent;
   }
-  /* On Now Playing a short queue sits in the middle of its box; a long one
-     fills it and scrolls. The side player keeps it at the top. */
   .m-queue:not(.compact) {
     justify-content: center;
   }
@@ -220,7 +191,6 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    /* Rows fade in and out at both ends instead of being cut off. */
     mask-image: linear-gradient(180deg, transparent, #000 22px, #000 calc(100% - 30px), transparent);
     padding: 14px 0 22px;
   }
@@ -284,7 +254,6 @@
     gap: 6px;
   }
   .q-time {
-    /* Same shade as the artist line: one secondary colour. */
     font-size: var(--fs-small);
     opacity: 0.65;
     font-variant-numeric: tabular-nums;

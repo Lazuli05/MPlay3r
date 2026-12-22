@@ -1,6 +1,3 @@
-// Visualizers are plain draw functions, so adding one is one entry here.
-// Each gets smoothed band levels (0..1) and the theme's colours every frame.
-
 import { settings, type VizVariant } from '../../state/settings.svelte'
 
 export interface VizColors {
@@ -11,11 +8,9 @@ export interface VizColors {
 
 export interface Visualizer {
   name: string
-  /** Called every animation frame. `ctx` is already scaled for the display. */
-  draw(ctx: CanvasRenderingContext2D, w: number, h: number, bands: Float32Array, c: VizColors, state: Record<string, unknown>): void
+  draw(ctx: CanvasRenderingContext2D, w: number, h: number, bands: Float32Array, c: VizColors, state: Record<string, unknown>): boolean | void
 }
 
-/** Gradients are rebuilt only when the size or colours change, not every frame. */
 function gradient(state: Record<string, unknown>, ctx: CanvasRenderingContext2D, key: string, x0: number, y0: number, x1: number, y1: number, c: VizColors): CanvasGradient {
   const k = `${key}|${x0},${y0},${x1},${y1}|${c.a}|${c.b}`
   const hit = state.gradKey === k ? (state.grad as CanvasGradient | undefined) : undefined
@@ -37,10 +32,7 @@ const bars: Visualizer = {
     const gap = Math.max(2, Math.round(w / n / 4.5))
     const bw = (w - gap * (n - 1)) / n
     ctx.fillStyle = gradient(state, ctx, 'bars', 0, h, 0, 0, c)
-    // Glow: a soft wider copy underneath (canvas shadowBlur is far costlier).
     ctx.globalAlpha = 0.22
-    // Batch non-overlapping rectangles. On narrow screens paint alternate
-    // glows separately so their overlapping edges still blend.
     const stride = gap < 4 ? 2 : 1
     for (let start = 0; start < stride; start++) {
       ctx.beginPath()
@@ -63,8 +55,6 @@ const bars: Visualizer = {
 const trail: Visualizer = {
   name: 'Line with trail',
   draw(ctx, w, h, bands, c, state) {
-    // The trail is redrawn from recent frames each time. (Fading the canvas
-    // in place never quite reaches zero and leaves a haze with hard edges.)
     ctx.clearRect(0, 0, w, h)
     if (state.width !== w || state.height !== h) {
       state.width = w
@@ -72,8 +62,7 @@ const trail: Visualizer = {
       state.history = []
     }
     const history = state.history as Path2D[]
-    // Settings > Trail length: how many recent frames are kept; older ones are fainter.
-    // Build each curve once, then reuse it as it fades.
+    if (bands.every((v) => v === 0)) history.splice(0, 2)
     while (history.length >= Math.max(1, settings.vizTrail)) history.shift()
     history.push(line(w, h, bands))
 
@@ -85,7 +74,6 @@ const trail: Visualizer = {
       const newest = f === history.length - 1
       const age = (f + 1) / history.length
       if (newest) {
-        // Glow: a wide faint stroke under the line.
         ctx.globalAlpha = 0.25
         ctx.lineWidth = 7
         ctx.stroke(history[f])
@@ -95,6 +83,7 @@ const trail: Visualizer = {
       ctx.stroke(history[f])
     }
     ctx.globalAlpha = 1
+    return history.length > 1
   }
 }
 
@@ -118,7 +107,6 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
 export const VISUALIZERS: Record<VizVariant, Visualizer> = { bars, trail }
 export const VIZ_ORDER: VizVariant[] = ['bars', 'trail']
 
-/** Averages the analyser's bands down (or spreads them up) to `n` bars. */
 function resample(bands: Float32Array, n: number, state: Record<string, unknown>): Float32Array {
   const m = bands.length
   if (!n || n === m) return bands

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { player } from '../lib/state/player.svelte'
-  import { settings, DEFAULTS } from '../lib/state/settings.svelte'
+  import { settings, DEFAULTS, type BeatPlace } from '../lib/state/settings.svelte'
   import { theme } from '../lib/themes/theme.svelte'
   import { VISUALIZERS, VIZ_ORDER } from '../lib/modules/viz/visualizers'
   import { bridge } from '../lib/engine/bridge'
@@ -23,17 +23,10 @@
   const djPct = $derived(dj.status && dj.status.total > 0 ? Math.min(100, Math.round((dj.status.analysed / dj.status.total) * 100)) : 0)
   let showFailed = $state(false)
 
-  const NO_REPEAT_OPTIONS: Array<{ hours: DjNoRepeatHours; label: string }> = [
-    { hours: 1, label: '1 h' },
-    { hours: 6, label: '6 h' },
-    { hours: 24, label: '24 h' },
-    { hours: 72, label: '3 days' }
-  ]
-  const GENRE_OPTIONS: Array<{ mode: DjGenreMode; label: string }> = [
-    { mode: 'loose', label: 'Loose' },
-    { mode: 'normal', label: 'Normal' },
-    { mode: 'strict', label: 'Strict' }
-  ]
+  const NO_REPEAT: Array<[DjNoRepeatHours, string]> = [[1, '1 h'], [6, '6 h'], [24, '24 h'], [72, '3 days']]
+  const GENRES: Array<[DjGenreMode, string]> = [['loose', 'Loose'], ['normal', 'Normal'], ['strict', 'Strict']]
+  const BEATS: Array<[BeatPlace, string]> = [['bar', 'In the control bar'], ['above', 'Under the cover'], ['centre', 'Centred']]
+  type Flag = { [K in keyof typeof settings]: (typeof settings)[K] extends boolean ? K : never }[keyof typeof settings]
 
   async function confirmReanalyse(): Promise<void> {
     const ok = await ask({
@@ -44,12 +37,9 @@
     if (ok) void dj.reanalyse(true)
   }
 
-  function useThemeDefaults(): void {
-    settings.visualizer = null
-  }
+
 
   const out = $derived(player.status.output)
-  /** The last colour picked, so turning the option back on restores it. */
   let lastColor = $state(settings.bgColor || '#2a3350')
   function setSolid(on: boolean): void {
     settings.bgColor = on ? lastColor : ''
@@ -60,11 +50,33 @@
   }
 
   function resetLook(): void {
-    for (const k of ['reflection', 'glassTint', 'glassBlur', 'reducedTransparency', 'backdropBlur', 'albumColors', 'bgColor', 'coverTilt'] as const) {
-      ;(settings as unknown as Record<string, unknown>)[k] = DEFAULTS[k]
-    }
+    const { reflection, glassTint, glassBlur, reducedTransparency, backdropBlur, albumColors, bgColor, coverTilt } = DEFAULTS
+    Object.assign(settings, { reflection, glassTint, glassBlur, reducedTransparency, backdropBlur, albumColors, bgColor, coverTilt })
   }
 </script>
+
+{#snippet toggle(key: Flag, text: string, disabled = false)}
+  <label class="toggle"><input type="checkbox" bind:checked={settings[key]} {disabled} /> <span>{text}</span></label>
+{/snippet}
+
+{#snippet choices<T>(options: Array<[T, string]>, current: T, choose: (value: T) => void)}
+  <div class="choice-row">
+    {#each options as [value, label] (value)}
+      <button class="pill" class:on={current === value} onclick={() => choose(value)}>{label}</button>
+    {/each}
+  </div>
+{/snippet}
+
+{#snippet problems(files: Array<{ path: string; text: string }>)}
+  <ul class="dj-failed-list">
+    {#each files as f (f.path)}
+      <li>
+        <span class="dj-failed-path" title={f.path}>{f.path}</span>
+        <span class="muted small">{f.text}</span>
+      </li>
+    {/each}
+  </ul>
+{/snippet}
 
 {#if showMap}
   <GenreMap back={() => showMap = false} />
@@ -94,13 +106,13 @@
             <input type="range" min="0" max="60" step="1" bind:value={settings.glassBlur} disabled={settings.reducedTransparency} />
             <output>{settings.reducedTransparency ? 'Off' : settings.glassBlur === 0 ? 'Clear' : settings.glassBlur + ' px'}</output>
           </label>
-          <label class="toggle"><input type="checkbox" bind:checked={settings.reducedTransparency} /> <span>Reduced transparency (faster on older GPUs)</span></label>
+          {@render toggle('reducedTransparency', 'Reduced transparency (faster on older GPUs)')}
           <label class="slider">
             <span>Background blur</span>
             <input type="range" min="20" max="160" step="2" bind:value={settings.backdropBlur} />
             <output>{settings.backdropBlur} px</output>
           </label>
-          <label class="toggle"><input type="checkbox" bind:checked={settings.albumColors} disabled={!!settings.bgColor} /> <span>Colours from the album art</span></label>
+          {@render toggle('albumColors', 'Colours from the album art', !!settings.bgColor)}
           <div class="color-row">
             <label class="toggle"><input type="checkbox" checked={!!settings.bgColor} onchange={(e) => setSolid(e.currentTarget.checked)} /> <span>Solid background colour</span></label>
             {#if settings.bgColor}
@@ -108,7 +120,7 @@
             {/if}
           </div>
           {#if !phone}
-            <label class="toggle"><input type="checkbox" bind:checked={settings.coverTilt} /> <span>Covers tilt toward the mouse</span></label>
+            {@render toggle('coverTilt', 'Covers tilt toward the mouse')}
           {/if}
           <button class="link-button" onclick={resetLook}>Reset appearance</button>
         </section>
@@ -116,22 +128,18 @@
         <section class="surface panel">
           <h2>Now Playing</h2>
           {#if phone}
-            <label class="toggle"><input type="checkbox" bind:checked={settings.showBeat} /> <span>Beat meter beside the controls</span></label>
+            {@render toggle('showBeat', 'Beat meter beside the controls')}
           {:else}
             <p class="muted small">These are also on the right edge of the Now Playing page.</p>
-            <label class="toggle"><input type="checkbox" bind:checked={settings.showCover} /> <span>Album art</span></label>
-            <label class="toggle"><input type="checkbox" bind:checked={settings.showQueue} /> <span>Queue</span></label>
-            <label class="toggle"><input type="checkbox" bind:checked={settings.showLyrics} /> <span>Lyrics (when the song has them)</span></label>
-            <label class="toggle"><input type="checkbox" bind:checked={settings.showVisualizer} /> <span>Visualizer</span></label>
-            <label class="toggle"><input type="checkbox" bind:checked={settings.showBeat} /> <span>Beat meter</span></label>
+            {@render toggle('showCover', 'Album art')}
+            {@render toggle('showQueue', 'Queue')}
+            {@render toggle('showLyrics', 'Lyrics (when the song has them)')}
+            {@render toggle('showVisualizer', 'Visualizer')}
+            {@render toggle('showBeat', 'Beat meter')}
           {/if}
 
           <h3>Visualizer style</h3>
-          <div class="choice-row">
-            {#each VIZ_ORDER as v (v)}
-              <button class="pill" class:on={theme.visualizer === v} onclick={() => (settings.visualizer = v)}>{VISUALIZERS[v].name}</button>
-            {/each}
-          </div>
+          {@render choices(VIZ_ORDER.map((v) => [v, VISUALIZERS[v].name]), theme.visualizer, (v) => (settings.visualizer = v))}
           {#if theme.visualizer === 'bars'}
             <label class="slider">
               <span>Number of bars</span>
@@ -142,22 +150,18 @@
             <label class="slider">
               <span>Trail length</span>
               <input type="range" min="6" max="90" step="2" bind:value={settings.vizTrail} />
-              <output>{(settings.vizTrail / 60).toFixed(1)} s</output>
+              <output>{(settings.vizTrail / 30).toFixed(1)} s</output>
             </label>
           {/if}
 
           {#if !phone}
           <h3>Beat meter</h3>
-          <div class="choice-row">
-            <button class="pill" class:on={settings.beatPlace === 'bar'} onclick={() => (settings.beatPlace = 'bar')}>In the control bar</button>
-            <button class="pill" class:on={settings.beatPlace === 'above'} onclick={() => (settings.beatPlace = 'above')}>Under the cover</button>
-            <button class="pill" class:on={settings.beatPlace === 'centre'} onclick={() => (settings.beatPlace = 'centre')}>Centred</button>
-          </div>
-          <label class="toggle"><input type="checkbox" bind:checked={settings.beatKick} /> <span>Low beats</span></label>
-          <label class="toggle"><input type="checkbox" bind:checked={settings.beatSnare} /> <span>High beats</span></label>
+          {@render choices(BEATS, settings.beatPlace, (v) => (settings.beatPlace = v))}
+          {@render toggle('beatKick', 'Low beats')}
+          {@render toggle('beatSnare', 'High beats')}
           {/if}
 
-          <button class="link-button" onclick={useThemeDefaults} disabled={settings.visualizer === null}>
+          <button class="link-button" onclick={() => (settings.visualizer = null)} disabled={settings.visualizer === null}>
             Use default visualizer
           </button>
         </section>
@@ -201,12 +205,7 @@
           {#if library.snap.skipped?.length}
             <details>
               <summary>{library.snap.skipped.length} empty or incomplete files skipped</summary>
-              <ul class="dj-failed-list">
-                {#each library.snap.skipped as file (file.path)}
-                  <li><span class="dj-failed-path" title={file.path}>{file.path}</span>
-                    <span class="muted small">{file.reason}</span></li>
-                {/each}
-              </ul>
+              {@render problems(library.snap.skipped.map((f) => ({ path: f.path, text: f.reason })))}
             </details>
           {/if}
         </section>
@@ -246,40 +245,15 @@
                 <span class="muted small">{dj.status.failed} file{dj.status.failed === 1 ? '' : 's'} couldn't be analysed</span>
                 <button class="link-button" onclick={() => (showFailed = !showFailed)}>{showFailed ? 'Hide' : 'Show'}</button>
               </div>
-              {#if showFailed}
-                <ul class="dj-failed-list">
-                  {#each dj.status.failedFiles as f (f.path)}
-                    <li>
-                      <span class="dj-failed-path" title={f.path}>{f.path}</span>
-                      <span class="muted small">{f.error}</span>
-                    </li>
-                  {/each}
-                </ul>
-              {/if}
+              {#if showFailed}{@render problems(dj.status.failedFiles.map((f) => ({ path: f.path, text: f.error })))}{/if}
             {/if}
           {/if}
 
           <h3>Don't repeat songs played in the last</h3>
-          <div class="choice-row">
-            {#each NO_REPEAT_OPTIONS as opt (opt.hours)}
-              <button
-                class="pill"
-                class:on={settings.djNoRepeatHours === opt.hours}
-                onclick={() => (settings.djNoRepeatHours = opt.hours)}
-              >{opt.label}</button>
-            {/each}
-          </div>
+          {@render choices(NO_REPEAT, settings.djNoRepeatHours, (v) => (settings.djNoRepeatHours = v))}
 
           <h3>Stick to the genre</h3>
-          <div class="choice-row">
-            {#each GENRE_OPTIONS as opt (opt.mode)}
-              <button
-                class="pill"
-                class:on={settings.djGenre === opt.mode}
-                onclick={() => (settings.djGenre = opt.mode)}
-              >{opt.label}</button>
-            {/each}
-          </div>
+          {@render choices(GENRES, settings.djGenre, (v) => (settings.djGenre = v))}
           <p class="muted small">Loose halves the two tag weights. Strict also drops songs whose tags match the session less than 16%.</p>
 
           <details class="dj-tuning">
@@ -297,7 +271,6 @@
           {/if}
           <dl class="facts">
             <dt>MPlay3r</dt><dd>{APP_VERSION}</dd>
-            <!-- The Rust audio engine is versioned on its own (engine/Cargo.toml). -->
             <dt>Audio engine</dt><dd>{player.info?.version ?? '—'}</dd>
             {#if phone}
               <dt>Playing</dt><dd>{player.quality || '—'}</dd>
@@ -320,7 +293,6 @@
     align-items: center;
     gap: 12px;
   }
-  /* The swatch opens the colour picker. */
   .swatch {
     width: 34px;
     height: 24px;

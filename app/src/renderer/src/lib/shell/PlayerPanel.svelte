@@ -1,7 +1,4 @@
 <script lang="ts">
-  // The player beside the album browser. Like the menu on the left it peeks
-  // out when the mouse nears the right edge; the edge bar pins it, which makes
-  // room for it beside the albums. Drag its left edge to resize it.
   import { browse, PANEL_MIN } from '../state/browse.svelte'
   import { player } from '../state/player.svelte'
   import Icon from '../ui/Icon.svelte'
@@ -17,8 +14,6 @@
   let { maxWidth }: { maxWidth: number } = $props()
 
   let dragging = $state(false)
-  // A narrow zone and a short wait, so reaching for the album scrollbar or
-  // passing the edge doesn't open it by accident.
   const peek = new EdgePeek('right', 22, 400)
   let aside = $state<HTMLElement>()
   $effect(() => {
@@ -36,14 +31,8 @@
   const width = $derived(Math.min(maxWidth, Math.max(PANEL_MIN, live ?? browse.panelWidth)))
 
   let winW = $state(innerWidth)
-  $effect(() => {
-    const onResize = (): void => { winW = innerWidth }
-    addEventListener('resize', onResize)
-    return () => removeEventListener('resize', onResize)
-  })
 
-  // While it pops out over the page, the console at the bottom moves left
-  // just far enough to clear it (base.css reads --panel-peek).
+
   $effect(() => {
     const vw = winW
     const root = document.documentElement.style
@@ -51,17 +40,15 @@
     if (open && !pinned) {
       const layout = document.querySelector<HTMLElement>('.layout:not(.view-now-playing):has(> .slot-console)')
       if (layout) {
-        // Where the bar's right end rests (content edge less its usual
-        // margin), and how much it must give up to end clear of the panel.
         const box = layout.getBoundingClientRect()
-        const content = box.width - parseFloat(getComputedStyle(layout).paddingLeft) - parseFloat(getComputedStyle(layout).paddingRight)
-        const right = box.right - parseFloat(getComputedStyle(layout).paddingRight) - Math.min(content * 0.03, 56)
+        const css = getComputedStyle(layout)
+        const padRight = parseFloat(css.paddingRight)
+        const content = box.width - parseFloat(css.paddingLeft) - padRight
+        const right = box.right - padRight - Math.min(content * 0.03, 56)
         next = Math.max(0, right - (vw - width - 32))
       }
     }
     root.setProperty('--panel-peek', `${next}px`)
-    // The album size slider and sort button at the top move the same way,
-    // without ever sliding on top of the search box or tabs beside them.
     let head = 0
     const tools = open && !pinned ? document.querySelector<HTMLElement>('.head-tools') : null
     if (tools) {
@@ -74,7 +61,6 @@
       const prev = tools.previousElementSibling as HTMLElement | null
       if (prev) {
         const pr = prev.getBoundingClientRect()
-        // Only cap when the neighbour sits on the same wrapped row.
         if (Math.abs(pr.top - box.top) < box.height) {
           room = Math.max(0, left - pr.right - 10)
         }
@@ -116,7 +102,6 @@
     e.preventDefault()
   }
 
-  /** Lyrics or the queue fill the space under the song; lyrics when there are any. */
   let tab = $state<'lyrics' | 'queue' | null>(null)
   const shown = $derived(tab ?? (theme.hasLyrics ? 'lyrics' : 'queue'))
   const hasQueue = $derived(player.queue.length > 0)
@@ -124,6 +109,7 @@
 
 <svelte:document onmouseleave={() => !pinned && !dragging && peek.leave()} />
 <svelte:window
+  bind:innerWidth={winW}
   onpointermove={(e) => !pinned && !dragging && peek.track(e)}
   onmouseout={(e) => !pinned && !dragging && !e.relatedTarget && peek.leave()}
   onblur={() => !pinned && !dragging && peek.leave()}
@@ -141,7 +127,6 @@
   onmouseenter={() => !pinned && peek.show()}
   onmouseleave={() => !dragging && peek.hideSoon()}
 >
-  <!-- A focusable separator is a resize control (ARIA window splitter). -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <div
     class="panel-handle"
@@ -181,8 +166,6 @@
     <div class="panel-spacer"></div>
   {/if}
 
-  <!-- While it only peeks, the console at the bottom of the page is still there;
-       the panel gets its own once it is pinned. -->
   {#if pinned}
     <div class="panel-console"><Console grid={theme.def.layouts.panelConsole} /></div>
   {/if}
@@ -197,13 +180,9 @@
     padding: 16px 16px 16px 40px;
     min-height: 0;
     opacity: 0;
-    /* Hidden once faded out: a closed panel sits off screen, but its glass
-       (backdrop-filter) layer would still widen every frame's damage rect to
-       cover the whole window while anything animates. */
     visibility: hidden;
     transition: translate 0.42s cubic-bezier(0.2, 0.9, 0.2, 1), opacity 0.3s ease, visibility 0s 0.42s;
   }
-  /* Not pinned: it floats over the albums and slides off the right edge. */
   .player-panel:not(.pinned) {
     position: absolute !important;
     top: 0;
@@ -221,7 +200,6 @@
   .player-panel.pinned {
     position: relative;
   }
-  /* The pin bar runs the panel's full height, like the sidebars' edge bar. */
   .panel-edge {
     position: absolute !important;
     left: 8px;
@@ -274,7 +252,6 @@
     gap: 6px;
     min-width: 0;
   }
-  /* The format badge sits right-aligned on the tab row. */
   .panel-tabs .quality {
     margin: 0 0 0 auto !important;
     min-width: 0;
@@ -295,7 +272,6 @@
     flex: 1;
     min-width: 0;
   }
-  /* Lyrics in the panel are smaller than on Now Playing. */
   .panel-body :global(.m-lyrics) {
     font-size: 16px;
   }

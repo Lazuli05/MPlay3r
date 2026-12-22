@@ -1,12 +1,11 @@
-﻿import { open, stat } from 'node:fs/promises'
-import { parseFile } from 'music-metadata'
+import { open, readdir, readFile, stat } from 'node:fs/promises'
+import { extname, join, parse } from 'node:path'
+import { parseFile, type ICommonTagsResult } from 'music-metadata'
 
 export const isFrameAudio = (path: string): boolean => /\.(flac|mp3)$/i.test(path)
 export const emptyAudio = 'Empty file (0 bytes). Finish downloading or replace this file.'
 const incomplete = 'Incomplete FLAC. The audio cannot contain the sample count in its header.'
 
-// STREAMINFO gives a lower bound on the space needed for the claimed samples.
-// Exclude pictures and padding, which can be larger than a partial download.
 async function payload(path: string, size: number) {
   const file = await open(path, 'r')
   try {
@@ -42,7 +41,6 @@ export async function readAudio(path: string, skipCovers: boolean, size?: number
   const options = { skipCovers, skipPostHeaders: true, duration: frameAudio }
   const tags = await parseFile(path, options).catch(async err => {
     if (!frameAudio) throw err
-    // A malformed cover or a failed frame walk should not discard readable tags.
     return parseFile(path, { ...options, duration: false, skipCovers: true })
   })
   const { format } = tags
@@ -56,4 +54,22 @@ export async function readAudio(path: string, skipCovers: boolean, size?: number
   }
   const bitrateKbps = !issue && bitrate > 0 && Number.isFinite(bitrate) ? Math.max(1, Math.round(bitrate / 1000)) : undefined
   return { common: tags.common, duration, bitrateKbps, issue }
+}
+
+export function frontCover(common: ICommonTagsResult) {
+  return common.picture?.find((p) => /front/i.test(p.type ?? '')) ?? common.picture?.[0]
+}
+
+const COVER_NAMES = ['cover', 'folder', 'front', 'album', 'albumart']
+const IMAGE_TYPES: Record<string, string> = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp' }
+const imageType = (file: string): string | undefined => IMAGE_TYPES[extname(file).toLowerCase()]
+
+export async function folderImage(dir: string, anyName: boolean): Promise<{ data: Buffer; format: string } | null> {
+  try {
+    const images = (await readdir(dir)).filter(imageType)
+    const found = images.find((f) => COVER_NAMES.includes(parse(f).name.toLowerCase())) ?? (anyName ? images[0] : undefined)
+    return found ? { data: await readFile(join(dir, found)), format: imageType(found)! } : null
+  } catch {
+    return null
+  }
 }

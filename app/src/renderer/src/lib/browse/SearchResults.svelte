@@ -1,7 +1,4 @@
 <script lang="ts">
-  // Search results in three parts, best match first: songs as a compact list,
-  // albums as cards, artists as their stack of albums. Each part has its name
-  // above a thin line.
   import type { LibTrack } from '@shared/library'
   import { browse } from '../state/browse.svelte'
   import { library } from '../state/library.svelte'
@@ -18,7 +15,6 @@
 
   const res = $derived(browse.results)
   let songLimit = $state(SONGS_FIRST)
-  // A new search starts with the short list again.
   $effect(() => {
     void browse.query
     songLimit = SONGS_FIRST
@@ -107,7 +103,6 @@
   .s-part + .s-part {
     margin-top: 18px;
   }
-  /* The part's name sits above a thin line across the page. */
   .s-head {
     margin: 0;
     padding: 0 2px 7px;

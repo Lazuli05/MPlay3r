@@ -33,7 +33,6 @@ test('a single album or none has stable finite coordinates', () => {
 })
 
 test('albums that sound alike end up nearer than albums that do not', () => {
-  // Three families of albums; each family shares a direction in sound space.
   const rows: MapTrack[] = []
   const families = [vec(1, 0, 0, 0), vec(0, 0, 1, 0), vec(0, 0, 0, 0, 1)]
   families.forEach((base, f) => {

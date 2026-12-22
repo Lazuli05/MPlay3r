@@ -1,15 +1,15 @@
 <script lang="ts">
-  // Floating status popup while the library scanner or background DJ audio
-  // analyser is working, so users always know why disk/CPU is active.
   import { fly } from 'svelte/transition'
+  import { baseOf } from '@shared/group'
   import { dj } from '../state/dj.svelte'
   import { library } from '../state/library.svelte'
   import Icon from '../ui/Icon.svelte'
 
   type Kind = 'scan' | 'dj'
 
+  const scanning = $derived(library.progress.running && library.progress.changes > 0)
   const activeKind = $derived<Kind | null>(
-    library.progress.running ? 'scan' : dj.status?.running ? 'dj' : null
+    scanning || library.updated ? 'scan' : dj.status?.running ? 'dj' : null
   )
 
   let dismissed = $state<Kind | null>(null)
@@ -17,41 +17,29 @@
     if (activeKind === null) dismissed = null
   })
 
-  const visible = $derived(activeKind !== null && dismissed !== activeKind)
-
   const info = $derived.by(() => {
-    if (activeKind === 'scan') {
-      const { done, total, current } = library.progress
-      const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : null
-      return {
-        kind: 'scan' as const,
-        title: 'Scanning library',
-        count: total > 0 ? `${done.toLocaleString()} / ${total.toLocaleString()}` : 'Looking for music…',
-        detail: fileLabel(current),
-        pct,
-        paused: false
-      }
-    }
-    if (activeKind === 'dj' && dj.status) {
-      const { analysed, total, paused, current } = dj.status
+    if (activeKind === null || dismissed === activeKind) return null
+    const n = (value: number): string => value.toLocaleString()
+    if (activeKind === 'dj') {
+      const { analysed, total, paused, current } = dj.status!
       const pct = total > 0 ? Math.min(100, Math.round((analysed / total) * 100)) : 0
       return {
-        kind: 'dj' as const,
         title: paused ? 'Audio analysis paused' : 'Analysing audio for DJ',
-        count: `${analysed.toLocaleString()} / ${total.toLocaleString()} · ${pct}%`,
-        detail: paused ? 'Paused' : fileLabel(current),
+        count: `${n(analysed)} / ${n(total)} · ${pct}%`,
+        detail: paused ? 'Paused' : baseOf(current ?? ''),
         pct,
         paused
       }
     }
-    return null
+    const { done, total, changes, current } = library.progress
+    return {
+      title: scanning ? 'Scanning library' : 'Library updated',
+      count: scanning ? `${n(done)} / ${n(total)}` : `${n(changes)} ${changes === 1 ? 'song' : 'songs'} changed`,
+      detail: baseOf(current ?? ''),
+      pct: total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 100,
+      paused: false
+    }
   })
-
-  function fileLabel(path: string | null): string {
-    if (!path) return ''
-    const parts = path.split(/[\\/]/).filter(Boolean)
-    return parts.at(-1) ?? ''
-  }
 
   function toggleDjPause(): void {
     if (dj.status?.paused) dj.resumeAnalysis()
@@ -59,7 +47,7 @@
   }
 </script>
 
-{#if visible && info}
+{#if info}
   <aside
     class="scanner-popup surface"
     class:paused={info.paused}
@@ -71,7 +59,7 @@
       <span class="sp-dot" aria-hidden="true"></span>
       <span class="sp-title">{info.title}</span>
       <div class="sp-actions">
-        {#if info.kind === 'dj'}
+        {#if activeKind === 'dj'}
           <button
             class="sp-btn"
             onclick={toggleDjPause}
@@ -83,7 +71,7 @@
         {/if}
         <button
           class="sp-btn"
-          onclick={() => (dismissed = info.kind)}
+          onclick={() => (dismissed = activeKind)}
           aria-label="Hide scanner popup"
           title="Hide"
         >
@@ -101,20 +89,18 @@
 
     <div
       class="sp-bar"
-      class:indeterminate={info.pct === null}
       role="progressbar"
-      aria-valuenow={info.pct ?? undefined}
+      aria-valuenow={info.pct}
       aria-valuemin={0}
       aria-valuemax={100}
     >
-      <div class="sp-fill" style:width={info.pct === null ? '38%' : `${info.pct}%`}></div>
+      <div class="sp-fill" style:width="{info.pct}%"></div>
     </div>
   </aside>
 {/if}
 
 <style>
   .scanner-popup {
-    /* Themes give .surface position: relative; this popup floats over every view. */
     position: fixed !important;
     right: calc(20px + var(--panel-peek, 0px));
     bottom: clamp(104px, 15vh, 134px);
@@ -132,6 +118,10 @@
     right: 14px;
     width: auto;
     bottom: calc(92px + env(safe-area-inset-bottom));
+  }
+  :global(.phone-root:has(.page-now:not([inert]))) .scanner-popup {
+    top: calc(max(env(safe-area-inset-top), var(--safe-area-inset-top, 0px), 8px) + 48px);
+    bottom: auto;
   }
   .sp-head {
     display: flex;
@@ -213,11 +203,5 @@
     background: var(--accent);
     transition: width 0.25s ease;
   }
-  .sp-bar.indeterminate .sp-fill {
-    animation: sp-slide 1.2s ease-in-out infinite;
-  }
-  @keyframes sp-slide {
-    0% { translate: -100% 0; }
-    100% { translate: 270% 0; }
-  }
+
 </style>

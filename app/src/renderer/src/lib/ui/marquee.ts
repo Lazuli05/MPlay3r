@@ -1,12 +1,7 @@
-// Text cut off with "…" scrolls sideways while the mouse is over it, then
-// jumps back to the start when the mouse leaves. Works for any element whose
-// text is clipped (overflow hidden, nowrap): no markup changes needed.
+const DELAY = 450
+const SPEED = 40
+const HOLD = 900
 
-const DELAY = 450 // ms before it starts moving
-const SPEED = 40 // px per second
-const HOLD = 900 // ms paused at the end
-
-/** The clipped text element under the pointer, if any (looks a few levels up). */
 function clipped(start: Element | null): HTMLElement | null {
   let el = start instanceof HTMLElement ? start : null
   for (let i = 0; el && i < 4; i++, el = el.parentElement) {
@@ -43,7 +38,6 @@ export function installMarquee(): () => void {
       last = t
       el.scrollLeft = pos
       if (pos >= max) {
-        // Pause at the end, then go round again from the start.
         timer = setTimeout(() => {
           if (active !== el) return
           el.scrollLeft = 0
@@ -62,7 +56,6 @@ export function installMarquee(): () => void {
     stop()
     if (!el) return
     active = el
-    // No "…" while it moves, so the hidden end can show.
     el.style.textOverflow = 'clip'
     timer = setTimeout(() => active === el && run(el), DELAY)
   }

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { EngineCommand, EngineCommands, EngineInfo, EngineStatus } from '@shared/engine'
+import { engineCommands, type EngineInfo, type EngineStatus } from '@shared/engine'
 import type { TrackMeta } from '@shared/meta'
 import type { LibrarySnapshot, PlayStat, Playlist, ScanProgress } from '@shared/library'
 import type { DjRequest, DjResult, DjStatus } from '@shared/dj'
@@ -7,10 +7,7 @@ import type { RemoteStatus } from '@shared/remote'
 import type { HandoffState } from '@shared/handoff'
 import type { DownloadProgress } from '@shared/online'
 
-function command<K extends EngineCommand>(name: K) {
-  return (...args: Parameters<EngineCommands[K]>): Promise<void> =>
-    ipcRenderer.invoke('engine:command', name, args)
-}
+
 
 function subscribe<T>(channel: string, listener: (value: T) => void): () => void {
   const handler = (_event: IpcRendererEvent, value: T): void => listener(value)
@@ -45,17 +42,7 @@ const api = {
     onStatus: (listener: (status: EngineStatus) => void) => subscribe('engine:status', listener),
     onSpectrum: (listener: (bands: Float32Array) => void) => subscribe('engine:spectrum', listener),
     setSpectrumDemand: (on: boolean): Promise<void> => ipcRenderer.invoke('engine:spectrum-demand', on),
-    setQueue: command('setQueue'),
-    setUpcoming: command('setUpcoming'),
-    play: command('play'),
-    pause: command('pause'),
-    toggle: command('toggle'),
-    stop: command('stop'),
-    next: command('next'),
-    previous: command('previous'),
-    jump: command('jump'),
-    seek: command('seek'),
-    setVolume: command('setVolume')
+    ...engineCommands((name, args) => void ipcRenderer.invoke('engine:command', name, args))
   },
   library: {
     meta: (path: string): Promise<TrackMeta> => ipcRenderer.invoke('library:meta', path),

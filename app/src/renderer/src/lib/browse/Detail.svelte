@@ -1,22 +1,21 @@
 <script lang="ts">
-  // An open album, playlist or daylist: header with art and actions, then its
-  // tracks. Double-click (or Enter) plays from a track; right-click for more.
-  // Playlist tracks can be dragged to reorder, with suggestions underneath.
   import { displayTag } from '@shared/dj/genres'
   import type { PlayOrigin } from '@shared/handoff'
   import type { LibTrack } from '@shared/library'
   import { bridge } from '../engine/bridge'
   import { browse } from '../state/browse.svelte'
   import { duration, library } from '../state/library.svelte'
+  import { albumsLive, listLive } from '../state/live'
   import { clock, player } from '../state/player.svelte'
+  import { settings } from '../state/settings.svelte'
   import Icon from '../ui/Icon.svelte'
   import Cover from './Cover.svelte'
+  import SwirlCover from './SwirlCover.svelte'
   import { tilt } from '../ui/tilt'
   import { eqBars } from '../ui/eqBars'
   import { openMenu, type MenuItem } from './Menu.svelte'
-  import { queueItems } from './trackMenu'
+  import { confirmDelete, queueItems } from './trackMenu'
   import Suggestions from './Suggestions.svelte'
-  import { ask } from '../ui/Confirm.svelte'
   import { daylists, untilLabel } from '../state/daylists.svelte'
 
   const album = $derived(browse.detail?.kind === 'album' ? library.albumById.get(browse.detail.id) ?? null : null)
@@ -32,16 +31,6 @@
   const missing = $derived(playlist ? playlist.paths.length - tracks.length : 0)
   const discs = $derived(new Set(tracks.map((t) => t.discNo ?? 1)).size > 1)
   const title = $derived(album?.title ?? playlist?.name ?? daylist?.name ?? '')
-  const coverIds = $derived.by(() => {
-    if (album) return [album.id]
-    if (playlist) return library.playlistAlbums(playlist)
-    const ids: string[] = []
-    for (const t of tracks) {
-      if (!ids.includes(t.albumId)) ids.push(t.albumId)
-      if (ids.length === 4) break
-    }
-    return ids
-  })
 
   let renaming = $state(false)
   let nameDraft = $state('')
@@ -57,22 +46,17 @@
           : null
   )
 
-  function playFrom(i: number): void {
+  const live = $derived(
+    album ? albumsLive([album], album.artist)
+      : playlist ? listLive('playlist', playlist)
+        : daylist ? listLive('daylist', daylist)
+          : false
+  )
+
+  function playFrom(i?: number): void {
     if (album) library.playAlbum(album, i)
     else if (playlist) library.playPlaylist(playlist, i)
     else if (daylist) daylists.play(daylist, i)
-  }
-
-  function shuffleAll(): void {
-    if (paths.length === 0) return
-    const start = Math.floor(Math.random() * paths.length)
-    // Shuffle just this once, whatever the shuffle setting says.
-    const rest = paths.filter((_, i) => i !== start)
-    for (let i = rest.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1))
-      ;[rest[i], rest[j]] = [rest[j], rest[i]]
-    }
-    player.playPaths([paths[start], ...rest], 0, false, true, origin)
   }
 
   function rowMenu(e: MouseEvent, t: LibTrack, i: number): void {
@@ -106,23 +90,26 @@
     renaming = true
   }
 
+  /** The autofocus attribute does nothing while the clicked button still has focus. */
+  function takeFocus(input: HTMLInputElement): void {
+    input.focus()
+    input.select()
+  }
+
   function finishRename(save: boolean): void {
+    if (!renaming) return
+    renaming = false
     if (save && playlist && nameDraft.trim() && nameDraft.trim() !== playlist.name) {
       void library.renamePlaylist(playlist.id, nameDraft.trim())
     }
-    renaming = false
   }
 
   async function deletePlaylist(): Promise<void> {
     const p = playlist
-    if (!p) return
-    const ok = await ask({ title: `Delete "${p.name}"?`, message: 'The songs stay in your library.', confirm: 'Delete', danger: true })
-    if (!ok) return
-    void library.deletePlaylist(p.id)
+    if (!p || !(await confirmDelete(p))) return
     if (browse.detail?.kind === 'playlist' && browse.detail.id === p.id) back()
   }
 
-  /** Index into playlist.paths for the i-th shown track (missing files are skipped in the list). */
   function rawIndex(i: number): number {
     if (!playlist) return -1
     const path = tracks[i].path
@@ -146,7 +133,6 @@
     void library.setPlaylistPaths(playlist.id, playlist.paths.filter((p) => library.trackByPath.has(p)))
   }
 
-  // ---- drag to reorder (playlists) ----
   let dragFrom = $state<number | null>(null)
   let dragOver = $state<number | null>(null)
 
@@ -178,14 +164,10 @@
   })
 
   const phone = bridge.platform === 'phone'
-  // Derived once: status is replaced ~10x/s while playing, but these only
-  // notify when the path / playing flag actually change, so rows stay idle.
   const curPath = $derived(player.status.path)
   const isPlaying = $derived(player.playing)
 
-  function keyRow(e: KeyboardEvent, i: number): void {
-    if (e.key === 'Enter') playFrom(i)
-  }
+
 </script>
 
 {#if album || playlist || daylist}
@@ -193,15 +175,22 @@
     <button class="pill detail-back" onclick={back}><Icon name="chevronLeft" size={16} /> {browse.artist ?? 'Back'}</button>
 
     <header class="detail-head">
-      <div class="detail-art" use:tilt={6}><Cover ids={coverIds} size={512} /></div>
+      <div class="detail-art" use:tilt={6}>
+        {#if album}
+          <Cover ids={[album.id]} size={512} />
+        {:else if playlist}
+          <SwirlCover id={playlist.id} {tracks} size={512} />
+        {:else if daylist}
+          <SwirlCover id={daylist.id} {tracks} size={512} />
+        {/if}
+      </div>
       <div class="detail-info">
         <span class="detail-kind">{album ? 'Album' : daylist ? 'Daylist · made for you' : 'Playlist'}</span>
         {#if renaming}
-          <!-- svelte-ignore a11y_autofocus -->
           <input
             class="detail-rename"
             bind:value={nameDraft}
-            autofocus
+            use:takeFocus
             onkeydown={(e) => { if (e.key === 'Enter') finishRename(true); else if (e.key === 'Escape') finishRename(false) }}
             onblur={() => finishRename(true)}
           />
@@ -210,8 +199,10 @@
         {/if}
         <span class="detail-meta">{meta}</span>
         <div class="detail-actions">
-          <button class="pill on" onclick={() => playFrom(0)} disabled={tracks.length === 0}><Icon name="play" size={16} /> Play</button>
-          <button class="pill" onclick={shuffleAll} disabled={tracks.length < 2}><Icon name="shuffle" size={16} /> Shuffle</button>
+          <button class="pill on play-pill" onclick={() => (live ? player.toggle() : playFrom())} disabled={tracks.length === 0}>
+            <Icon name={live && isPlaying ? 'pause' : 'play'} size={16} /> {live && isPlaying ? 'Pause' : 'Play'}
+          </button>
+          <button class="pill shuffle-pill" class:on={settings.shuffle} onclick={() => player.toggleShuffle()} aria-pressed={settings.shuffle}><Icon name="shuffle" size={16} /> Shuffle</button>
           {#if playlist}
             <button class="pill" onclick={startRename}><Icon name="edit" size={16} /> Rename</button>
           {/if}
@@ -241,7 +232,7 @@
         {playlist ? 'This playlist is empty. Right-click songs or albums and choose "Add to playlist".' : 'No songs.'}
       </p>
     {:else}
-      <ol class="tracks">
+      <ol class="tracks" class:with-art={!album}>
         {#each tracks as t, i (t.id + ':' + i)}
           {@const current = curPath === t.path}
           {@const showDisc = discs && album && (i === 0 || (tracks[i - 1].discNo ?? 1) !== (t.discNo ?? 1))}
@@ -260,13 +251,14 @@
               class="track-main"
               onclick={phone ? () => playFrom(i) : undefined}
               ondblclick={phone ? undefined : () => playFrom(i)}
-              onkeydown={(e) => keyRow(e, i)}
+              onkeydown={(e) => e.key === 'Enter' && playFrom(i)}
               oncontextmenu={(e) => rowMenu(e, t, i)}
             >
               <span class="track-no">
                 {#if current && isPlaying}<span class="eq" aria-label="Playing" use:eqBars><i></i><i></i><i></i></span>
                 {:else}{album ? (t.trackNo ?? i + 1) : i + 1}{/if}
               </span>
+              {#if !album}<span class="track-art"><Cover ids={[t.albumId]} trackId={t.id} size={96} /></span>{/if}
               <span class="track-title">
                 <span class="track-name">{t.title}</span>
                 {#if playlist || daylist || (t.artist && album && t.artist !== album.artist)}
@@ -294,6 +286,10 @@
 {/if}
 
 <style>
+  .play-pill {
+    min-width: 98px;
+    justify-content: center;
+  }
   .detail {
     container-type: inline-size;
     display: flex;
@@ -374,7 +370,6 @@
   .track-row {
     display: flex;
     align-items: center;
-    /* Off-screen rows of long albums/playlists skip style, layout and paint. */
     content-visibility: auto;
     contain-intrinsic-size: auto 40px;
   }
@@ -391,6 +386,19 @@
     padding: 8px 10px;
     text-align: left;
     cursor: default;
+  }
+  .with-art .track-row {
+    contain-intrinsic-size: auto 52px;
+  }
+  .with-art .track-main {
+    grid-template-columns: 2.4em 40px minmax(0, 1fr) 3em 3.6em;
+    padding-block: 6px;
+  }
+  .track-art {
+    width: 40px;
+    height: 40px;
+    border-radius: 6px;
+    overflow: hidden;
   }
   .track-no {
     display: inline-flex;
@@ -451,6 +459,10 @@
       gap: 8px;
       padding: 9px 6px;
     }
+    .with-art .track-main {
+      grid-template-columns: 2em 40px minmax(0, 1fr) 3.4em;
+      padding-block: 6px;
+    }
     .track-plays {
       display: none;
     }
@@ -467,6 +479,5 @@
     transform-origin: bottom;
     background: var(--accent);
     transform: scaleY(0.25);
-    /* Moved by the eqBars action on the shared frame clock (see ui/eqBars.ts). */
   }
 </style>

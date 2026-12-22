@@ -1,15 +1,13 @@
 <script lang="ts">
-  // One tile on the album wall: an album, a playlist, a daylist, or an
-  // artist's stack of albums. Clicking opens it; the round button plays it
-  // straight away.
   import type { Item } from '../state/browse.svelte'
   import { daylists, type Daylist } from '../state/daylists.svelte'
   import { browse } from '../state/browse.svelte'
-  import { dj } from '../state/dj.svelte'
+  import { albumsLive, listLive } from '../state/live'
   import { library } from '../state/library.svelte'
   import { player } from '../state/player.svelte'
   import Icon from '../ui/Icon.svelte'
   import Cover from './Cover.svelte'
+  import SwirlCover from './SwirlCover.svelte'
   import { eqBars } from '../ui/eqBars'
   import { tilt } from '../ui/tilt'
   import { downloads } from '../state/downloads.svelte'
@@ -17,14 +15,7 @@
 
   let { item }: { item: Item | { kind: 'daylist'; daylist: Daylist } } = $props()
 
-  // Tagger is adding songs to this album right now.
   const fetching = $derived(item.kind === 'album' ? downloads.forLibraryAlbum(item.album.id) : undefined)
-
-  // Derived once so ~10 Hz status ticks don't re-evaluate cards unless path/origin/playing change.
-  const curPath = $derived(player.status.path)
-  const playingAlbum = $derived(curPath ? library.trackByPath.get(curPath)?.albumId ?? null : null)
-  // Once DJ starts picking tracks after a collection ends, that collection is no longer playing.
-  const origin = $derived(curPath !== null && dj.reasons[curPath] ? null : player.origin)
 
   const info = $derived.by(() => {
     switch (item.kind) {
@@ -33,41 +24,25 @@
           title: item.album.title,
           sub: [item.album.artist, item.album.year].filter(Boolean).join(' · '),
           ids: [item.album.id],
-          live:
-            playingAlbum === item.album.id &&
-            (origin === null ||
-              (origin.kind === 'album' && origin.id === item.album.id) ||
-              (origin.kind === 'artist' && origin.name === item.album.artist))
+          live: albumsLive([item.album], item.album.artist)
         }
       case 'playlist': {
         const n = library.playlistTracks(item.playlist).length
         return {
           title: item.playlist.name,
           sub: `Playlist · ${n} song${n === 1 ? '' : 's'}`,
-          ids: library.playlistAlbums(item.playlist),
-          live:
-            curPath !== null &&
-            origin?.kind === 'playlist' &&
-            origin.id === item.playlist.id &&
-            item.playlist.paths.includes(curPath)
+          ids: [],
+          live: listLive('playlist', item.playlist)
         }
       }
       case 'daylist': {
         const tracks = daylists.tracks(item.daylist)
-        const ids: string[] = []
-        for (const t of tracks) {
-          if (!ids.includes(t.albumId)) ids.push(t.albumId)
-          if (ids.length === 4) break
-        }
+
         return {
           title: item.daylist.name,
           sub: `Daylist · ${tracks.length} songs`,
-          ids,
-          live:
-            curPath !== null &&
-            origin?.kind === 'daylist' &&
-            origin.id === item.daylist.id &&
-            item.daylist.paths.includes(curPath)
+          ids: [],
+          live: listLive('daylist', item.daylist)
         }
       }
       case 'artist':
@@ -75,11 +50,7 @@
           title: item.name,
           sub: `${item.albums.length} album${item.albums.length === 1 ? '' : 's'}`,
           ids: item.albums.map((a) => a.id),
-          live:
-            item.albums.some((a) => a.id === playingAlbum) &&
-            (origin === null ||
-              (origin.kind === 'artist' && origin.name === item.name) ||
-              (origin.kind === 'album' && item.albums.some((a) => a.id === origin.id)))
+          live: albumsLive(item.albums, item.name)
         }
     }
   })
@@ -94,16 +65,13 @@
   }
 
   function play(): void {
-    if (info.live) {
-      player.toggle()
-      return
-    }
-    if (item.kind === 'album') library.playAlbum(item.album)
+    if (info.live) player.toggle()
+    else if (item.kind === 'album') library.playAlbum(item.album)
     else if (item.kind === 'playlist') library.playPlaylist(item.playlist)
     else if (item.kind === 'daylist') daylists.play(item.daylist)
     else {
       const paths = item.albums.flatMap((a) => library.albumTracks(a).map((t) => t.path))
-      player.playPaths(paths, 0, true, true, { kind: 'artist', name: item.name })
+      player.playPaths(paths, undefined, true, true, { kind: 'artist', name: item.name })
     }
   }
 </script>
@@ -119,6 +87,10 @@
             </div>
           {/each}
         </div>
+      {:else if item.kind === 'playlist'}
+        <SwirlCover id={item.playlist.id} tracks={library.playlistTracks(item.playlist)} />
+      {:else if item.kind === 'daylist'}
+        <SwirlCover id={item.daylist.id} tracks={daylists.tracks(item.daylist)} />
       {:else}
         <Cover ids={info.ids} />
       {/if}
@@ -170,7 +142,6 @@
   }
   .card-play {
     position: absolute;
-    /* Bottom-right corner of the art (the art is square and as wide as the card). */
     right: 10px;
     top: calc(100cqw - 54px);
     display: grid;
@@ -216,7 +187,6 @@
     transform-origin: bottom;
     background: currentColor;
     transform: scaleY(0.25);
-    /* Moved by the eqBars action on the shared frame clock (see ui/eqBars.ts). */
   }
   .stack {
     position: relative;

@@ -1,15 +1,9 @@
 <script lang="ts">
-  // Behind everything: blurred cover art (or a fixed solid colour from Settings).
   import { fade } from 'svelte/transition'
   import { player } from '../state/player.svelte'
   import { settings } from '../state/settings.svelte'
   import { shrunk } from '../ui/decoded.svelte'
 
-  // A chosen background colour shows instead of the cover.
-  // It changes once the next cover has loaded, so the fade never shows a blank.
-  // It is blurred far past any detail, so a small copy looks the same and keeps
-  // a full-size picture out of GPU memory. Less blur needs a bigger copy; three
-  // steps, so dragging the blur slider doesn't redo it on every tick.
   const next = shrunk(
     () => (settings.bgColor ? null : (player.meta?.cover ?? null)),
     () => (settings.backdropBlur >= 60 ? 96 : settings.backdropBlur >= 30 ? 192 : 384)

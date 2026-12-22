@@ -2,7 +2,6 @@
   import { player } from '../state/player.svelte'
 
   const meta = $derived(player.meta)
-  /** Off where the format badge is shown elsewhere (the side player). */
   let { showQuality = true }: { showQuality?: boolean } = $props()
   const quality = $derived(showQuality ? player.quality : '')
 </script>
@@ -26,8 +25,6 @@
     justify-content: flex-end;
     min-width: 0;
   }
-  /* Room for the soft text shadow, so it isn't cut off at the box edge. (Not
-     the quality badge: its own background would shift left with it.) */
   .m-info > div:not(.quality) {
     padding-inline: 16px;
     margin-inline: -16px;
@@ -41,7 +38,6 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* Long titles get two lines before they are cut. */
   .m-info > div.title {
     white-space: normal;
     display: -webkit-box;

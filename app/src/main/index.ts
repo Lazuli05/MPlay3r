@@ -4,11 +4,12 @@ import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron'
 import { AUDIO_EXTENSIONS } from '@shared/library'
 import type { HandoffState } from '@shared/handoff'
+import { idFor } from '@shared/group'
 import { isEngineCommand, loadEngine, type Engine } from './engine'
 import { readTrackMeta } from './meta'
 import { Library } from './library'
 import { registerOnline } from './online'
-import { handleCovers, readCover, registerCoverScheme } from './covers'
+import { handleCovers, registerCoverScheme } from './covers'
 import { setThumbar } from './thumbar'
 import { DjService } from './dj'
 import { Remotes } from './remotes'
@@ -17,7 +18,6 @@ import { WebHost } from './webHost'
 let engine: Engine
 let library: Library
 let remotes: Remotes
-/** Stream URL given to the engine → the library path it stands for. */
 const streamPaths = new Map<string, string>()
 let dj: DjService | null = null
 let mainWindow: BrowserWindow | null = null
@@ -25,23 +25,17 @@ let webHost: WebHost | null = null
 let pendingAppHandoff: HandoffState | null = null
 let liveQueue: string[] = []
 let liveSource: string[] = []
-/** Ad-hoc audio files opened via the file picker (outside indexed folders). */
 const openedPaths = new Set<string>()
 const rpcHandlers = new Map<string, (...args: unknown[]) => unknown>()
 let statusTimer: NodeJS.Timeout | null = null
 let spectrumTimer: NodeJS.Timeout | null = null
 
-// MUQ_DATA_DIR keeps the library and settings somewhere else (testing).
 if (process.env['MUQ_DATA_DIR']) app.setPath('userData', process.env['MUQ_DATA_DIR'])
 else carryOverOldData()
 
-// The app was called MuQ Player before 1.1.0: on the first run as MPlay3r,
-// copy the old library and settings across so nothing is lost.
 function carryOverOldData(): void {
   const data = app.getPath('userData')
   const old = join(app.getPath('appData'), 'MuQ Player')
-  // Electron makes the data folder itself before this runs, so look for the
-  // library inside it rather than for the folder.
   if (existsSync(join(data, 'library')) || !existsSync(old)) return
   try {
     cpSync(old, data, { recursive: true })
@@ -52,7 +46,6 @@ function carryOverOldData(): void {
 
 registerCoverScheme()
 
-// No File/Edit/View menu bar: the app has its own controls.
 Menu.setApplicationMenu(null)
 
 function createWindow(): void {
@@ -83,22 +76,15 @@ function createWindow(): void {
     spectrumDemand = false
     syncSpectrum()
   })
-  // Visibility changes alter how often things are pushed: re-evaluate at once.
   const revisit = (): void => {
     if (statusTimer) runStatusLoop(true)
   }
-  mainWindow.on('show', revisit)
-  mainWindow.on('hide', revisit)
-  mainWindow.on('minimize', revisit)
-  mainWindow.on('restore', revisit)
-  // A reloaded page has dropped its spectrum requests.
+  mainWindow.on('show', revisit).on('hide', revisit).on('minimize', revisit).on('restore', revisit)
   mainWindow.webContents.on('did-start-loading', () => {
     spectrumDemand = false
     syncSpectrum()
   })
 
-  // Lock down navigation: block popups, webviews, and any navigation away from
-  // the app's own UI (e.g. dragged links or files dropped onto the window).
   const devUrl = process.env['ELECTRON_RENDERER_URL']
   const appOrigin = devUrl ? new URL(devUrl).origin : null
   const appFileHref = pathToFileURL(join(__dirname, '../renderer/index.html')).href
@@ -145,7 +131,6 @@ function currentStatus(): ReturnType<Engine['status']> {
 }
 
 let thumbPlaying: boolean | null = null
-/** Taskbar thumbnail buttons; redrawn only when playing starts or stops. */
 function updateThumbar(force = false, state?: string): void {
   const win = mainWindow
   if (!win || win.isDestroyed() || !win.isVisible()) return
@@ -159,7 +144,6 @@ function updateThumbar(force = false, state?: string): void {
   })
 }
 
-/** Whether the renderer currently has anything on screen that draws the spectrum. */
 let spectrumDemand = false
 let lastState = 'stopped'
 let lastKey = ''
@@ -171,7 +155,6 @@ function windowVisible(): boolean {
   return !!(win && !win.isDestroyed() && !win.isMinimized() && win.isVisible())
 }
 
-/** What matters to the UI, without the position while playing (that always moves). */
 function statusKey(s: ReturnType<Engine['status']>): string {
   const pos = s.state === 'playing' ? '' : s.positionSecs
   return `${s.state}|${s.index}|${s.path}|${pos}|${s.durationSecs}|${s.volume}|${s.error}|${JSON.stringify(s.format)}|${JSON.stringify(s.output)}`
@@ -183,10 +166,8 @@ function tickSpectrum(): void {
   if (webHost?.hasClients) webHost.broadcast('engine:spectrum', bands)
 }
 
-/** The spectrum timer only exists while something is playing and someone is drawing it. */
 function syncSpectrum(): void {
   const want = lastState === 'playing' && ((spectrumDemand && windowVisible()) || !!webHost?.hasClients)
-  // The renderer draws at most 30 fps. Leave a little room for timer jitter.
   if (want && !spectrumTimer) spectrumTimer = setInterval(tickSpectrum, 30)
   else if (!want && spectrumTimer) {
     clearInterval(spectrumTimer)
@@ -194,10 +175,8 @@ function syncSpectrum(): void {
   }
 }
 
-/** Reads the engine and sends the status when it matters (always when `force`). */
 function pushStatus(force = false): void {
   const status = currentStatus()
-  // Count a play when a track becomes the one being heard.
   if (status.path !== lastPath) {
     lastPath = status.path
     if (status.path && status.state === 'playing') library.recordPlay(status.path)
@@ -208,11 +187,8 @@ function pushStatus(force = false): void {
   remotes.setActive(visible || web)
   const key = statusKey(status)
   const now = Date.now()
-  const since = now - lastSent
-  let due: boolean
-  if (status.state === 'playing') due = since >= (visible ? 95 : web ? 245 : 1995)
-  else due = since >= 995
-  if (force || key !== lastKey || due) {
+  const interval = status.state !== 'playing' ? 995 : visible ? 95 : web ? 245 : 1995
+  if (force || key !== lastKey || now - lastSent >= interval) {
     lastKey = key
     lastSent = now
     send('engine:status', status)
@@ -221,11 +197,8 @@ function pushStatus(force = false): void {
   syncSpectrum()
 }
 
-/** Pushes now, then again after a delay that suits what is on screen. */
 function runStatusLoop(force = false): void {
   if (statusTimer) clearTimeout(statusTimer)
-  // An error in one push must not stop the loop (the UI would freeze while
-  // the audio carries on), so the next push is always scheduled.
   try {
     pushStatus(force)
   } catch (err) {
@@ -236,10 +209,7 @@ function runStatusLoop(force = false): void {
   statusTimer = setTimeout(() => runStatusLoop(), delay)
 }
 
-/** Push engine state to the UI: status ~10 times a second while playing and visible, rarely otherwise; spectrum on demand. */
-function startPushing(): void {
-  runStatusLoop(true)
-}
+
 
 function playable(path: string): string {
   const url = remotes.playable(path)
@@ -250,9 +220,19 @@ function playable(path: string): string {
 const isString = (v: unknown): v is string => typeof v === 'string'
 const isStringArray = (v: unknown): v is string[] => Array.isArray(v) && v.every(isString)
 
+async function pickPaths(options: Electron.OpenDialogOptions): Promise<string[]> {
+  const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
+  return result.canceled ? [] : result.filePaths
+}
+
+function adoptQueue(handoff: HandoffState | null): void {
+  if (handoff?.queue?.length) liveQueue = [...handoff.queue]
+  if (handoff?.source?.length) liveSource = [...handoff.source]
+}
+
 function registerIpc(): void {
   handle('engine:info', () => engine.info)
-  handle('engine:status', () => currentStatus())
+  handle('engine:status', currentStatus)
   handle('engine:command', (name: unknown, args: unknown) => {
     if (!isEngineCommand(name)) throw new Error(`Unknown engine command: ${String(name)}`)
     const list = Array.isArray(args) ? [...args] : []
@@ -261,17 +241,13 @@ function registerIpc(): void {
       if (name === 'setQueue') {
         liveQueue = [...paths]
         liveSource = [...paths]
-      } else if (name === 'setUpcoming') {
-        const cur = engine.status().index
-        const head = cur >= 0 ? liveQueue.slice(0, cur + 1) : []
-        liveQueue = [...head, ...paths]
+      } else {
+        liveQueue = [...liveQueue.slice(0, engine.status().index + 1), ...paths]
       }
-      // Tracks from a library server play from their stream URL.
       list[0] = paths.map(playable)
     }
     ;(engine[name] as (...a: unknown[]) => void)(...list)
     if (paths) dj?.prioritise(paths)
-    // Controls should feel instant: don't wait for the next tick.
     runStatusLoop(true)
   })
   handle('engine:spectrum-demand', (on: unknown) => {
@@ -281,11 +257,7 @@ function registerIpc(): void {
 
   handle('library:meta', (path: unknown) => {
     if (!isString(path) || path.length === 0) throw new Error('library:meta needs a file path')
-    const remote = remotes.for(path)
-    if (remote) {
-      const t = library.snapshot().tracks.find((x) => x.path === path)
-      return remotes.meta(path, t ?? {})
-    }
+    if (remotes.for(path)) return remotes.meta(path, library.track(idFor(path)) ?? {})
     if (!library.hasPath(path) && !openedPaths.has(path) && !liveQueue.includes(path)) {
       throw new Error('Unknown track path')
     }
@@ -294,11 +266,9 @@ function registerIpc(): void {
   handle('library:get', () => library.snapshot())
   handle('library:progress', () => library.scanProgress())
   handle('library:add-folder', async () => {
-    const options: Electron.OpenDialogOptions = { title: 'Add a music folder', properties: ['openDirectory', 'multiSelections'] }
-    const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
-    if (result.canceled) return false
-    for (const folder of result.filePaths) void library.addFolder(folder)
-    return true
+    const folders = await pickPaths({ title: 'Add a music folder', properties: ['openDirectory', 'multiSelections'] })
+    for (const folder of folders) void library.addFolder(folder)
+    return folders.length > 0
   })
   handle('library:remove-folder', (folder: unknown) => {
     if (isString(folder)) return library.removeFolder(folder)
@@ -333,24 +303,21 @@ function registerIpc(): void {
   })
 
   handle('dialog:open-audio', async () => {
-    const options: Electron.OpenDialogOptions = {
+    const files = await pickPaths({
       title: 'Open audio files',
       properties: ['openFile', 'multiSelections'],
       filters: [
         { name: 'Audio', extensions: AUDIO_EXTENSIONS },
         { name: 'All files', extensions: ['*'] }
       ]
-    }
-    const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
-    if (result.canceled) return []
-    for (const p of result.filePaths) openedPaths.add(p)
-    return result.filePaths
+    })
+    for (const p of files) openedPaths.add(p)
+    return files
   })
 
   ipcMain.handle('host:open-in-browser', async (_event, handoff: HandoffState | null) => {
     if (!webHost) return
-    if (handoff?.queue?.length) liveQueue = [...handoff.queue]
-    if (handoff?.source?.length) liveSource = [...handoff.source]
+    adoptQueue(handoff)
     const url = await webHost.start(handoff)
     await shell.openExternal(url)
     mainWindow?.close()
@@ -367,14 +334,10 @@ app.whenReady().then(async () => {
   const data = app.getPath('userData')
   library = new Library(join(data, 'library'))
   await library.load(app.getPath('music'))
-  library.on('changed', (snap) => send('library:changed', snap))
-  library.on('progress', (p) => send('library:progress', p))
-  library.on('plays', (plays) => send('library:plays', plays))
-  library.on('playlists', (lists) => send('library:playlists', lists))
+  for (const event of ['changed', 'progress', 'plays', 'playlists']) library.on(event, (value) => send(`library:${event}`, value))
   remotes = new Remotes(join(data, 'library'))
   await remotes.load()
-  const coverDir = join(data, 'covers')
-  handleCovers(library, coverDir, (path, size) => remotes.cover(path, size))
+  const getCover = handleCovers(library, join(data, 'covers'), (path, size) => remotes.cover(path, size))
 
   engine = loadEngine()
   dj = new DjService(data, library, send)
@@ -387,13 +350,12 @@ app.whenReady().then(async () => {
       if (!fn) throw new Error(`Unknown RPC method: ${method}`)
       return await fn(...args)
     },
-    getCover: (kind, id, size) => readCover(library, coverDir, kind, id, size, (path, s) => remotes.cover(path, s)),
-    getInitialStatus: () => currentStatus(),
+    getCover,
+    getInitialStatus: currentStatus,
     getLiveQueue: () => ({ queue: liveQueue, source: liveSource }),
     onOpenApp: (handoff) => {
       pendingAppHandoff = handoff
-      if (handoff?.queue?.length) liveQueue = [...handoff.queue]
-      if (handoff?.source?.length) liveSource = [...handoff.source]
+      adoptQueue(handoff)
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.show()
         mainWindow.focus()
@@ -415,8 +377,7 @@ app.whenReady().then(async () => {
   if (process.platform === 'win32') registerOnline(library)
   dj.registerIpc(handle)
   createWindow()
-  startPushing()
-  // Pick up anything added, changed or deleted since last time, and watch source folders live.
+  runStatusLoop(true)
   library.startWatching()
   void library.scan()
 

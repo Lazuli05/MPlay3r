@@ -1,14 +1,9 @@
 <script lang="ts" module>
-  // A small pop-up menu, opened at a point (right-click or a "…" button).
-  // One menu is open at a time; call openMenu() from anywhere.
   export interface MenuItem {
     label: string
     action?: () => void
-    /** A submenu, opened beside its row (hover or click), like "Add to playlist ›". */
     items?: MenuItem[]
-    /** Dim text on the right, e.g. "Added" for a playlist that has the song. */
     note?: string
-    /** Draws a line above this item. */
     divide?: boolean
     danger?: boolean
     disabled?: boolean
@@ -26,7 +21,6 @@
     menu = null
   }
 
-  /** A submenu this long gets a box to find an entry by name. */
   const FILTER_FROM = 7
 </script>
 
@@ -36,14 +30,12 @@
   let el = $state<HTMLDivElement>()
   let pos = $state<{ x: number; y: number } | null>(null)
 
-  /** The open submenu: which row it belongs to and where that row is. */
   let sub = $state<{ index: number; row: DOMRect } | null>(null)
   let subEl = $state<HTMLDivElement>()
   let subPos = $state<{ x: number; y: number } | null>(null)
   let filter = $state('')
-  let hoverTimer: ReturnType<typeof setTimeout> | null = null
+  let hoverTimer: ReturnType<typeof setTimeout> | undefined
 
-  // Keep the menu strictly inside the viewport with zero frame-1 jump.
   $effect(() => {
     const m = menu
     sub = null
@@ -58,8 +50,6 @@
     }
   })
 
-  // The submenu opens to the right of its row, or to the left when there's
-  // no room; on a narrow screen it covers the menu instead.
   $effect(() => {
     const s = sub
     if (!s || !subEl || !el) {
@@ -78,9 +68,7 @@
   const subItems = $derived(sub && menu ? (menu.items[sub.index]?.items ?? []) : [])
   const filtering = $derived(subItems.length >= FILTER_FROM)
   const shownSub = $derived.by(() => {
-    const q = normalise(filter)
-    if (!q) return subItems
-    const words = q.split(' ')
+    const words = normalise(filter).split(' ')
     return subItems.filter((it) => {
       const text = normalise(it.label)
       return words.every((w) => text.includes(w))
@@ -100,18 +88,14 @@
   }
 
   function hover(index: number, row: HTMLElement, hasSub: boolean): void {
-    if (hoverTimer) clearTimeout(hoverTimer)
-    // A short wait, so passing over a row on the way to the submenu doesn't close it.
+    clearTimeout(hoverTimer)
     hoverTimer = setTimeout(() => {
       if (hasSub) openSub(index, row)
       else sub = null
     }, hasSub ? 80 : 220)
   }
 
-  function keepSub(): void {
-    if (hoverTimer) clearTimeout(hoverTimer)
-    hoverTimer = null
-  }
+
 
   function subKey(e: KeyboardEvent): void {
     if (e.key === 'Enter' && shownSub.length > 0) run(shownSub.find((i) => !i.disabled) ?? shownSub[0])
@@ -186,7 +170,7 @@
       style:left="{subPos ? subPos.x : -9999}px"
       style:top="{subPos ? subPos.y : 0}px"
       style:visibility={subPos ? 'visible' : 'hidden'}
-      onpointerenter={keepSub}
+      onpointerenter={() => clearTimeout(hoverTimer)}
     >
       {#if filtering}
         <!-- svelte-ignore a11y_autofocus -->
@@ -218,7 +202,6 @@
     z-index: 90;
   }
   .menu {
-    /* Themes give .surface position: relative; a menu must float. */
     position: fixed !important;
     z-index: 91;
     min-width: 190px;

@@ -1,20 +1,17 @@
-// Local loopback HTTP + SSE server for "Open in browser" mode.
-// Serves the built renderer UI on 127.0.0.1, bridges all RPC methods and
-// real-time status/spectrum events to the browser tab, hands control back to
-// Electron on "Open app", and shuts down the backend when the last tab closes.
-
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { extname, join, resolve, sep } from 'node:path'
 import type { HandoffState } from '@shared/handoff'
+import type { ReadCover } from './covers'
 
 const PREFERRED_PORT = 41357
-/** How long to wait for the browser tab to open before giving up. */
 const INITIAL_CONNECT_MS = 25_000
-/** Grace window after the last tab disconnects (lets F5 reloads reconnect). */
 const CLOSE_GRACE_MS = 2_500
 const BEACON_GRACE_MS = 1_500
+
+const JSON_TYPE = { 'content-type': 'application/json' }
+const HTML_TYPE = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -37,7 +34,7 @@ export interface WebHostOptions {
   rendererDir: string
   devUrl?: string
   rpc: (method: string, args: unknown[]) => Promise<unknown>
-  getCover: (kind: 'album' | 'track', id: string, size: number) => Promise<Buffer | null>
+  getCover: ReadCover
   getInitialStatus: () => unknown
   getLiveQueue: () => { queue: string[]; source: string[] }
   onOpenApp: (handoff: HandoffState | null) => void
@@ -49,7 +46,7 @@ export class WebHost {
   private port = 0
   private token = ''
   private clients = new Set<ServerResponse>()
-  private shutdownTimer: NodeJS.Timeout | null = null
+  private shutdownTimer: NodeJS.Timeout | undefined
   private handoff: HandoffState | null = null
   private active = false
 
@@ -63,51 +60,34 @@ export class WebHost {
     return this.clients.size > 0
   }
 
-  /** Starts the local HTTP server and returns the URL to open in the browser. */
   async start(handoff: HandoffState | null): Promise<string> {
     this.handoff = handoff
     this.active = true
-    this.clearShutdownTimer()
-
     if (!this.server) {
       this.token = randomBytes(16).toString('hex')
       this.server = createServer((req, res) => {
         void this.handleRequest(req, res).catch((err) => {
           console.warn('[web-host] request error', err)
-          if (!res.headersSent) {
-            res.writeHead(500, { 'content-type': 'text/plain' })
-            res.end('Internal error')
-          }
+          if (!res.headersSent) reply(res, 500, 'Internal error', { 'content-type': 'text/plain' })
         })
       })
-      const port = await listenLocal(this.server, PREFERRED_PORT)
-      this.port = port
-      this.scheduleShutdown(INITIAL_CONNECT_MS)
-      return `http://127.0.0.1:${port}/`
+      this.port = await listenLocal(this.server, PREFERRED_PORT)
     }
-
-    const addr = this.server.address()
-    const port = typeof addr === 'object' && addr ? addr.port : this.port || PREFERRED_PORT
-    this.port = port
     this.scheduleShutdown(INITIAL_CONNECT_MS)
-    return `http://127.0.0.1:${port}/`
+    return `http://127.0.0.1:${this.port}/`
   }
 
-  /** Stops the HTTP server and closes all open SSE streams. */
   stop(): void {
     this.active = false
-    this.clearShutdownTimer()
+    clearTimeout(this.shutdownTimer)
     for (const res of this.clients) {
-      try { res.end() } catch { /* ignore */ }
+      try { res.end() } catch { }
     }
     this.clients.clear()
-    if (this.server) {
-      try { this.server.close() } catch { /* ignore */ }
-      this.server = null
-    }
+    this.server?.close()
+    this.server = null
   }
 
-  /** Pushes an event to all connected browser tabs over SSE. */
   broadcast(channel: string, data: unknown): void {
     if (this.clients.size === 0) return
     const payload =
@@ -124,18 +104,10 @@ export class WebHost {
     }
   }
 
-  private clearShutdownTimer(): void {
-    if (this.shutdownTimer) {
-      clearTimeout(this.shutdownTimer)
-      this.shutdownTimer = null
-    }
-  }
-
   private scheduleShutdown(ms: number): void {
-    if (!this.active) return
-    this.clearShutdownTimer()
+    if (!this.active || this.clients.size > 0) return
+    clearTimeout(this.shutdownTimer)
     this.shutdownTimer = setTimeout(() => {
-      this.shutdownTimer = null
       if (this.active && this.clients.size === 0) {
         this.stop()
         this.opts.onAllTabsClosed()
@@ -143,156 +115,79 @@ export class WebHost {
     }, ms)
   }
 
-  /** Rejects DNS-rebinding Host headers and cross-origin browser requests. */
-  private isAllowedOrigin(req: IncomingMessage): boolean {
-    const expectedHost = `127.0.0.1:${this.port}`
-    const host = (req.headers.host ?? '').toLowerCase()
-    if (host !== expectedHost) return false
-    const origin = req.headers.origin
-    if (origin !== undefined && origin.toLowerCase() !== `http://${expectedHost}`) return false
-    return true
+  private isAllowedOrigin({ headers }: IncomingMessage): boolean {
+    const host = `127.0.0.1:${this.port}`
+    return headers.host?.toLowerCase() === host &&
+      (headers.origin === undefined || headers.origin.toLowerCase() === `http://${host}`)
   }
 
   private authorized(req: IncomingMessage, url: URL): boolean {
-    if (!this.token) return false
-    const header = req.headers['x-muq-token']
-    if (typeof header === 'string' && safeEqual(header, this.token)) return true
-    const qp = url.searchParams.get('t') ?? url.searchParams.get('token')
-    if (qp !== null && safeEqual(qp, this.token)) return true
-    return false
+    const given = [req.headers['x-muq-token'], url.searchParams.get('t') ?? url.searchParams.get('token')]
+    return !!this.token && given.some((t) => typeof t === 'string' && safeEqual(t, this.token))
   }
 
   private async handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    if (!this.isAllowedOrigin(req)) {
-      res.writeHead(403)
-      res.end('Forbidden')
-      return
-    }
+    if (!this.isAllowedOrigin(req)) return reply(res, 403, 'Forbidden')
     const url = new URL(req.url ?? '/', `http://127.0.0.1:${this.port}`)
-    const pathname = url.pathname
+    const { pathname } = url
+    const route = `${req.method} ${pathname}`
+    const cover = req.method === 'GET' && /^\/cover\/(album|track)\/([0-9a-f]{16})$/.exec(pathname)
+    const api = ['GET /api/events', 'POST /api/tab-closed', 'POST /api/open-app', 'POST /api/rpc'].includes(route)
+    if ((cover || api) && !this.authorized(req, url)) return reply(res, 403, 'Forbidden')
 
-    // ---- SSE event stream ----
-    if (req.method === 'GET' && pathname === '/api/events') {
-      if (!this.authorized(req, url)) {
-        res.writeHead(403)
-        res.end('Forbidden')
-        return
-      }
-      res.writeHead(200, {
-        'content-type': 'text/event-stream; charset=utf-8',
-        'cache-control': 'no-cache, no-transform',
-        connection: 'keep-alive',
-        'x-accel-buffering': 'no'
-      })
-      res.write(': connected\n\n')
-      this.clients.add(res)
-      this.clearShutdownTimer()
-      // Send current engine status immediately so the UI renders on frame 0.
-      const initial = this.opts.getInitialStatus()
-      res.write(`event: engine:status\ndata: ${JSON.stringify(initial)}\n\n`)
+    if (cover) {
+      const data = await this.opts.getCover(cover[1], cover[2], Number(url.searchParams.get('s') ?? 320))
+      return data
+        ? reply(res, 200, data, { 'content-type': 'image/jpeg', 'cache-control': 'max-age=31536000' })
+        : reply(res, 404)
+    }
 
-      req.on('close', () => {
-        this.clients.delete(res)
-        if (this.active && this.clients.size === 0) {
+    switch (route) {
+      case 'GET /api/events':
+        res.writeHead(200, {
+          'content-type': 'text/event-stream; charset=utf-8',
+          'cache-control': 'no-cache, no-transform',
+          connection: 'keep-alive',
+          'x-accel-buffering': 'no'
+        })
+        res.write(': connected\n\n')
+        this.clients.add(res)
+        clearTimeout(this.shutdownTimer)
+        res.write(`event: engine:status\ndata: ${JSON.stringify(this.opts.getInitialStatus())}\n\n`)
+        req.on('close', () => {
+          this.clients.delete(res)
           this.scheduleShutdown(CLOSE_GRACE_MS)
+        })
+        return
+      case 'POST /api/tab-closed':
+        reply(res, 204)
+        return this.scheduleShutdown(BEACON_GRACE_MS)
+      case 'POST /api/open-app': {
+        const body = await readJsonBody<HandoffState | null>(req, null)
+        this.active = false
+        clearTimeout(this.shutdownTimer)
+        reply(res, 200, JSON.stringify({ ok: true }), JSON_TYPE)
+        setTimeout(() => {
+          this.stop()
+          this.opts.onOpenApp(body)
+        }, 60)
+        return
+      }
+      case 'POST /api/rpc': {
+        const body = await readJsonBody<{ method?: string; args?: unknown[] }>(req, {})
+        if (!body.method || typeof body.method !== 'string') {
+          return reply(res, 400, JSON.stringify({ ok: false, error: 'Missing method' }), JSON_TYPE)
         }
-      })
-      return
+        try {
+          const result = await this.opts.rpc(body.method, Array.isArray(body.args) ? body.args : [])
+          return reply(res, 200, JSON.stringify({ ok: true, result: result ?? null }), JSON_TYPE)
+        } catch (err) {
+          return reply(res, 500, JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) }), JSON_TYPE)
+        }
+      }
     }
-
-    // ---- Tab closed beacon ----
-    if (req.method === 'POST' && pathname === '/api/tab-closed') {
-      if (!this.authorized(req, url)) {
-        res.writeHead(403)
-        res.end()
-        return
-      }
-      res.writeHead(204)
-      res.end()
-      if (this.active && this.clients.size === 0) {
-        this.scheduleShutdown(BEACON_GRACE_MS)
-      }
-      return
-    }
-
-    // ---- Switch back to Electron app ----
-    if (req.method === 'POST' && pathname === '/api/open-app') {
-      if (!this.authorized(req, url)) {
-        res.writeHead(403)
-        res.end('Forbidden')
-        return
-      }
-      const body = await readJsonBody<HandoffState | null>(req, null)
-      this.active = false
-      this.clearShutdownTimer()
-      res.writeHead(200, { 'content-type': 'application/json' })
-      res.end(JSON.stringify({ ok: true }))
-      // Close the web server right after flushing the response and reopen the app.
-      setTimeout(() => {
-        this.stop()
-        this.opts.onOpenApp(body)
-      }, 60)
-      return
-    }
-
-    // ---- RPC bridge ----
-    if (req.method === 'POST' && pathname === '/api/rpc') {
-      if (!this.authorized(req, url)) {
-        res.writeHead(403, { 'content-type': 'application/json' })
-        res.end(JSON.stringify({ ok: false, error: 'Forbidden' }))
-        return
-      }
-      const body = await readJsonBody<{ method?: string; args?: unknown[] }>(req, {})
-      if (!body.method || typeof body.method !== 'string') {
-        res.writeHead(400, { 'content-type': 'application/json' })
-        res.end(JSON.stringify({ ok: false, error: 'Missing method' }))
-        return
-      }
-      try {
-        const result = await this.opts.rpc(body.method, Array.isArray(body.args) ? body.args : [])
-        res.writeHead(200, { 'content-type': 'application/json' })
-        res.end(JSON.stringify({ ok: true, result: result === undefined ? null : result }))
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err)
-        res.writeHead(500, { 'content-type': 'application/json' })
-        res.end(JSON.stringify({ ok: false, error: message }))
-      }
-      return
-    }
-
-    // ---- Cover art (album & per-track) ----
-    const coverMatch = /^\/cover\/(album|track)\/([0-9a-f]{16})$/.exec(pathname)
-    if (req.method === 'GET' && coverMatch) {
-      if (!this.authorized(req, url)) {
-        res.writeHead(403)
-        res.end()
-        return
-      }
-      const kind = coverMatch[1] as 'album' | 'track'
-      const id = coverMatch[2]
-      const size = Number(url.searchParams.get('s') ?? 320)
-      const data = await this.opts.getCover(kind, id, size)
-      if (!data) {
-        res.writeHead(404)
-        res.end()
-        return
-      }
-      res.writeHead(200, {
-        'content-type': 'image/jpeg',
-        'cache-control': 'max-age=31536000'
-      })
-      res.end(data)
-      return
-    }
-
-    // ---- Static renderer UI ----
-    if (req.method === 'GET' || req.method === 'HEAD') {
-      await this.serveUi(pathname, url.search, res)
-      return
-    }
-
-    res.writeHead(404)
-    res.end('Not found')
+    if (req.method === 'GET' || req.method === 'HEAD') return this.serveUi(pathname, url.search, res)
+    reply(res, 404, 'Not found')
   }
 
   private injectMeta(html: string): string {
@@ -302,74 +197,41 @@ export class WebHost {
       queue: live.queue.length > 0 ? live.queue : (this.handoff?.queue ?? []),
       source: live.source.length > 0 ? live.source : (this.handoff?.source ?? [])
     }
-    // Consume the one-shot storage handoff so an F5 reload keeps the browser's
-    // own localStorage changes while still inheriting the live queue.
     this.handoff = null
     const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64')
     const tags = `<meta name="muq-host" content="${this.token}" /><meta name="muq-handoff" content="${encoded}" />`
-    // In dev mode Vite serves inline module scripts; relax CSP only when proxying devUrl.
-    let out = html
-    if (this.opts.devUrl) {
-      out = out.replace(/<meta\s+http-equiv="Content-Security-Policy"[^>]*>/i, '')
-    }
+    const out = this.opts.devUrl ? html.replace(/<meta\s+http-equiv="Content-Security-Policy"[^>]*>/i, '') : html
     return out.replace('</head>', `    ${tags}\n  </head>`)
   }
 
   private async serveUi(pathname: string, search: string, res: ServerResponse): Promise<void> {
     if (this.opts.devUrl) {
-      const upstream = new URL(pathname + search, this.opts.devUrl)
-      const r = await fetch(upstream)
-      const ct = r.headers.get('content-type') ?? 'application/octet-stream'
-      if (pathname === '/' || pathname === '/index.html') {
-        const text = this.injectMeta(await r.text())
-        res.writeHead(r.status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
-        res.end(text)
-        return
-      }
-      const buf = Buffer.from(await r.arrayBuffer())
-      res.writeHead(r.status, { 'content-type': ct })
-      res.end(buf)
-      return
+      const r = await fetch(new URL(pathname + search, this.opts.devUrl))
+      if (pathname === '/' || pathname === '/index.html') return reply(res, r.status, this.injectMeta(await r.text()), HTML_TYPE)
+      return reply(res, r.status, Buffer.from(await r.arrayBuffer()), {
+        'content-type': r.headers.get('content-type') ?? 'application/octet-stream'
+      })
     }
 
-    const rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '')
-    if (rel.includes('\0')) {
-      res.writeHead(403)
-      res.end('Forbidden')
-      return
-    }
-    const full = resolve(this.opts.rendererDir, rel)
     const root = resolve(this.opts.rendererDir)
-    if (full !== root && !full.startsWith(root + sep)) {
-      res.writeHead(403)
-      res.end('Forbidden')
-      return
-    }
-    try {
-      const buf = await readFile(full)
-      const ext = extname(full).toLowerCase()
-      if (rel === 'index.html') {
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
-        res.end(this.injectMeta(buf.toString('utf8')))
-        return
-      }
-      res.writeHead(200, {
-        'content-type': MIME[ext] ?? 'application/octet-stream',
+    const rel = pathname.replace(/^\/+/, '') || 'index.html'
+    const full = resolve(root, rel)
+    if (rel.includes('\0') || (full !== root && !full.startsWith(root + sep))) return reply(res, 403, 'Forbidden')
+    const data = rel === 'index.html' ? null : await readFile(full).catch(() => null)
+    if (data) {
+      return reply(res, 200, data, {
+        'content-type': MIME[extname(full).toLowerCase()] ?? 'application/octet-stream',
         'cache-control': rel.startsWith('assets/') ? 'public, max-age=31536000, immutable' : 'no-cache'
       })
-      res.end(buf)
-    } catch {
-      // Fallback to index.html for unknown paths.
-      try {
-        const html = await readFile(join(this.opts.rendererDir, 'index.html'), 'utf8')
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
-        res.end(this.injectMeta(html))
-      } catch {
-        res.writeHead(404)
-        res.end('Not found')
-      }
     }
+    const html = await readFile(join(root, 'index.html'), 'utf8').catch(() => null)
+    return html === null ? reply(res, 404, 'Not found') : reply(res, 200, this.injectMeta(html), HTML_TYPE)
   }
+}
+
+function reply(res: ServerResponse, status: number, body?: string | Buffer, headers: Record<string, string> = {}): void {
+  res.writeHead(status, headers)
+  res.end(body)
 }
 
 function listenLocal(server: Server, preferredPort: number): Promise<number> {

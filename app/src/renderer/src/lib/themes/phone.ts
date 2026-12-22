@@ -1,10 +1,3 @@
-// The phone's arrangements of the same modules the desktop uses. A theme can
-// override any of them with `layouts.phone`; these are the defaults.
-//
-// Now Playing on a phone: the cover on top, then lyrics, queue and visualizer
-// in one strip swiped side to side ("strip"), and the control bar at the
-// bottom, under the thumb.
-
 import type { PhoneLayouts, PlayerParts, ResponsiveGrid } from './types'
 
 function player(p: PlayerParts): ResponsiveGrid {
@@ -17,7 +10,6 @@ function player(p: PlayerParts): ResponsiveGrid {
 
 export const phoneLayouts: PhoneLayouts = {
   player,
-  // The song, the time bar, then the buttons with a meter either side.
   console: {
     wide: {
       columns: 'minmax(0, 1fr) auto minmax(0, 1fr)',
@@ -30,7 +22,6 @@ export const phoneLayouts: PhoneLayouts = {
   page: {
     wide: { columns: 'minmax(0, 1fr)', rows: 'minmax(0, 1fr) auto', areas: ['page', 'console'], gap: '0', padding: '0 14px 8px' }
   },
-  // A slim bar under the other pages: cover (opens Now Playing), song, play and next.
   pageConsole: {
     wide: {
       columns: '44px minmax(0, 1fr) auto',

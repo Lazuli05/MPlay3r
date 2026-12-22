@@ -12,15 +12,11 @@
   import Resizer from '../lib/ui/Resizer.svelte'
   import SwipeStrip from '../lib/ui/SwipeStrip.svelte'
 
-  // On the phone the same modules are arranged by the theme's phone layout:
-  // nothing to drag or resize, and lyrics, queue and visualizer share a strip.
   const phone = theme.phone
 
   type Part = 'queue' | 'cover' | 'lyrics'
   const PARTS: Part[] = ['queue', 'cover', 'lyrics']
 
-  // Drag a part (queue, cover or lyrics) and drop it on another's place to
-  // swap them. A short move still counts as a click.
   let drag: { slot: HTMLElement; part: Part; x: number; y: number; moved: boolean } | null = null
 
   function down(e: PointerEvent): void {
@@ -48,7 +44,6 @@
     const { slot, part, moved } = drag
     drag = null
     if (!moved) return
-    // Which line is it nearest now?
     const layout = slot.parentElement!.getBoundingClientRect()
     const r = slot.getBoundingClientRect()
     slot.style.translate = ''
@@ -64,8 +59,6 @@
       ;[order[a], order[b]] = [order[b], order[a]]
       settings.npOrder = order
     }
-    // The drag ends with a click on whatever is under the pointer: swallow it.
-    // That click comes straight after; if none does, stop waiting for it.
     const swallow = (ev: MouseEvent): void => ev.stopPropagation()
     window.addEventListener('click', swallow, { capture: true, once: true })
     setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 0)
