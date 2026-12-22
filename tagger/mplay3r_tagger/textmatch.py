@@ -1,6 +1,3 @@
-"""Text normalisation, similarity scoring, track assignment, filename hints and
-rename templates. Ported from the old Rust engine so matches score the same."""
-
 from __future__ import annotations
 
 import os
@@ -170,8 +167,6 @@ def score_album_track(title: str, artist: str, number: int | None, dur: float, g
 
 
 def hungarian_assign(scores: list[list[float]], floor: float) -> dict[int, tuple[int, float]]:
-    """Optimal one-to-one maximum-weight assignment over edges >= floor.
-    Returns {row: (col, score)}."""
     rows = len(scores)
     cols = max((len(r) for r in scores), default=0)
     if not rows or not cols:
@@ -336,9 +331,6 @@ def _num(s: str) -> int | None:
 
 
 def render_template(template: str, tags: dict[str, str]) -> str:
-    """Render a rename template. Tokens: {track:02} {track} {disc} {title} {artist}
-    {album} {albumartist} {year} {genre}. Returns an unsanitised string; callers
-    split on '/' for folders and sanitise each component."""
     track_num = _num(tags.get("track", ""))
     disc_num = _num(tags.get("disc", ""))
     disc_tot = _num(tags.get("discTotal", "")) or 1

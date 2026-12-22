@@ -1,4 +1,3 @@
-﻿# Build the per-user installer and standalone Windows executable.
 param([string]$MakeNSIS, [switch]$PackageOnly)
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
@@ -28,7 +27,6 @@ try {
         New-Item -ItemType Directory -Force build | Out-Null
         & $py -c "from PIL import Image; Image.open('mplay3r_tagger/ui/tagger.png').save('build/icon.ico')"
         if ($LASTEXITCODE) { throw 'Icon generation failed' }
-        # Extract modules at startup so lazy imports never reread an updated EXE.
         & $py -m PyInstaller --noconfirm --onefile --windowed --debug noarchive --name MPlay3r-Tagger --specpath build --workpath build\work --distpath dist `
             --icon "$PSScriptRoot\build\icon.ico" --add-data "$PSScriptRoot\mplay3r_tagger\ui;mplay3r_tagger\ui" `
             --collect-submodules aioslsk --hidden-import webview.platforms.winforms --hidden-import webview.platforms.edgechromium `

@@ -1,6 +1,3 @@
-"""Turns scanned files into clusters, matches them to releases or single songs,
-and works out what Save will change (tags, cover, lyrics, target path)."""
-
 from __future__ import annotations
 
 import os
@@ -26,19 +23,16 @@ def file_isrc(t: Track) -> str:
 
 
 def same_song(title: str, artist: str, identity: dict) -> bool:
-    """Do these names describe the recording MusicBrainz files under the ISRC?"""
     return any(score_song(title, artist, 0, r["title"], r["artist"], 0) > 0 for r in identity["recordings"])
 
 
 def tags_contradict_isrc(t: Track) -> bool:
-    """The file's own title and artist are another song than its recording ID."""
     cur = t.current
     return bool(t.identity and (cur["title"] or cur["artist"])
                 and not same_song(cur["title"], cur["artist"], t.identity))
 
 
 def identity_problem(t: Track) -> str:
-    """Why saving this file would leave a song's names on another recording, or ""."""
     if not t.identity:
         return ""
     eff = t.effective()
@@ -52,8 +46,6 @@ def identity_problem(t: Track) -> str:
 
 def check_identities(lookup: Lookup, tracks: list[Track], status: Callable[[str], None] = lambda s: None,
                      cancel=None) -> None:
-    """Look each file's ISRC up on MusicBrainz, unless a MusicBrainz match already
-    confirmed it. Other catalogues can list a re-upload under the original's ISRC."""
     todo = []
     for t in tracks:
         isrc = file_isrc(t)
@@ -67,6 +59,8 @@ def check_identities(lookup: Lookup, tracks: list[Track], status: Callable[[str]
             status(f"Checking recording IDs… {n}/{len(todo)}")
         recordings = lookup.isrc_recordings(isrc, cancel)
         t.identity = {"isrc": isrc, "recordings": recordings} if recordings else None
+
+
 DOWNLOAD_NAME_FIELDS = ("album", "albumArtist", "artist")
 
 
@@ -76,9 +70,6 @@ def majority(values) -> str:
 
 
 def strip_artist_prefix(album: str, artist: str) -> str:
-    """'GHOST MOUNTAIN - OCTOBER COUNTRY' by Ghost Mountain -> 'OCTOBER COUNTRY'.
-    Downloads often repeat the artist in the album tag, which would double it
-    in an 'Artist - Album' folder."""
     artist = (artist or "").strip()
     if not artist:
         return album
@@ -87,8 +78,6 @@ def strip_artist_prefix(album: str, artist: str) -> str:
 
 
 def _clean_album(t: Track) -> None:
-    """Offer the album name without a repeated artist in front, unless the
-    album is already being changed."""
     if t.error or "album" in t.accepted:
         return
     cur = t.current.get("album", "")
@@ -116,12 +105,11 @@ def scan_folder(folder: str, files: list[str], settings, lookup: Lookup | None, 
                 hint_year=hints.year, local_cover_path=find_local_cover(p), tracks=tracks, origin=origin)
     summarise(fp, settings)
     if lookup and not fp.mixed and fp.local_cover_path:
-        if any(not t.error and (not t.has_cover or settings.replace_cover) for t in tracks):
-            local = lookup.local_cover(fp.local_cover_path)
-            if local:
-                for t in tracks:
-                    if not t.error and (not t.has_cover or settings.replace_cover):
-                        stage_cover(t, local, settings)
+        need = [t for t in tracks if not t.error and (not t.has_cover or settings.replace_cover)]
+        local = lookup.local_cover(fp.local_cover_path) if need else None
+        if local:
+            for t in need:
+                stage_cover(t, local, settings)
     return fp
 
 
@@ -155,8 +143,6 @@ def merge_proposed(t: Track, found: dict[str, str], settings, force: bool = Fals
         proposed[key] = new
         remaster_fix = key == "year" and settings.prefer_original_year and remaster
         genre_upgrade = key == "genre" and settings.multi_genre and old and ";" not in old and ";" in new
-        # Downloads carry the uploader's own spelling ("GHOST MOUNTAIN - OCTOBER COUNTRY");
-        # the release's names replace it.
         download_name = t.origin == "soulseek" and key in DOWNLOAD_NAME_FIELDS
         if (not old or not settings.fill_only or force or remaster_fix or genre_upgrade or download_name
                 or tags_contradict_isrc(t)):
@@ -169,12 +155,8 @@ def merge_proposed(t: Track, found: dict[str, str], settings, force: bool = Fals
 
 def stage_cover(t: Track, cover: CoverInfo, settings, force: bool = False) -> None:
     t.proposed_cover = cover
-    force = force or tags_contradict_isrc(t)    # the art came with the wrong names
-    if not t.has_cover:
-        t.use_cover = True
-        t.cover_note = f"New · {cover.source} ({cover.width}×{cover.height})"
-        return
-    cmp = cover_mod.compare_track_cover(t.path, cover)
+    force = force or tags_contradict_isrc(t)
+    cmp = cover_mod.compare_track_cover(t.path, cover) if t.has_cover else None
     if cmp:
         s, same, no_gain, ew, eh = cmp
         pct = round(s * 100)
@@ -186,7 +168,7 @@ def stage_cover(t: Track, cover: CoverInfo, settings, force: bool = False) -> No
         t.cover_note = (f"Same art ({pct}%) · {ew}×{eh} → {cover.width}×{cover.height}" if same
                         else f"Different art ({pct}%) · {cover.source} {cover.width}×{cover.height}")
         return
-    t.use_cover = settings.replace_cover or force
+    t.use_cover = not t.has_cover or settings.replace_cover or force
     t.cover_note = f"New · {cover.source} ({cover.width}×{cover.height})"
 
 
@@ -204,8 +186,6 @@ def summarise(fp: Folder, settings) -> None:
 
 
 def _names(t: Track) -> dict[str, str]:
-    """Tags for building paths. After a lookup the folder takes the release's
-    artist and album names, even where the file's own tags are kept."""
     eff = t.effective()
     if t.source:
         for k in DOWNLOAD_NAME_FIELDS:
@@ -265,7 +245,6 @@ def plan_targets(fp: Folder, settings, album_dir: Path | None = None) -> None:
 
 
 def _remix_single(t, title, release):
-    """Some singles credit the remixer on the release and the original artist on the file."""
     if len(release.tracks) != 1:
         return False
     r = release.tracks[0]
@@ -362,8 +341,6 @@ def apply_song(lookup: Lookup, fp: Folder, t: Track, song: SongCandidate, settin
 
 def match_folder(lookup: Lookup, fp: Folder, settings, status: Callable[[str], None], cancel=None,
                  only: set[str] | None = None) -> None:
-    """Auto-match: album first (unless the folder is a loose mix), then songs one by one
-    for anything left, then covers and lyrics."""
     fp.status = "matching"
     good = [t for t in fp.tracks if not t.error and (only is None or t.id in only)]
     if not good:
@@ -396,7 +373,6 @@ def match_folder(lookup: Lookup, fp: Folder, settings, status: Callable[[str], N
             apply_album(lookup, fp, best, settings, False, cancel)
     check_identities(lookup, good, status, cancel)
     for t in good:
-        # A match made from names that belong to another song isn't a match.
         if t.confidence >= CONFIDENT and identity_problem(t):
             t.confidence = 0.0
             t.release_index = -1
@@ -426,7 +402,7 @@ def match_folder(lookup: Lookup, fp: Folder, settings, status: Callable[[str], N
     fetch_missing_lyrics(lookup, good, settings, status, cancel)
     summarise(fp, settings)
     matched = sum(1 for t in good if t.confidence >= CONFIDENT)
-    fp.status = "matched" if matched == len(good) else ("unmatched" if matched == 0 else "matched")
+    fp.status = "matched" if matched else "unmatched"
     fp.note = "" if matched == len(good) else f"{len(good) - matched} unmatched"
     doubtful = sum(1 for t in good if identity_problem(t))
     if doubtful:

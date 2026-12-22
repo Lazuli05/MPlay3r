@@ -18,11 +18,6 @@ import java.io.ByteArrayOutputStream;
 import java.util.HashMap;
 import java.util.Map;
 
-/**
- * Serves covers of songs stored on the phone to the page as
- * https://localhost/_mplay3r_art/<media id>?s=<px>, so the UI can use plain
- * <img> tags for them, the same as for covers from a library server.
- */
 public class ArtWebViewClient extends BridgeWebViewClient {
     private static final String PREFIX = "/_mplay3r_art/";
 

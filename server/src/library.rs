@@ -1,10 +1,8 @@
-//! What the server shares: every audio file under the music folders, with its
-//! tags, plus DJ features once analysed. Paths given to clients are
-//! "<folder name>/<path inside it>" with forward slashes, never full paths.
-
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::cmp::Reverse;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -15,7 +13,7 @@ use lofty::probe::Probe;
 use lofty::tag::{Accessor, ItemKey, Tag};
 use serde::{Deserialize, Serialize};
 
-use crate::dsp::{ANALYSIS_VERSION, VECTOR_LEN};
+use crate::dsp::{DspResult, ANALYSIS_VERSION, VECTOR_LEN};
 use crate::store;
 use crate::Config;
 
@@ -39,9 +37,7 @@ pub struct Track {
     pub disc_no: Option<u32>,
     pub year: Option<u32>,
     pub genre: Option<String>,
-    /// Seconds, 0 when unknown.
     pub duration: f64,
-    /// File modification time, ms since epoch.
     pub mtime: u64,
     pub size: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -52,9 +48,7 @@ pub struct Track {
 #[serde(rename_all = "camelCase")]
 pub struct Feature {
     pub path: String,
-    /// The file's mtime when analysed; a changed file is analysed again.
     pub mtime: u64,
-    /// DSP analysis schema version; older cached vectors are re-analysed.
     #[serde(default)]
     pub version: i32,
     pub loudness: Option<f64>,
@@ -65,10 +59,25 @@ pub struct Feature {
 }
 
 impl Feature {
+    pub fn new(path: String, mtime: u64, outcome: Result<DspResult, String>) -> Self {
+        let (dsp, error) = match outcome {
+            Ok(r) => (Some(r), None),
+            Err(e) => (None, Some(e)),
+        };
+        Self {
+            path,
+            mtime,
+            version: ANALYSIS_VERSION,
+            loudness: dsp.as_ref().map(|r| r.loudness),
+            loudness_range: dsp.as_ref().map(|r| r.loudness_range),
+            energy: dsp.as_ref().map(|r| r.energy),
+            vector: dsp.map(|r| r.vector.to_vec()),
+            error,
+        }
+    }
+
     pub fn is_current(&self, mtime: u64) -> bool {
-        self.mtime == mtime
-            && self.version == ANALYSIS_VERSION
-            && (self.error.is_some() || self.vector.as_ref().is_some_and(|v| v.len() == VECTOR_LEN))
+        self.mtime == mtime && self.version == ANALYSIS_VERSION && (self.error.is_some() || self.has_valid_vector())
     }
 
     pub fn has_valid_vector(&self) -> bool {
@@ -101,7 +110,6 @@ struct Identity {
 struct State {
     tracks: BTreeMap<String, Track>,
     scanned_at: Option<u64>,
-    /// Bumped whenever the track list changes, so clients can skip refetching.
     revision: u64,
     progress: Progress,
 }
@@ -109,14 +117,14 @@ struct State {
 pub struct Library {
     pub config: Arc<Config>,
     pub id: String,
-    /// (name shown to clients, folder on disk)
     roots: Vec<(String, PathBuf)>,
     state: RwLock<State>,
     features: RwLock<HashMap<String, Feature>>,
     rescan: (Mutex<bool>, Condvar),
-    /// Albums known to have no cover, so they aren't searched again and again.
     no_cover: Mutex<HashSet<u64>>,
 }
+
+type FileEntry = (String, PathBuf, u64, u64);
 
 pub fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
@@ -128,7 +136,6 @@ fn ext_of(path: &Path) -> String {
 
 impl Library {
     pub fn open(config: Arc<Config>) -> Self {
-        // Each folder is shown by its name; two folders with the same name get a number.
         let mut roots: Vec<(String, PathBuf)> = Vec::new();
         for dir in &config.roots {
             let base = dir
@@ -181,9 +188,7 @@ impl Library {
         }
     }
 
-    pub fn root_names(&self) -> Vec<String> {
-        self.roots.iter().map(|(n, _)| n.clone()).collect()
-    }
+
 
     pub fn track_count(&self) -> usize {
         self.state.read().unwrap().tracks.len()
@@ -204,19 +209,18 @@ impl Library {
         struct Out<'a> {
             revision: u64,
             scanned_at: Option<u64>,
-            folders: Vec<String>,
+            folders: Vec<&'a str>,
             tracks: Vec<&'a Track>,
         }
         serde_json::to_vec(&Out {
             revision: s.revision,
             scanned_at: s.scanned_at,
-            folders: self.root_names(),
+            folders: self.roots.iter().map(|(n, _)| n.as_str()).collect(),
             tracks: s.tracks.values().collect(),
         })
         .unwrap_or_default()
     }
 
-    /// The file on disk for a shared path, only if it is a known track.
     pub fn file_for(&self, path: &str) -> Option<PathBuf> {
         if !self.state.read().unwrap().tracks.contains_key(path) {
             return None;
@@ -237,9 +241,6 @@ impl Library {
         Some(full)
     }
 
-    // ---- scanning ----
-
-    /// Asks the scan thread to scan again now.
     pub fn request_rescan(&self) {
         let (lock, cv) = &self.rescan;
         *lock.lock().unwrap() = true;
@@ -261,21 +262,20 @@ impl Library {
 
     pub fn scan(&self) {
         self.set_progress(Progress { running: true, ..Default::default() });
-        let mut files: Vec<(String, PathBuf, u64, u64)> = Vec::new();
+        let mut files: Vec<FileEntry> = Vec::new();
         for (name, dir) in &self.roots {
             walk(dir, name, &mut files);
         }
 
-        let known: HashMap<String, (u64, u64)> = {
-            let s = self.state.read().unwrap();
-            s.tracks.iter().map(|(p, t)| (p.clone(), (t.size, t.mtime))).collect()
-        };
         let seen: HashSet<&String> = files.iter().map(|f| &f.0).collect();
-        let removed: Vec<String> = known.keys().filter(|p| !seen.contains(p)).cloned().collect();
-        let todo: Vec<&(String, PathBuf, u64, u64)> = files
-            .iter()
-            .filter(|(p, _, size, mtime)| known.get(p) != Some(&(*size, *mtime)))
-            .collect();
+        let (removed, todo): (Vec<String>, Vec<&FileEntry>) = {
+            let known = &self.state.read().unwrap().tracks;
+            let fresh = |p: &String, size, mtime| known.get(p).is_some_and(|t| (t.size, t.mtime) == (size, mtime));
+            (
+                known.keys().filter(|p| !seen.contains(p)).cloned().collect(),
+                files.iter().filter(|(p, _, size, mtime)| !fresh(p, *size, *mtime)).collect(),
+            )
+        };
 
         let total = todo.len();
         self.set_progress(Progress { running: true, done: 0, total, current: None });
@@ -283,26 +283,20 @@ impl Library {
             println!("reading tags of {total} files");
         }
 
-        // A few files at a time on bigger machines; one at a time on a Pi Zero.
         let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).min(4);
-        let next = Mutex::new(0usize);
+        let next = AtomicUsize::new(0);
         let read: Mutex<Vec<Track>> = Mutex::new(Vec::with_capacity(total));
         std::thread::scope(|scope| {
             for _ in 0..threads {
                 scope.spawn(|| loop {
-                    let i = {
-                        let mut n = next.lock().unwrap();
-                        let i = *n;
-                        *n += 1;
-                        i
-                    };
+                    let i = next.fetch_add(1, Ordering::Relaxed);
                     let Some((path, full, size, mtime)) = todo.get(i) else { break };
                     let t = read_track(path, full, *size, *mtime);
                     let mut out = read.lock().unwrap();
                     out.push(t);
                     let done = out.len();
                     drop(out);
-                    if done % 25 == 0 || done == total {
+                    if done.is_multiple_of(25) || done == total {
                         self.set_progress(Progress { running: true, done, total, current: Some(path.clone()) });
                     }
                 });
@@ -332,40 +326,30 @@ impl Library {
                 );
             }
         }
-        // Keep cached DJ features when tracks disappear (e.g. a music USB stick
-        // is unplugged temporarily) so replugging the drive doesn't lose hours
-        // of analysis. Only currently present tracks are served by /api/features.
         if changed {
             self.no_cover.lock().unwrap().clear();
+            for dir in todo.iter().filter_map(|t| t.1.parent()).collect::<HashSet<_>>() {
+                for &size in COVER_SIZES {
+                    let _ = std::fs::remove_file(self.cover_file(dir_key(dir), size));
+                }
+            }
             println!("library: {} tracks ({} new or changed, {} gone)", self.track_count(), total, removed.len());
         }
     }
 
-    // ---- DJ features ----
-
     pub fn features_json(&self) -> Vec<u8> {
         let s = self.state.read().unwrap();
         let f = self.features.read().unwrap();
-        let list: Vec<&Feature> = s
-            .tracks
-            .keys()
-            .filter_map(|p| f.get(p))
-            .filter(|x| x.version == ANALYSIS_VERSION)
-            .collect();
-        serde_json::to_vec(&list).unwrap_or_default()
+        let current = |p| f.get(p).filter(|x| x.version == ANALYSIS_VERSION);
+        serde_json::to_vec(&s.tracks.keys().filter_map(current).collect::<Vec<_>>()).unwrap_or_default()
     }
 
     pub fn analysed_count(&self) -> usize {
         let s = self.state.read().unwrap();
         let f = self.features.read().unwrap();
-        s.tracks
-            .keys()
-            .filter_map(|p| f.get(p))
-            .filter(|x| x.has_valid_vector())
-            .count()
+        s.tracks.keys().filter(|p| f.get(*p).is_some_and(Feature::has_valid_vector)).count()
     }
 
-    /// Tracks with no current features for their current file, newest first.
     pub fn pending_analysis(&self) -> Vec<(String, u64)> {
         let s = self.state.read().unwrap();
         let f = self.features.read().unwrap();
@@ -375,7 +359,7 @@ impl Library {
             .filter(|t| !f.get(&t.path).is_some_and(|x| x.is_current(t.mtime)))
             .map(|t| (t.path.clone(), t.mtime))
             .collect();
-        list.sort_by(|a, b| b.1.cmp(&a.1));
+        list.sort_by_key(|t| Reverse(t.1));
         list
     }
 
@@ -389,9 +373,6 @@ impl Library {
         store::write(&self.config.data.join("features.json"), &list);
     }
 
-    // ---- lyrics and covers ----
-
-    /// Lyrics from a sidecar .lrc file and from the tags.
     pub fn lyrics(&self, path: &str) -> Option<(Option<String>, Option<String>)> {
         let file = self.file_for(path)?;
         let lrc = std::fs::read(file.with_extension("lrc")).ok().map(|b| String::from_utf8_lossy(&b).into_owned());
@@ -405,44 +386,40 @@ impl Library {
         Some((lrc, tag_lyrics))
     }
 
-    /// A JPEG of the cover for the album `path` belongs to, at most `size` px.
+    fn cover_file(&self, key: u64, size: u32) -> PathBuf {
+        self.config.data.join("covers").join(format!("{key:016x}-{size}.jpg"))
+    }
+
     pub fn cover(&self, path: &str, size: u32) -> Option<Vec<u8>> {
-        let size = COVER_SIZES.iter().copied().find(|s| *s >= size).unwrap_or(*COVER_SIZES.last().unwrap());
+        let size = COVER_SIZES.iter().copied().find(|s| *s >= size).unwrap_or(640);
         let file = self.file_for(path)?;
-        let dir = file.parent()?.to_path_buf();
-        let mut h = DefaultHasher::new();
-        dir.hash(&mut h);
-        let key = h.finish();
+        let dir = file.parent()?;
+        let key = dir_key(dir);
         if self.no_cover.lock().unwrap().contains(&key) {
             return None;
         }
-        let cached = self.config.data.join("covers").join(format!("{key:016x}-{size}.jpg"));
+        let cached = self.cover_file(key, size);
         if let Ok(bytes) = std::fs::read(&cached) {
             return Some(bytes);
         }
-        let Some(original) = find_cover(&file, &dir) else {
+        let Some(original) = find_cover(&file, dir) else {
             self.no_cover.lock().unwrap().insert(key);
             return None;
         };
-        let jpeg = match image::load_from_memory(&original) {
-            Ok(img) => {
-                let img = if img.width().max(img.height()) > size { img.thumbnail(size, size) } else { img };
-                let mut out = Vec::new();
-                let enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 86);
-                if img.to_rgb8().write_with_encoder(enc).is_err() {
-                    return Some(original);
-                }
-                out
-            }
-            Err(_) => return Some(original),
-        };
+        let Ok(img) = image::load_from_memory(&original) else { return Some(original) };
+        let img = if img.width().max(img.height()) > size { img.thumbnail(size, size) } else { img };
+        let mut jpeg = Vec::new();
+        let enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 86);
+        if img.to_rgb8().write_with_encoder(enc).is_err() {
+            return Some(original);
+        }
         let _ = std::fs::create_dir_all(cached.parent()?);
         let _ = std::fs::write(&cached, &jpeg);
         Some(jpeg)
     }
 }
 
-fn walk(dir: &Path, rel: &str, out: &mut Vec<(String, PathBuf, u64, u64)>) {
+fn walk(dir: &Path, rel: &str, out: &mut Vec<FileEntry>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for e in entries.flatten() {
         let name = e.file_name();
@@ -470,8 +447,18 @@ fn walk(dir: &Path, rel: &str, out: &mut Vec<(String, PathBuf, u64, u64)>) {
     }
 }
 
-fn clean(s: Option<std::borrow::Cow<'_, str>>) -> Option<String> {
-    s.map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
+fn dir_key(dir: &Path) -> u64 {
+    let mut h = DefaultHasher::new();
+    dir.hash(&mut h);
+    h.finish()
+}
+
+fn clean(s: impl AsRef<str>) -> Option<String> {
+    Some(s.as_ref().trim().to_string()).filter(|v| !v.is_empty())
+}
+
+fn joined(tag: &Tag, key: ItemKey, separator: &str) -> Option<String> {
+    clean(tag.get_strings(&key).filter_map(clean).collect::<Vec<_>>().join(separator))
 }
 
 fn first_number(s: &str) -> Option<u32> {
@@ -480,14 +467,10 @@ fn first_number(s: &str) -> Option<u32> {
 }
 
 fn year_of(tag: &Tag) -> Option<u32> {
-    for key in [ItemKey::Year, ItemKey::RecordingDate, ItemKey::OriginalReleaseDate, ItemKey::ReleaseDate] {
-        if let Some(y) = tag.get_string(&key).and_then(first_number) {
-            if (1000..3000).contains(&y) {
-                return Some(y);
-            }
-        }
-    }
-    None
+    [ItemKey::Year, ItemKey::RecordingDate, ItemKey::OriginalReleaseDate, ItemKey::ReleaseDate]
+        .iter()
+        .filter_map(|key| tag.get_string(key).and_then(first_number))
+        .find(|y| (1000..3000).contains(y))
 }
 
 fn title_from_path(path: &str) -> String {
@@ -521,33 +504,18 @@ fn read_track(path: &str, full: &Path, size: u64, mtime: u64) -> Track {
     t.duration = tagged.properties().duration().as_secs_f64();
     t.bitrate_kbps = tagged.properties().audio_bitrate().filter(|b| *b > 0);
     if let Some(tag) = tagged.primary_tag().or_else(|| tagged.first_tag()) {
-        if let Some(title) = clean(tag.title()) {
-            t.title = title;
-        }
-        let artists: Vec<String> = tag
-            .get_strings(&ItemKey::TrackArtist)
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .collect();
-        t.artist = if artists.is_empty() { clean(tag.artist()) } else { Some(artists.join(", ")) };
-        t.album = clean(tag.album());
-        t.album_artist = tag.get_string(&ItemKey::AlbumArtist).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+        t.title = tag.title().and_then(clean).unwrap_or(t.title);
+        t.artist = joined(tag, ItemKey::TrackArtist, ", ").or_else(|| tag.artist().and_then(clean));
+        t.album = tag.album().and_then(clean);
+        t.album_artist = tag.get_string(&ItemKey::AlbumArtist).and_then(clean);
         t.track_no = tag.track().filter(|n| *n > 0);
         t.disc_no = tag.disk().filter(|n| *n > 0);
         t.year = year_of(tag);
-        let genres: Vec<String> = tag
-            .get_strings(&ItemKey::Genre)
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .collect();
-        if !genres.is_empty() {
-            t.genre = Some(genres.join("; "));
-        }
+        t.genre = joined(tag, ItemKey::Genre, "; ");
     }
     t
 }
 
-/// The embedded front cover of this track or its neighbours, else an image in the folder.
 fn find_cover(file: &Path, dir: &Path) -> Option<Vec<u8>> {
     let mut candidates = vec![file.to_path_buf()];
     if let Ok(entries) = std::fs::read_dir(dir) {
@@ -614,7 +582,6 @@ mod tests {
         assert_eq!(pending.len(), 1);
         let (path, mtime) = pending[0].clone();
 
-        // Old version feature should NOT count as current or analysed.
         lib.put_feature(Feature {
             path: path.clone(),
             mtime,
@@ -628,29 +595,17 @@ mod tests {
         assert_eq!(lib.analysed_count(), 0);
         assert_eq!(lib.pending_analysis().len(), 1);
 
-        // Current version 40-D feature counts as analysed.
-        lib.put_feature(Feature {
-            path: path.clone(),
-            mtime,
-            version: ANALYSIS_VERSION,
-            loudness: Some(-10.0),
-            loudness_range: Some(4.0),
-            energy: Some(0.5),
-            vector: Some(vec![0.1; VECTOR_LEN]),
-            error: None,
-        });
+        let dsp = DspResult { vector: [0.1; VECTOR_LEN], loudness: -10.0, loudness_range: 4.0, energy: 0.5 };
+        lib.put_feature(Feature::new(path.clone(), mtime, Ok(dsp)));
         assert_eq!(lib.analysed_count(), 1);
         assert!(lib.pending_analysis().is_empty());
 
-        // Simulate unplugging the USB stick: track disappears from /api/tracks and /api/features,
-        // but cached feature survives so replugging restores it immediately.
         std::fs::remove_file(&track_file).unwrap();
         lib.scan();
         assert_eq!(lib.track_count(), 0);
         assert_eq!(lib.analysed_count(), 0);
         assert_eq!(lib.features_json(), b"[]");
 
-        // Replug with same file (note: rewrite changes mtime, so we test that a matching mtime restores it).
         std::fs::write(&track_file, b"not-a-real-mp3-but-nonzero").unwrap();
         lib.scan();
         assert_eq!(lib.track_count(), 1);

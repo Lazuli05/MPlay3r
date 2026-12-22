@@ -1,6 +1,3 @@
-//! Audio decoding via symphonia: decodes up to three 20 s excerpts (20%, 50%, 75%)
-//! or the whole file if shorter than 60 s, downmixed to mono f32 at 22,050 Hz.
-
 use std::fs::File;
 use std::path::Path;
 
@@ -18,7 +15,6 @@ const EXCERPT_SECS: f64 = 20.0;
 const FULL_DECODE_THRESHOLD_SECS: f64 = 60.0;
 const EXCERPT_FRACTIONS: [f64; 3] = [0.20, 0.50, 0.75];
 
-// On 60-80 second tracks move the outer windows away from the middle one.
 fn window_starts(duration: f64) -> [f64; 3] {
     let mut starts = EXCERPT_FRACTIONS.map(|f| duration * f - EXCERPT_SECS / 2.0);
     starts[0] = starts[0].min(starts[1] - EXCERPT_SECS);
@@ -36,20 +32,15 @@ fn separate_windows() {
     }
 }
 
-/// A single decoded mono excerpt at `TARGET_SR`.
 pub struct Excerpt {
     pub samples: Vec<f32>,
 }
 
-/// Decodes deterministic mono 22,050 Hz excerpts from an audio file.
-/// For tracks >= 60 s, centres near 20%, 50% and 75% and reads 20 s at each spot.
-/// For shorter tracks (or unseekable streams), decodes from the start up to 60 s.
 pub fn decode_excerpts(path: &Path) -> Result<Vec<Excerpt>, String> {
     let file = File::open(path).map_err(|e| format!("open failed: {e}"))?;
     decode_excerpts_from(Box::new(file), path.extension().and_then(|e| e.to_str()))
 }
 
-/// Same as `decode_excerpts`, from any source (a file, or bytes in memory).
 pub fn decode_excerpts_from(
     source: Box<dyn symphonia::core::io::MediaSource>,
     extension: Option<&str>,
@@ -211,7 +202,6 @@ fn read_mono_window(
     resample_linear(&raw_mono, actual_sr, TARGET_SR)
 }
 
-/// Deterministic linear resampler from `src_sr` to `dst_sr`.
 pub fn resample_linear(samples: &[f32], src_sr: u32, dst_sr: u32) -> Vec<f32> {
     if samples.is_empty() || src_sr == 0 || src_sr == dst_sr {
         return samples.to_vec();

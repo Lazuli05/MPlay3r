@@ -13,11 +13,6 @@ import androidx.media3.common.audio.AudioProcessor;
 import androidx.media3.exoplayer.audio.DefaultAudioSink;
 import androidx.media3.exoplayer.audio.TeeAudioProcessor;
 
-/**
- * The one player for the whole app. The UI (through PlayerPlugin) and the
- * background service (PlaybackService) share it, so playback carries on with
- * the screen off and the lock screen controls the same queue.
- */
 @OptIn(markerClass = UnstableApi.class)
 public final class PlayerHolder {
     private static ExoPlayer player;
@@ -32,7 +27,6 @@ public final class PlayerHolder {
         DefaultRenderersFactory renderers = new DefaultRenderersFactory(app) {
             @Override
             protected AudioSink buildAudioSink(Context c, boolean enableFloatOutput, boolean enableAudioTrackPlaybackParams) {
-                // The tee copies decoded PCM to the spectrum analyser on its way to the speaker.
                 return new DefaultAudioSink.Builder(c)
                         .setEnableFloatOutput(enableFloatOutput)
                         .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
@@ -45,7 +39,7 @@ public final class PlayerHolder {
                 .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
                 .build();
         player = new ExoPlayer.Builder(app, renderers)
-                .setAudioAttributes(attributes, /* handleAudioFocus= */ true)
+                .setAudioAttributes(attributes, true)
                 .setHandleAudioBecomingNoisy(true)
                 .setWakeMode(C.WAKE_MODE_NETWORK)
                 .build();

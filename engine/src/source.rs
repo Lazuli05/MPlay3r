@@ -1,10 +1,3 @@
-//! Opens and decodes one file, and converts its samples to the device's
-//! channel count and sample rate. Decoding and resampling run in f64.
-//!
-//! Gapless: symphonia's gapless mode trims encoder delay and padding (LAME /
-//! iTunes headers), and the resampler's own delay is trimmed here, so a
-//! track's output is exactly its real audio, sample for sample.
-
 use std::fs::File;
 use std::io::ErrorKind;
 use std::path::Path;
@@ -21,13 +14,13 @@ use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
 use symphonia::core::units::Time;
 
-use crate::shared::SourceFormat;
+use crate::TrackFormat;
 
 pub struct Track {
     format: Box<dyn FormatReader>,
     decoder: Box<dyn Decoder>,
     track_id: u32,
-    pub info: SourceFormat,
+    pub info: TrackFormat,
     pub duration_secs: f64,
     sample_buf: Option<SampleBuffer<f64>>,
     conv: Option<Converter>,
@@ -44,7 +37,6 @@ impl Track {
         };
         let mss = MediaSourceStream::new(source, Default::default());
         let mut hint = Hint::new();
-        // A server URL carries the file name in its "p" parameter.
         let name = path.split(['?', '&']).find_map(|kv| kv.strip_prefix("p=")).unwrap_or(path);
         if let Some(ext) = Path::new(name).extension().and_then(|e| e.to_str()) {
             hint.with_extension(ext);
@@ -81,7 +73,7 @@ impl Track {
             format,
             decoder,
             track_id,
-            info: SourceFormat {
+            info: TrackFormat {
                 codec,
                 sample_rate,
                 channels: params.channels.map(|c| c.count() as u32).unwrap_or(0),
@@ -95,18 +87,14 @@ impl Track {
         })
     }
 
-    /// Decodes the next packet and appends device-ready interleaved samples
-    /// to `out`. Returns `Ok(false)` at the end of the file, after appending
-    /// whatever the resampler still held.
     pub fn next_chunk(&mut self, out: &mut Vec<f32>) -> Result<bool, String> {
         loop {
             let packet = match self.format.next_packet() {
                 Ok(p) => p,
-                Err(SymError::IoError(e)) if e.kind() == ErrorKind::UnexpectedEof => {
-                    self.finish(out);
-                    return Ok(false);
+                Err(SymError::IoError(e)) if e.kind() != ErrorKind::UnexpectedEof => {
+                    return Err(format!("Read error: {e}"));
                 }
-                Err(SymError::ResetRequired) => {
+                Err(SymError::IoError(_) | SymError::ResetRequired) => {
                     self.finish(out);
                     return Ok(false);
                 }
@@ -117,7 +105,6 @@ impl Track {
             }
             let decoded = match self.decoder.decode(&packet) {
                 Ok(d) => d,
-                // A damaged packet: skip it, as every player does.
                 Err(SymError::DecodeError(_)) => continue,
                 Err(e) => return Err(format!("Decode error: {e}")),
             };
@@ -127,7 +114,7 @@ impl Track {
             let spec = *decoded.spec();
             let ch = spec.channels.count();
             let needed = decoded.capacity() * ch;
-            if self.sample_buf.as_ref().map_or(true, |b| b.capacity() < needed) {
+            if self.sample_buf.as_ref().is_none_or(|b| b.capacity() < needed) {
                 self.sample_buf = Some(SampleBuffer::<f64>::new(decoded.capacity() as u64, spec));
             }
             let buf = self.sample_buf.as_mut().expect("sample buffer was just created");
@@ -155,7 +142,6 @@ impl Track {
         }
     }
 
-    /// Seeks to `secs` and returns the time actually reached.
     pub fn seek(&mut self, secs: f64) -> Result<f64, String> {
         let secs = secs.max(0.0);
         let seeked = self
@@ -182,7 +168,6 @@ impl Track {
     }
 }
 
-/// Channel mapping plus optional resampling to the device format.
 pub struct Converter {
     in_ch: usize,
     out_ch: usize,
@@ -192,11 +177,8 @@ pub struct Converter {
 struct Resampling {
     inner: SincFixedIn<f64>,
     ratio: f64,
-    /// Planar input waiting for a full resampler chunk.
     pending: Vec<Vec<f64>>,
-    /// Reused resampler output (planar), so no allocation per chunk.
     outbuf: Vec<Vec<f64>>,
-    /// Output frames still to drop (the resampler's start-up delay).
     skip: usize,
     in_total: u64,
     out_total: u64,
@@ -234,12 +216,6 @@ impl Converter {
         Ok(Self { in_ch, out_ch, rs })
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub fn resampling(&self) -> bool {
-        self.rs.is_some()
-    }
-
-    /// Converts interleaved source samples and appends them to `out`.
     pub fn process(&mut self, interleaved: &[f64], out: &mut Vec<f32>) -> Result<(), String> {
         let (in_ch, out_ch) = (self.in_ch, self.out_ch);
         let Some(rs) = self.rs.as_mut() else {
@@ -277,8 +253,6 @@ impl Converter {
         Ok(())
     }
 
-    /// End of track: push out what the resampler still holds, cut to the
-    /// exact length the track should have at the output rate.
     pub fn finish(&mut self, out: &mut Vec<f32>) -> Result<(), String> {
         let (in_ch, out_ch) = (self.in_ch, self.out_ch);
         let Some(rs) = self.rs.as_mut() else { return Ok(()) };
@@ -289,7 +263,6 @@ impl Converter {
             let frames = output.first().map_or(0, Vec::len);
             emit(rs, &output, frames, Some(expected), in_ch, out_ch, out);
         }
-        // Run empty input through until the delayed tail is out.
         let mut guard = 0;
         while rs.out_total < expected && guard < 16 {
             let output = rs.inner.process_partial(None::<&[Vec<f64>]>, None).map_err(|e| e.to_string())?;
@@ -320,22 +293,14 @@ fn emit(
     out_ch: usize,
     out: &mut Vec<f32>,
 ) {
-    for i in 0..frames {
-        if rs.skip > 0 {
-            rs.skip -= 1;
-            continue;
-        }
-        if limit.is_some_and(|l| rs.out_total >= l) {
-            return;
-        }
-        map_frame(|c| planar[c][i], in_ch, out_ch, out);
-        rs.out_total += 1;
-    }
+    let start = rs.skip.min(frames);
+    rs.skip -= start;
+    let left = limit.map_or(usize::MAX, |l| l.saturating_sub(rs.out_total) as usize);
+    let end = frames.min(start.saturating_add(left));
+    (start..end).for_each(|i| map_frame(|c| planar[c][i], in_ch, out_ch, out));
+    rs.out_total += (end - start) as u64;
 }
 
-/// Writes one frame in the device's channel layout.
-/// Mono is copied to left and right; extra source channels are dropped;
-/// extra device channels get silence; a mono device gets the average.
 #[inline]
 fn map_frame(src: impl Fn(usize) -> f64, in_ch: usize, out_ch: usize, out: &mut Vec<f32>) {
     if out_ch == 1 {
@@ -344,12 +309,10 @@ fn map_frame(src: impl Fn(usize) -> f64, in_ch: usize, out_ch: usize, out: &mut 
         return;
     }
     for c in 0..out_ch {
-        let s = if in_ch == 1 {
-            if c < 2 { src(0) } else { 0.0 }
-        } else if c < in_ch {
-            src(c)
-        } else {
-            0.0
+        let s = match c {
+            1 if in_ch == 1 => src(0),
+            _ if c < in_ch => src(c),
+            _ => 0.0,
         };
         out.push(s as f32);
     }
@@ -370,7 +333,7 @@ mod tests {
     #[test]
     fn same_rate_is_bit_exact() {
         let mut c = Converter::new(2, 44_100, 2, 44_100).unwrap();
-        assert!(!c.resampling());
+        assert!(c.rs.is_none());
         let input: Vec<f64> = (0..200).map(|i| (i as f64 / 200.0) - 0.5).collect();
         let mut out = Vec::new();
         c.process(&input, &mut out).unwrap();
@@ -380,7 +343,6 @@ mod tests {
 
     #[test]
     fn resampled_length_is_exact() {
-        // 1 s at 44.1 kHz in uneven packets must become exactly 1 s at 48 kHz.
         let mut c = Converter::new(2, 44_100, 2, 48_000).unwrap();
         let mut out = Vec::new();
         let mut sent = 0usize;

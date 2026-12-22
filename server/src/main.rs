@@ -1,18 +1,8 @@
-//! MPlay3r library server. Shares one or more music folders on the local
-//! network so MPlay3r on a phone or another computer can browse, stream and
-//! DJ from them. Built to run on a Raspberry Pi Zero: one small binary, a few
-//! JSON files for state, no database.
-//!
-//!   mplay3r-server --music /srv/music [--music /mnt/usb/music] [--port 8723] [--bind 0.0.0.0]
-//!                  [--data ~/.local/share/mplay3r-server] [--key SECRET]
-//!                  [--name "Living room Pi"] [--no-analysis] [--rescan-minutes 30]
-
 mod analysis;
 mod http;
 mod library;
 mod store;
 
-// The DJ's audio analysis, the same code the desktop app runs.
 #[path = "../../dj/src/decode.rs"]
 #[allow(dead_code)]
 mod decode;
@@ -29,7 +19,6 @@ use crate::library::Library;
 pub struct Config {
     pub roots: Vec<PathBuf>,
     pub port: u16,
-    /// Address to listen on; 0.0.0.0 shares on every network.
     pub bind: String,
     pub data: PathBuf,
     pub key: Option<String>,
@@ -72,11 +61,10 @@ fn parse_args() -> Result<Config, String> {
         return Err(format!("give at least one --music folder\n{USAGE}"));
     }
     for r in &roots {
-        if r.exists() && !r.is_dir() {
-            return Err(format!("{} is not a folder", r.display()));
-        }
         if !r.exists() {
             eprintln!("note: {} does not exist yet; will scan it once it appears", r.display());
+        } else if !r.is_dir() {
+            return Err(format!("{} is not a folder", r.display()));
         }
     }
     let data = data.unwrap_or_else(default_data_dir);
@@ -92,16 +80,10 @@ fn parse_args() -> Result<Config, String> {
 }
 
 fn default_data_dir() -> PathBuf {
-    if let Ok(x) = std::env::var("XDG_DATA_HOME") {
-        return PathBuf::from(x).join("mplay3r-server");
-    }
-    if let Ok(h) = std::env::var("HOME") {
-        return PathBuf::from(h).join(".local/share/mplay3r-server");
-    }
-    if let Ok(a) = std::env::var("APPDATA") {
-        return PathBuf::from(a).join("mplay3r-server");
-    }
-    PathBuf::from("mplay3r-data")
+    [("XDG_DATA_HOME", "mplay3r-server"), ("HOME", ".local/share/mplay3r-server"), ("APPDATA", "mplay3r-server")]
+        .into_iter()
+        .find_map(|(var, dir)| Some(PathBuf::from(std::env::var_os(var)?).join(dir)))
+        .unwrap_or_else(|| "mplay3r-data".into())
 }
 
 fn main() {
@@ -126,7 +108,6 @@ fn main() {
         config.data.display()
     );
 
-    // Scan now, then every few minutes (or when a client asks).
     {
         let lib = lib.clone();
         let every = Duration::from_secs(config.rescan_minutes.max(1) * 60);
@@ -146,7 +127,7 @@ fn main() {
             .expect("analysis thread");
     }
 
-    if let Err(e) = http::serve(config.clone(), lib) {
+    if let Err(e) = http::serve(&config, &lib) {
         eprintln!("server stopped: {e}");
         std::process::exit(1);
     }

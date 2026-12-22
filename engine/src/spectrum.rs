@@ -1,6 +1,3 @@
-//! Turns the newest output samples into log-spaced band levels (0..1) for
-//! visualizers. Runs on request from JavaScript, never in the audio callback.
-
 use std::sync::Arc;
 
 use rustfft::num_complex::Complex;
@@ -9,7 +6,6 @@ use rustfft::{Fft, FftPlanner};
 pub const FFT_SIZE: usize = 2048;
 const MIN_HZ: f64 = 30.0;
 const MAX_HZ: f64 = 16_000.0;
-/// Levels below this many dB under full scale draw as zero.
 const FLOOR_DB: f64 = 70.0;
 
 pub struct Analyzer {
@@ -18,9 +14,7 @@ pub struct Analyzer {
     window_sum: f32,
     buf: Vec<Complex<f32>>,
     samples: Vec<f32>,
-    /// FFT scratch, reused between calls.
     scratch: Vec<Complex<f32>>,
-    /// Bin ranges per band for the last (rate, count) asked for.
     edges: Vec<(usize, usize)>,
     edges_key: (u32, usize),
 }
@@ -28,7 +22,6 @@ pub struct Analyzer {
 impl Analyzer {
     pub fn new() -> Self {
         let fft = FftPlanner::<f32>::new().plan_fft_forward(FFT_SIZE);
-        // Hann window.
         let window: Vec<f32> = (0..FFT_SIZE)
             .map(|i| 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / (FFT_SIZE - 1) as f32).cos())
             .collect();
@@ -41,7 +34,6 @@ impl Analyzer {
         }
     }
 
-    /// Scratch space for the caller to fill with the newest `FFT_SIZE` samples.
     pub fn samples_mut(&mut self) -> &mut Vec<f32> {
         &mut self.samples
     }
@@ -108,7 +100,6 @@ mod tests {
             .collect();
         let bands = a.bands(rate, 32);
         let loudest = bands.iter().enumerate().max_by(|x, y| x.1.total_cmp(y.1)).unwrap().0;
-        // 1 kHz on a 30 Hz..16 kHz log scale sits a little past the middle.
         let expected = ((hz as f64 / MIN_HZ).ln() / (MAX_HZ / MIN_HZ).ln() * 32.0) as usize;
         assert!(loudest.abs_diff(expected) <= 1, "loudest band {loudest}, expected {expected}");
         assert!(bands[loudest] > 0.8);

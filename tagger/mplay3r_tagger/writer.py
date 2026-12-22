@@ -1,7 +1,3 @@
-"""Save queue and undo journal. Each save is a session in <data>/backups/<id>/
-holding what the files looked like before (tags, cover, lyrics, paths), so any
-session can be rolled back. Audio is never copied: only metadata."""
-
 from __future__ import annotations
 
 import hashlib
@@ -134,18 +130,12 @@ class Journal:
                     lrc_new, lrc_old = Path(cur).with_suffix(".lrc"), Path(e["orig"]).with_suffix(".lrc")
                     if lrc_new.exists() and not lrc_old.exists():
                         shutil.move(str(lrc_new), str(lrc_old))
-                cover = _KEEP_SENTINEL
-                if e.get("cover_changed"):
-                    cover = (d / "covers" / e["cover_blob"]).read_bytes() if e.get("cover_blob") else None
-                lyr = _KEEP_SENTINEL
-                if e.get("lyrics_changed"):
-                    lyr = e.get("lyrics_before") or None
                 kwargs = {}
-                if cover is not _KEEP_SENTINEL:
-                    kwargs["cover"] = cover
+                if e.get("cover_changed"):
+                    kwargs["cover"] = (d / "covers" / e["cover_blob"]).read_bytes() if e.get("cover_blob") else None
                     kwargs["cover_mime"] = e.get("cover_mime") or "image/jpeg"
-                if lyr is not _KEEP_SENTINEL:
-                    kwargs["lyrics"] = lyr
+                if e.get("lyrics_changed"):
+                    kwargs["lyrics"] = e.get("lyrics_before") or None
                 keys = set(e.get("keys", FIELDS)) & e["tags_before"].keys()
                 if keys or kwargs:
                     write_changes(e["orig"], e["tags_before"], keys, **kwargs)
@@ -155,7 +145,7 @@ class Journal:
                 elif e.get("lrc_created") and lrc.exists():
                     lrc.unlink()
                 ok += 1
-            except Exception as ex:  # noqa: BLE001
+            except Exception as ex:
                 errors.append(f"{Path(e['orig']).name}: {ex}")
         for s in reversed(m.get("side", [])):
             try:
@@ -166,21 +156,17 @@ class Journal:
                     shutil.copy2(d / "files" / s["backup"], s["path"])
                 elif s["kind"] == "created" and Path(s["path"]).exists():
                     Path(s["path"]).unlink()
-            except Exception as ex:  # noqa: BLE001
+            except Exception as ex:
                 errors.append(f"{Path(s.get('path') or s.get('from')).name}: {ex}")
         for e in m["entries"]:
             if os.path.normcase(e["final"]) != os.path.normcase(e["orig"]):
-                _prune_empty(Path(e["final"]).parent, 2)   # Artist/Album folders a move created
+                _prune_empty(Path(e["final"]).parent, 2)
         m["rolled_back"] = True
         self._write(d, m)
         return ok, errors
 
 
-_KEEP_SENTINEL = object()
-
-
 def _prune_empty(folder: Path, stop_at: int = 1) -> None:
-    """Remove `folder` if empty, then up to stop_at-1 empty parents."""
     for _ in range(stop_at):
         try:
             if folder.is_dir() and not any(folder.iterdir()):
@@ -239,7 +225,7 @@ def run_job(job: Job, journal: Journal) -> None:
             finals[tj.path] = entry["final"]
             job.done += 1
             job.results.append({"path": tj.path, "final": entry["final"], "ok": True, "parts": tj.parts})
-        except Exception as ex:  # noqa: BLE001
+        except Exception as ex:
             job.failed += 1
             entry["error"] = str(ex)
             job.results.append({"path": tj.path, "final": tj.path, "ok": False, "error": str(ex)})
@@ -247,7 +233,6 @@ def run_job(job: Job, journal: Journal) -> None:
             m["entries"].append(entry)
         Journal._write(d, m)
 
-    # Folder-level side effects: cover.jpg handling and bringing extras along on a move.
     src = Path(job.folder)
     dest_dirs = {str(Path(f).parent) for f in finals.values()}
     if job.folder_cover_source and job.folder_cover_action != "keep" and len(dest_dirs) == 1:
@@ -355,7 +340,7 @@ class WriteQueue:
             self.on_change()
             try:
                 run_job(job, self.journal)
-            except Exception as ex:  # noqa: BLE001
+            except Exception as ex:
                 job.status = "error"
                 job.error = str(ex)
             self.on_done(job)

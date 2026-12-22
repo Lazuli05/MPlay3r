@@ -1,4 +1,3 @@
-"""Match a release against MPlay3r's local index and recently imported files."""
 import json
 import os
 from pathlib import Path
@@ -61,7 +60,6 @@ class LocalLibrary:
         self.recent.setdefault(album_key(release.artist, release.title), set()).update(map(Path, paths))
 
     def matches(self, release, settings):
-        """Read the files again. An index hit alone must never authorize a retag."""
         self.refresh()
         candidates = self.paths(release)
         folder = album_folder(release, settings)

@@ -1,8 +1,3 @@
-//! MuQ Player audio engine, loaded by Electron's main process.
-//!
-//! Decoding, gapless queueing and output run on a dedicated Rust thread and
-//! the device callback; JavaScript only sends commands and reads status.
-
 #![deny(clippy::all)]
 
 mod http;
@@ -21,6 +16,7 @@ use crate::player::{Cmd, Handle};
 use crate::spectrum::{Analyzer, FFT_SIZE};
 
 #[napi(object)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct TrackFormat {
     pub codec: String,
     pub sample_rate: u32,
@@ -29,6 +25,7 @@ pub struct TrackFormat {
 }
 
 #[napi(object)]
+#[derive(Clone)]
 pub struct OutputInfo {
     pub device: String,
     pub sample_rate: u32,
@@ -39,8 +36,8 @@ pub struct OutputInfo {
 }
 
 #[napi(object)]
+#[derive(Default)]
 pub struct EngineStatus {
-    /// "stopped" | "playing" | "paused"
     pub state: String,
     pub index: i32,
     pub path: Option<String>,
@@ -81,7 +78,6 @@ impl Engine {
         self.send(Cmd::SetQueue(paths, start_index as usize));
     }
 
-    /// Replaces the tracks after the one playing, without interrupting it.
     #[napi]
     pub fn set_upcoming(&self, paths: Vec<String>) {
         self.send(Cmd::SetUpcoming(paths));
@@ -140,74 +136,35 @@ impl Engine {
 
     #[napi]
     pub fn status(&self) -> EngineStatus {
+        let stopped = EngineStatus { state: "stopped".into(), index: -1, ..Default::default() };
         let Some(h) = &self.handle else {
-            return EngineStatus {
-                state: "stopped".into(),
-                index: -1,
-                path: None,
-                position_secs: 0.0,
-                duration_secs: 0.0,
-                volume: 0.0,
-                format: None,
-                output: None,
-                error: Some("Engine shut down".into()),
-            };
+            return EngineStatus { error: Some("Engine shut down".into()), ..stopped };
         };
         let shared = &h.shared;
-        let device = shared.device.lock().clone();
-        let error = shared.last_error.lock().clone();
+        let mut output = shared.device.lock().clone();
+        let base = EngineStatus { volume: shared.volume() as f64, error: shared.last_error.lock().clone(), ..stopped };
         let played = shared.played();
-        let rate = device.as_ref().map_or(0, |d| d.sample_rate);
         let tl = shared.timeline.lock();
-        let ended = tl.end_at.is_some_and(|end| played >= end);
-        let mark = if ended { None } else { tl.current(played) };
-
-        let state = match mark {
-            None => "stopped",
-            Some(_) if shared.paused.load(Ordering::Relaxed) => "paused",
-            Some(_) => "playing",
+        let Some(mark) = tl.audible(played) else {
+            return EngineStatus { output, ..base };
         };
-        let (index, path, position, duration, format) = match mark {
-            Some(m) => {
-                let elapsed = if rate > 0 { played.saturating_sub(m.at) as f64 / rate as f64 } else { 0.0 };
-                let mut pos = m.base_secs + elapsed;
-                if m.duration_secs > 0.0 {
-                    pos = pos.min(m.duration_secs);
-                }
-                (m.index as i32, Some(m.path.clone()), pos, m.duration_secs, Some(m.format.clone()))
-            }
-            None => (-1, None, 0.0, 0.0, None),
-        };
-        drop(tl);
-
-        let output = device.map(|d| OutputInfo {
-            resampling: format.as_ref().is_some_and(|f| f.sample_rate != d.sample_rate),
-            device: d.device,
-            sample_rate: d.sample_rate,
-            channels: d.channels,
-            sample_format: d.sample_format,
-            exclusive: d.exclusive,
-        });
-
+        if let Some(o) = &mut output {
+            o.resampling = mark.format.sample_rate != o.sample_rate;
+        }
+        let position = mark.position(played, output.as_ref().map_or(0, |o| o.sample_rate));
+        let paused = shared.paused.load(Ordering::Relaxed);
         EngineStatus {
-            state: state.into(),
-            index,
-            path,
-            position_secs: position,
-            duration_secs: duration,
-            volume: shared.volume() as f64,
-            format: format.map(|f| TrackFormat {
-                codec: f.codec,
-                sample_rate: f.sample_rate,
-                channels: f.channels,
-                bits_per_sample: f.bits_per_sample,
-            }),
+            state: if paused { "paused" } else { "playing" }.into(),
+            index: mark.index as i32,
+            path: Some(mark.path.clone()),
+            position_secs: if mark.duration_secs > 0.0 { position.min(mark.duration_secs) } else { position },
+            duration_secs: mark.duration_secs,
+            format: Some(mark.format.clone()),
             output,
-            error,
+            ..base
         }
     }
 
-    /// Band levels 0..1, low to high frequency, of what is playing now.
     #[napi]
     pub fn spectrum(&self, bands: u32) -> Vec<f64> {
         let Some(h) = &self.handle else { return vec![0.0; bands as usize] };
@@ -217,7 +174,6 @@ impl Engine {
         analyzer.bands(rate, bands as usize)
     }
 
-    /// Stops playback and closes the device. The object is unusable afterwards.
     #[napi]
     pub fn shutdown(&mut self) {
         if let Some(mut h) = self.handle.take() {

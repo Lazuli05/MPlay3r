@@ -1,18 +1,16 @@
-"""Local HTTP server for the UI's own files, cached cover images, embedded covers
-and audio previews. Bound to 127.0.0.1; media URLs need the session token."""
-
 from __future__ import annotations
 
 import json
 import mimetypes
 import os
 import queue
+import re
 import secrets
 import threading
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from .tags import extract_cover
 
@@ -23,9 +21,6 @@ AUDIO_MIME = {".mp3": "audio/mpeg", ".flac": "audio/flac", ".m4a": "audio/mp4", 
 
 
 class MediaServer:
-    """Also carries the UI's API: POST /m/api/<method> with a JSON list of
-    arguments, and Server-Sent Events on /m/events for pushes."""
-
     def __init__(self, covers, token: str | None = None):
         self.covers = covers
         self.token = token or os.environ.get("MPLAY3R_TAGGER_TOKEN") or secrets.token_urlsafe(16)
@@ -56,7 +51,7 @@ class MediaServer:
                     return self._send(404)
                 try:
                     result = {"ok": True, "result": fn(*args)}
-                except Exception as e:  # noqa: BLE001
+                except Exception as e:
                     traceback.print_exc()
                     result = {"ok": False, "error": str(e) or type(e).__name__}
                 body = json.dumps(result, default=lambda o: getattr(o, "__dict__", str(o))).encode()
@@ -142,15 +137,12 @@ class MediaServer:
         return f"/m/cover?id={cid}&t={self.token}"
 
     def embedded_url(self, path: str, stamp: float = 0) -> str:
-        from urllib.parse import quote
         return f"/m/embedded?p={quote(path)}&s={stamp}&t={self.token}"
 
     def image_url(self, path: str) -> str:
-        from urllib.parse import quote
         return f"/m/image?p={quote(path)}&t={self.token}"
 
     def audio_url(self, path: str) -> str:
-        from urllib.parse import quote
         return f"/m/audio?p={quote(path)}&t={self.token}"
 
     def media(self, h, kind: str, q):
@@ -172,12 +164,14 @@ class MediaServer:
         if kind == "audio":
             size = os.path.getsize(p)
             ctype = AUDIO_MIME.get(Path(p).suffix.lower(), "application/octet-stream")
-            rng = h.headers.get("Range")
+            rng = re.fullmatch(r"bytes=(?:(\d+)-(\d*)|-(\d+))", h.headers.get("Range") or "")
             start, end = 0, size - 1
-            if rng and rng.startswith("bytes="):
-                a, _, b = rng[6:].partition("-")
-                start = int(a) if a else 0
-                end = min(int(b), size - 1) if b else size - 1
+            if rng:
+                first, last, suffix = rng.groups()
+                start = int(first) if first else max(0, size - int(suffix))
+                end = min(int(last), end) if last else end
+                if start > end:
+                    return h._send(416, extra={"Content-Range": f"bytes */{size}"})
             length = end - start + 1
             h.send_response(206 if rng else 200)
             h.send_header("Content-Type", ctype)

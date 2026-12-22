@@ -20,10 +20,6 @@ import com.getcapacitor.annotation.PermissionCallback;
 
 import org.json.JSONObject;
 
-/**
- * Lists the music stored on the phone, from Android's media index (so no
- * folder walking or tag parsing is needed here).
- */
 @CapacitorPlugin(
     name = "MLibrary",
     permissions = {
@@ -106,7 +102,6 @@ public class LibraryPlugin extends Plugin {
                     if (name == null) continue;
                     if (folder == null) folder = "";
                     if (!q) {
-                        // Older Android: DATA is the full path; keep what's under the storage root.
                         int i = folder.lastIndexOf('/');
                         folder = i >= 0 ? folder.substring(0, i + 1) : "";
                         folder = folder.replaceFirst("^/storage/[^/]+/(\\d+/)?", "");

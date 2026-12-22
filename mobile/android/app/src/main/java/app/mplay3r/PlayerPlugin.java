@@ -33,11 +33,6 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * The phone's playback engine, as the UI sees it. Mirrors the desktop
- * engine's commands (setQueue, setUpcoming, play, next, seek...) and pushes
- * "status" and "spectrum" events shaped like the desktop's.
- */
 @OptIn(markerClass = UnstableApi.class)
 @CapacitorPlugin(name = "MPlayer")
 public class PlayerPlugin extends Plugin {
@@ -77,47 +72,45 @@ public class PlayerPlugin extends Plugin {
         }
     };
 
+    private final Player.Listener listener = new Player.Listener() {
+        @Override
+        public void onEvents(@NonNull Player p, @NonNull Player.Events events) {
+            main.removeCallbacks(statusTick);
+            main.post(statusTick);
+            if (events.contains(Player.EVENT_IS_PLAYING_CHANGED) && p.isPlaying()) startSpectrum();
+        }
+
+        @Override
+        public void onMediaItemTransition(MediaItem item, int reason) {
+            error = null;
+        }
+
+        @Override
+        public void onPlayerError(@NonNull PlaybackException e) {
+            error = e.getMessage() != null ? e.getMessage() : e.getErrorCodeName();
+            if (player.hasNextMediaItem()) {
+                player.seekToNextMediaItem();
+                player.prepare();
+                player.play();
+            }
+            pushStatus();
+        }
+    };
+
     @Override
     public void load() {
         player = PlayerHolder.get(getContext());
-        player.addListener(new Player.Listener() {
-            @Override
-            public void onEvents(@NonNull Player p, @NonNull Player.Events events) {
-                main.removeCallbacks(statusTick);
-                main.post(statusTick);
-                if (events.contains(Player.EVENT_IS_PLAYING_CHANGED) && p.isPlaying()) startSpectrum();
-            }
-
-            @Override
-            public void onMediaItemTransition(MediaItem item, int reason) {
-                error = null;
-            }
-
-            @Override
-            public void onPlayerError(@NonNull PlaybackException e) {
-                error = e.getMessage() != null ? e.getMessage() : e.getErrorCodeName();
-                // Like the desktop engine: skip a track that can't be played.
-                if (player.hasNextMediaItem()) {
-                    player.seekToNextMediaItem();
-                    player.prepare();
-                    player.play();
-                }
-                pushStatus();
-            }
-        });
-        // Binding the session service keeps playback alive in the background
-        // and shows the media notification while playing.
+        player.addListener(listener);
         SessionToken token = new SessionToken(getContext(), new ComponentName(getContext(), PlaybackService.class));
         controller = new MediaController.Builder(getContext(), token).buildAsync();
     }
 
     @Override
     protected void handleOnDestroy() {
+        player.removeListener(listener);
         main.removeCallbacksAndMessages(null);
         if (controller != null) MediaController.releaseFuture(controller);
     }
-
-    // ---- queue ----
 
     private List<MediaItem> items(PluginCall call) throws JSONException {
         JSArray arr = call.getArray("items", new JSArray());
@@ -137,6 +130,18 @@ public class PlayerPlugin extends Plugin {
                     .build());
         }
         return out;
+    }
+
+    private void run(PluginCall call, Runnable action) {
+        main.post(() -> {
+            action.run();
+            call.resolve();
+        });
+    }
+
+    private void halt() {
+        player.pause();
+        player.stop();
     }
 
     @PluginMethod
@@ -160,7 +165,6 @@ public class PlayerPlugin extends Plugin {
         });
     }
 
-    /** Replaces everything after the current track, without interrupting it. */
     @PluginMethod
     public void setUpcoming(PluginCall call) {
         main.post(() -> {
@@ -169,13 +173,12 @@ public class PlayerPlugin extends Plugin {
                 if (player.getMediaItemCount() == 0 || player.getPlaybackState() == Player.STATE_ENDED) {
                     player.setMediaItems(list, 0, 0);
                     player.prepare();
-                    call.resolve();
-                    return;
+                } else {
+                    int next = player.getCurrentMediaItemIndex() + 1;
+                    int count = player.getMediaItemCount();
+                    if (next < count) player.removeMediaItems(next, count);
+                    player.addMediaItems(list);
                 }
-                int cur = player.getCurrentMediaItemIndex();
-                int count = player.getMediaItemCount();
-                if (cur + 1 < count) player.removeMediaItems(cur + 1, count);
-                player.addMediaItems(list);
                 call.resolve();
             } catch (JSONException e) {
                 call.reject("bad queue: " + e.getMessage());
@@ -183,96 +186,88 @@ public class PlayerPlugin extends Plugin {
         });
     }
 
-    // ---- transport ----
-
     private void restartIfEnded() {
-        if (player.getPlaybackState() == Player.STATE_ENDED || player.getPlaybackState() == Player.STATE_IDLE) {
-            if (player.getMediaItemCount() == 0) return;
-            if (player.getPlaybackState() == Player.STATE_ENDED) player.seekTo(player.getCurrentMediaItemIndex(), 0);
-            player.prepare();
-        }
+        int state = player.getPlaybackState();
+        if (player.getMediaItemCount() == 0 || (state != Player.STATE_ENDED && state != Player.STATE_IDLE)) return;
+        if (state == Player.STATE_ENDED) player.seekTo(player.getCurrentMediaItemIndex(), 0);
+        player.prepare();
     }
 
     @PluginMethod
     public void play(PluginCall call) {
-        main.post(() -> { restartIfEnded(); player.play(); call.resolve(); });
+        run(call, () -> { restartIfEnded(); player.play(); });
     }
 
     @PluginMethod
     public void pause(PluginCall call) {
-        main.post(() -> { player.pause(); call.resolve(); });
+        run(call, player::pause);
     }
 
     @PluginMethod
     public void toggle(PluginCall call) {
-        main.post(() -> {
+        run(call, () -> {
             if (player.isPlaying() || (player.getPlayWhenReady() && player.getPlaybackState() == Player.STATE_BUFFERING)) {
                 player.pause();
             } else {
                 restartIfEnded();
                 player.play();
             }
-            call.resolve();
         });
     }
 
     @PluginMethod
     public void stop(PluginCall call) {
-        main.post(() -> { player.pause(); player.stop(); call.resolve(); pushStatus(); });
+        run(call, () -> { halt(); pushStatus(); });
     }
 
     @PluginMethod
     public void next(PluginCall call) {
-        main.post(() -> {
+        run(call, () -> {
             if (player.hasNextMediaItem()) player.seekToNextMediaItem();
-            else { player.pause(); player.stop(); }
-            call.resolve();
+            else halt();
         });
     }
 
     @PluginMethod
     public void previous(PluginCall call) {
-        main.post(() -> {
+        run(call, () -> {
             int i = player.getCurrentMediaItemIndex();
             if (player.getCurrentPosition() / 1000.0 > RESTART_THRESHOLD_SECS || i == 0) player.seekTo(0);
             else player.seekTo(i - 1, 0);
             restartIfEnded();
-            call.resolve();
         });
     }
 
     @PluginMethod
     public void jump(PluginCall call) {
         int index = call.getInt("index", 0);
-        main.post(() -> {
+        run(call, () -> {
             if (index >= 0 && index < player.getMediaItemCount()) {
                 player.seekTo(index, 0);
                 if (player.getPlaybackState() == Player.STATE_IDLE || player.getPlaybackState() == Player.STATE_ENDED) player.prepare();
                 player.play();
             }
-            call.resolve();
         });
     }
 
     @PluginMethod
     public void seek(PluginCall call) {
         double secs = call.getDouble("seconds", 0.0);
-        main.post(() -> { player.seekTo((long) (Math.max(0, secs) * 1000)); call.resolve(); });
+        run(call, () -> player.seekTo((long) (Math.max(0, secs) * 1000)));
     }
 
     @PluginMethod
     public void setVolume(PluginCall call) {
         double v = call.getDouble("volume", 1.0);
-        main.post(() -> { player.setVolume((float) Math.max(0, Math.min(1, v))); call.resolve(); });
+        run(call, () -> player.setVolume((float) Math.max(0, Math.min(1, v))));
     }
 
     @PluginMethod
     public void setSpectrum(PluginCall call) {
         boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
-        main.post(() -> {
+        run(call, () -> {
             spectrumOn = on;
-            if (on) startSpectrum();
-            call.resolve();
+            startSpectrum();
         });
     }
 
@@ -280,8 +275,6 @@ public class PlayerPlugin extends Plugin {
         main.removeCallbacks(spectrumTick);
         if (spectrumOn) main.post(spectrumTick);
     }
-
-    // ---- status ----
 
     @PluginMethod
     public void status(PluginCall call) {

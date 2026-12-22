@@ -1,11 +1,9 @@
-"""Reading and writing tags with mutagen across MP3/AIFF/WAV (ID3), FLAC/Ogg/Opus
-(Vorbis comments), M4A (MP4 atoms) and WavPack/APE (APEv2)."""
-
 from __future__ import annotations
 
 import base64
 import io
 import os
+import re
 import shutil
 import subprocess
 import zlib
@@ -29,7 +27,6 @@ FORMAT_NAMES = {".mp3": "MP3", ".flac": "FLAC", ".m4a": "M4A", ".mp4": "M4A", ".
 
 MB_UFID = "http://musicbrainz.org"
 
-# Vorbis comment keys (lowercase; mutagen is case-insensitive)
 VORBIS = {
     "bitrate": ["bitrate"],
     "title": ["title"], "artist": ["artist"], "album": ["album"], "albumArtist": ["albumartist", "album artist"],
@@ -67,11 +64,7 @@ def is_audio(path: Path) -> bool:
 
 
 def is_synced_lyrics(text: str) -> bool:
-    for line in (text or "").splitlines():
-        s = line.strip()
-        if len(s) >= 7 and s[0] == "[" and s[1:3].isdigit() and s[3] == ":" and s[4:6].isdigit():
-            return True
-    return False
+    return bool(re.search(r"^\s*\[\d\d:\d\d.", text or "", re.M))
 
 
 def image_size(data: bytes) -> tuple[int, int]:
@@ -96,12 +89,8 @@ def _split_num(s: str) -> tuple[str, str]:
 
 
 def _num_prefix(s: str) -> int | None:
-    d = ""
-    for c in (s or "").strip():
-        if not c.isdigit():
-            break
-        d += c
-    return int(d) if d else None
+    m = re.match(r"\s*(\d+)", s or "")
+    return int(m[1]) if m else None
 
 
 def _join_genres(values) -> str:
@@ -122,29 +111,30 @@ class _Read:
         self.cover_mime = ""
         self.lyrics = ""
 
+    def set_cover(self, pics) -> None:
+        pic = next((p for p in pics if p.type == 3), pics[0] if pics else None)
+        if pic:
+            self.cover, self.cover_mime = pic.data, pic.mime or "image/jpeg"
+
+
+def _pair(values: dict[str, str], base: str) -> str:
+    n, total = (values.get(base) or "").strip(), (values.get(base + "Total") or "").strip()
+    return f"{n}/{total}" if n and total else n
+
 
 def _read_id3(id3: ID3, r: _Read) -> None:
     t = r.tags
+
+    def text(*ids: str) -> str:
+        return next((str(f.text[0]) for f in map(id3.get, ids) if f and f.text), "")
+
     for key, cls in ID3_TEXT.items():
         frame = id3.get(cls.__name__)
         if frame and frame.text:
             t[key] = _join_genres(frame.text) if key == "genre" else str(frame.text[0]).strip()
-    trck = id3.get("TRCK")
-    if trck and trck.text:
-        t["track"], t["trackTotal"] = _split_num(str(trck.text[0]))
-    tpos = id3.get("TPOS")
-    if tpos and tpos.text:
-        t["disc"], t["discTotal"] = _split_num(str(tpos.text[0]))
-    for fid in ("TDRC", "TYER", "TDRL"):
-        f = id3.get(fid)
-        if f and f.text:
-            t["year"] = _year(str(f.text[0]))
-            break
-    for fid in ("TDOR", "TORY"):
-        f = id3.get(fid)
-        if f and f.text:
-            t["originalYear"] = _year(str(f.text[0]))
-            break
+    t["track"], t["trackTotal"] = _split_num(text("TRCK"))
+    t["disc"], t["discTotal"] = _split_num(text("TPOS"))
+    t["year"], t["originalYear"] = _year(text("TDRC", "TYER", "TDRL")), _year(text("TDOR", "TORY"))
     for frame in id3.getall("COMM"):
         if frame.text and frame.desc in ("", "Comment") and str(frame.text[0]).strip():
             t["comment"] = str(frame.text[0]).strip()
@@ -167,14 +157,8 @@ def _read_id3(id3: ID3, r: _Read) -> None:
             t["label"] = val
         elif desc == "bitrate":
             t["bitrate"] = val
-    for frame in id3.getall("USLT"):
-        if frame.text:
-            r.lyrics = frame.text
-            break
-    pics = id3.getall("APIC")
-    pic = next((p for p in pics if p.type == 3), pics[0] if pics else None)
-    if pic:
-        r.cover, r.cover_mime = pic.data, pic.mime or "image/jpeg"
+    r.lyrics = next((frame.text for frame in id3.getall("USLT") if frame.text), "")
+    r.set_cover(id3.getall("APIC"))
 
 
 def _read_vorbis(tags, r: _Read, pictures=None) -> None:
@@ -202,9 +186,7 @@ def _read_vorbis(tags, r: _Read, pictures=None) -> None:
                 pics.append(Picture(base64.b64decode(b64)))
             except Exception:
                 pass
-    pic = next((p for p in pics if p.type == 3), pics[0] if pics else None)
-    if pic:
-        r.cover, r.cover_mime = pic.data, pic.mime or "image/jpeg"
+    r.set_cover(pics)
 
 
 def _read_mp4(tags, r: _Read) -> None:
@@ -215,12 +197,9 @@ def _read_mp4(tags, r: _Read) -> None:
         if atom in tags and tags[atom]:
             t[key] = _join_genres(tags[atom]) if key == "genre" else str(tags[atom][0]).strip()
     t["year"] = _year(t["year"])
-    if "trkn" in tags and tags["trkn"]:
-        n, tot = tags["trkn"][0]
-        t["track"], t["trackTotal"] = (str(n) if n else ""), (str(tot) if tot else "")
-    if "disk" in tags and tags["disk"]:
-        n, tot = tags["disk"][0]
-        t["disc"], t["discTotal"] = (str(n) if n else ""), (str(tot) if tot else "")
+    for atom, base in (("trkn", "track"), ("disk", "disc")):
+        if atom in tags and tags[atom]:
+            t[base], t[base + "Total"] = (str(n) if n else "" for n in tags[atom][0])
     if "tmpo" in tags and tags["tmpo"]:
         t["bpm"] = str(tags["tmpo"][0])
     for key, name in MP4_FREEFORM.items():
@@ -245,10 +224,9 @@ def _read_ape(tags, r: _Read) -> None:
         v = lower.get(name.lower())
         if v is not None and not isinstance(v, APEBinaryValue):
             t[key] = _join_genres(list(v)) if key == "genre" else str(v).strip()
-    if lower.get("track"):
-        t["track"], t["trackTotal"] = _split_num(str(lower["track"]))
-    if lower.get("disc"):
-        t["disc"], t["discTotal"] = _split_num(str(lower["disc"]))
+    for base in ("track", "disc"):
+        if lower.get(base):
+            t[base], t[base + "Total"] = _split_num(str(lower[base]))
     t["year"] = _year(t["year"])
     if lower.get("lyrics"):
         r.lyrics = str(lower["lyrics"])
@@ -261,7 +239,6 @@ def _read_ape(tags, r: _Read) -> None:
 
 
 def _open(path: str):
-    # Avoid importing every optional decoder lazily from the frozen executable.
     ext = Path(path).suffix.lower()
     if ext in (".mp3", ".flac"):
         with open(path, "rb") as stream:
@@ -273,8 +250,20 @@ def _open(path: str):
     return mutagen.File(path)
 
 
+def _read_tags(f, r: _Read) -> None:
+    if isinstance(f, MP4):
+        _read_mp4(f.tags, r)
+    elif isinstance(f, FLAC):
+        _read_vorbis(f.tags, r, f.pictures)
+    elif isinstance(f, APEv2File):
+        _read_ape(f.tags, r)
+    elif isinstance(f.tags, ID3):
+        _read_id3(f.tags, r)
+    elif f.tags is not None:
+        _read_vorbis(f.tags, r)
+
+
 def _flac_payload(path: Path, size: int) -> int:
-    """Skip metadata blocks without copying pictures or serializing tags."""
     try:
         with path.open("rb") as stream:
             if stream.read(4) != b"fLaC":
@@ -292,7 +281,6 @@ def _flac_payload(path: Path, size: int) -> int:
 
 
 def _packet_info(path: Path) -> tuple[float, int]:
-    """Measure audio packets when no sample count is available. Never count artwork."""
     probe = shutil.which("ffprobe", path=os.environ.get("PATH", ""))
     if not probe:
         return 0.0, 0
@@ -343,7 +331,7 @@ def read_track(path: Path) -> Track:
         f = _open(str(p))
         if f is None:
             raise ValueError("Unrecognised audio format")
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         track.error = ("The Tagger could not load its reader. Restart Tagger and rescan."
                        if isinstance(e, zlib.error) else f"Failed to read audio: {e}")
         track.include = False
@@ -352,7 +340,6 @@ def read_track(path: Path) -> Track:
     if info is not None:
         track.duration = float(getattr(info, "length", 0) or 0)
         br = int(getattr(info, "bitrate", 0) or 0)
-        # Mutagen always reports bits/sec, including very low bitrate FLAC.
         track.bitrate = max(1, round(br / 1000)) if br > 0 else 0
         track.sample_rate = int(getattr(info, "sample_rate", 0) or 0)
         bps = getattr(info, "bits_per_sample", None)
@@ -377,17 +364,8 @@ def read_track(path: Path) -> Track:
         track.recovered_bitrate = br <= 0 and track.bitrate > 0
     r = _Read()
     try:
-        if isinstance(f, MP4):
-            _read_mp4(f.tags, r)
-        elif isinstance(f, FLAC):
-            _read_vorbis(f.tags, r, f.pictures)
-        elif isinstance(f, APEv2File) or ext in (".wv", ".ape"):
-            _read_ape(f.tags, r)
-        elif isinstance(f.tags, ID3):
-            _read_id3(f.tags, r)
-        elif f.tags is not None:
-            _read_vorbis(f.tags, r)
-    except Exception as e:  # noqa: BLE001
+        _read_tags(f, r)
+    except Exception as e:
         track.error = f"Failed to read tags: {e}"
     track.current = r.tags
     if not track.bitrate and not track.error and track.current["bitrate"].isdigit():
@@ -414,7 +392,6 @@ def read_track(path: Path) -> Track:
 
 
 def read_snapshot(path: str) -> tuple[dict[str, str], bytes | None, str, str]:
-    """Current tags, cover bytes, cover mime and embedded lyrics: what undo needs."""
     t = read_track(Path(path))
     cover, mime = extract_cover(path)
     return t.current, cover, mime, t.embedded_lyrics
@@ -424,30 +401,18 @@ def extract_cover(path: str) -> tuple[bytes | None, str]:
     r = _Read()
     try:
         f = _open(path)
-        if isinstance(f, MP4):
-            _read_mp4(f.tags, r)
-        elif isinstance(f, FLAC):
-            _read_vorbis(f.tags, r, f.pictures)
-        elif isinstance(f, APEv2File):
-            _read_ape(f.tags, r)
-        elif f is not None and isinstance(f.tags, ID3):
-            _read_id3(f.tags, r)
-        elif f is not None and f.tags is not None:
-            _read_vorbis(f.tags, r)
+        if f is not None:
+            _read_tags(f, r)
     except Exception:
         return None, ""
     return r.cover, r.cover_mime
 
-
-# ---------------------------------------------------------------- writing
 
 _KEEP = object()
 
 
 def write_changes(path: str, values: dict[str, str], keys: set[str], cover: bytes | None | object = _KEEP,
                   cover_mime: str = "image/jpeg", lyrics: str | None | object = _KEEP) -> None:
-    """Write the given keys of `values` (empty string removes the field), and
-    optionally replace (bytes) or remove (None) the front cover and lyrics."""
     f = _open(path)
     if f is None:
         raise ValueError("Unrecognised audio format")
@@ -478,16 +443,12 @@ def _write_id3(path, f, values, keys, cover, cover_mime, lyrics) -> None:
             id3.delall(cls.__name__)
             if val:
                 id3.add(cls(encoding=3, text=[val]))
-        elif key in ("track", "trackTotal"):
-            n, tot = (v.get("track") or "").strip(), (v.get("trackTotal") or "").strip()
-            id3.delall("TRCK")
-            if n:
-                id3.add(TRCK(encoding=3, text=[f"{n}/{tot}" if tot else n]))
-        elif key in ("disc", "discTotal"):
-            n, tot = (v.get("disc") or "").strip(), (v.get("discTotal") or "").strip()
-            id3.delall("TPOS")
-            if n:
-                id3.add(TPOS(encoding=3, text=[f"{n}/{tot}" if tot else n]))
+        elif key in ("track", "trackTotal", "disc", "discTotal"):
+            cls = TRCK if key.startswith("track") else TPOS
+            number = _pair(v, key.removesuffix("Total"))
+            id3.delall(cls.__name__)
+            if number:
+                id3.add(cls(encoding=3, text=[number]))
         elif key == "year":
             for fid in ("TDRC", "TYER", "TDAT", "TDRL"):
                 id3.delall(fid)
@@ -595,7 +556,7 @@ def _write_mp4(f, values, keys, cover, cover_mime, lyrics) -> None:
             if val:
                 tags[atom] = [_year(val) if key == "year" else val]
         elif key in ("track", "trackTotal", "disc", "discTotal"):
-            base = "track" if key.startswith("track") else "disc"
+            base = key.removesuffix("Total")
             atom = "trkn" if base == "track" else "disk"
             n, tot = _num_prefix(values.get(base, "")), _num_prefix(values.get(base + "Total", ""))
             tags.pop(atom, None)
@@ -644,12 +605,10 @@ def _write_ape(f, values, keys, cover, cover_mime, lyrics) -> None:
             if val:
                 tags[APE_KEYS[key]] = val
         elif key in ("track", "trackTotal", "disc", "discTotal"):
-            base = "track" if key.startswith("track") else "disc"
-            name = "Track" if base == "track" else "Disc"
-            n, tot = (values.get(base) or "").strip(), (values.get(base + "Total") or "").strip()
-            drop(name)
-            if n:
-                tags[name] = f"{n}/{tot}" if tot else n
+            base = key.removesuffix("Total")
+            drop(base)
+            if _pair(values, base):
+                tags[base.title()] = _pair(values, base)
     if cover is not _KEEP:
         drop("Cover Art (Front)")
         if cover:
@@ -688,7 +647,6 @@ def find_local_cover(folder: Path) -> str | None:
 
 
 def discover(inputs: list[str]) -> dict[str, list[str]]:
-    """Group the audio files under the given files/folders by directory."""
     seen: set[str] = set()
     by_folder: dict[str, list[str]] = {}
 

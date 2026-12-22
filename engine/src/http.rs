@@ -1,7 +1,3 @@
-//! Plays a track from an MPlay3r library server: a seekable byte source over
-//! HTTP range requests. Reading streams one long response; a seek drops it and
-//! asks again from the new position.
-
 use std::io::{self, Read, Seek, SeekFrom};
 use std::time::Duration;
 
@@ -32,7 +28,6 @@ impl HttpSource {
         Ok(s)
     }
 
-    /// Starts reading the body from `from`.
     fn request(&mut self, from: u64) -> io::Result<()> {
         let resp = self
             .agent
@@ -44,7 +39,6 @@ impl HttpSource {
         let header = |name: &str| resp.headers().get(name).and_then(|v| v.to_str().ok()).map(str::to_string);
         if status == 206 {
             self.ranges = true;
-            // "bytes a-b/len"
             if let Some(total) = header("content-range").and_then(|v| v.rsplit('/').next().and_then(|n| n.parse().ok())) {
                 self.len = Some(total);
             }
@@ -69,7 +63,6 @@ impl Read for HttpSource {
         }
         let n = match self.body.as_mut().unwrap().read(buf) {
             Ok(n) => n,
-            // A dropped connection: try once more from where it stopped.
             Err(_) => {
                 self.request(self.pos)?;
                 self.body.as_mut().unwrap().read(buf)?
@@ -94,7 +87,6 @@ impl Seek for HttpSource {
         if target == self.pos {
             return Ok(target);
         }
-        // A short hop forward: read through it rather than make a new request.
         if target > self.pos && target - self.pos < 64 * 1024 && self.body.is_some() {
             let mut skip = target - self.pos;
             let mut scratch = [0u8; 8192];
@@ -125,13 +117,11 @@ impl MediaSource for HttpSource {
 
 #[cfg(test)]
 mod tests {
-    /// Needs a running server: MPLAY3R_TEST_URL=http://127.0.0.1:8723/api/stream?p=...&k=... cargo test -- --ignored
     #[test]
     #[ignore]
     fn plays_and_seeks_over_http() {
         let url = std::env::var("MPLAY3R_TEST_URL").expect("MPLAY3R_TEST_URL");
         let mut src = crate::source::Track::open(&url, 48_000, 2).expect("open");
-        // The first chunks can be empty while the resampler fills up.
         let decode_some = |src: &mut crate::source::Track| {
             let mut out = Vec::new();
             for _ in 0..20 {

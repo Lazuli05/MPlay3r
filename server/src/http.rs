@@ -1,19 +1,5 @@
-//! The HTTP API. Everything is GET except /api/rescan, and every answer
-//! allows any origin, since the phone app's pages come from its own origin.
-//!
-//!   GET  /api/info              name, id, counts, scan and analysis progress
-//!   GET  /api/tracks            every track's tags ("?since=<revision>" answers 304 if unchanged)
-//!   GET  /api/features          DJ features of analysed tracks
-//!   GET  /api/lyrics?p=<path>   { lrc, lyrics } from a sidecar .lrc and the tags
-//!   GET  /api/cover?p=<path>&s=<px>   album cover JPEG
-//!   GET  /api/stream?p=<path>   the audio file, with Range support
-//!   POST /api/rescan            scan the folders again now
-//!
-//! With a key set, each request needs it as "?k=<key>" or an "X-MPlay3r-Key" header.
-
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
-use std::sync::Arc;
 
 use serde::Serialize;
 use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
@@ -23,33 +9,28 @@ use crate::Config;
 
 const WORKERS: usize = 8;
 
-pub fn serve(config: Arc<Config>, lib: Arc<Library>) -> Result<(), String> {
+pub fn serve(config: &Config, lib: &Library) -> Result<(), String> {
     let addr = format!("{}:{}", config.bind, config.port);
-    let server = Arc::new(Server::http(&addr).map_err(|e| format!("cannot listen on {addr}: {e}"))?);
+    let server = Server::http(&addr).map_err(|e| format!("cannot listen on {addr}: {e}"))?;
     println!("listening on http://{addr}  (add http://<this machine's IP>:{} in MPlay3r)", config.port);
     if config.key.is_none() {
         println!("no --key set: anyone on this network can browse and play the library");
     }
 
-    let mut workers = Vec::new();
-    for _ in 0..WORKERS {
-        let server = server.clone();
-        let lib = lib.clone();
-        let config = config.clone();
-        workers.push(std::thread::spawn(move || {
-            for request in server.incoming_requests() {
-                handle(&config, &lib, request);
-            }
-        }));
-    }
-    for w in workers {
-        let _ = w.join();
-    }
+    std::thread::scope(|scope| {
+        for _ in 0..WORKERS {
+            scope.spawn(|| server.incoming_requests().for_each(|request| handle(config, lib, request)));
+        }
+    });
     Ok(())
 }
 
 fn header(name: &str, value: &str) -> Header {
     Header::from_bytes(name.as_bytes(), value.as_bytes()).expect("valid header")
+}
+
+fn request_header<'a>(request: &'a Request, name: &'static str) -> Option<&'a str> {
+    request.headers().iter().find(|h| h.field.equiv(name)).map(|h| h.value.as_str())
 }
 
 fn cors(mut r: Response<impl Read>) -> Response<impl Read> {
@@ -75,7 +56,6 @@ fn json(request: Request, body: Vec<u8>) {
     respond(request, r);
 }
 
-/// Splits "/api/x?a=1&b=2" into the path and decoded query pairs.
 fn parse_url(url: &str) -> (String, Vec<(String, String)>) {
     let (path, query) = url.split_once('?').unwrap_or((url, ""));
     let pairs = query
@@ -120,13 +100,7 @@ fn handle(config: &Config, lib: &Library, request: Request) {
     }
 
     if let Some(key) = &config.key {
-        let given = request
-            .headers()
-            .iter()
-            .find(|h| h.field.equiv("X-MPlay3r-Key"))
-            .map(|h| h.value.as_str().to_string())
-            .or_else(|| q("k").map(str::to_string));
-        if given.as_deref() != Some(key.as_str()) {
+        if request_header(&request, "X-MPlay3r-Key").or_else(|| q("k")) != Some(key.as_str()) {
             return text(request, 401, "wrong or missing key");
         }
     }
@@ -202,18 +176,10 @@ fn handle(config: &Config, lib: &Library, request: Request) {
                 None => text(request, 404, "no cover"),
             }
         }
-        (Method::Get, "/api/stream") => {
-            let Some(file) = q("p").and_then(|p| lib.file_for(p)) else {
-                return text(request, 404, "no such track");
-            };
-            stream(request, &file, false)
-        }
-        (Method::Head, "/api/stream") => {
-            let Some(file) = q("p").and_then(|p| lib.file_for(p)) else {
-                return text(request, 404, "no such track");
-            };
-            stream(request, &file, true)
-        }
+        (Method::Get | Method::Head, "/api/stream") => match q("p").and_then(|p| lib.file_for(p)) {
+            Some(file) => stream(request, &file),
+            None => text(request, 404, "no such track"),
+        },
         (Method::Post, "/api/rescan") => {
             lib.request_rescan();
             text(request, 202, "scanning")
@@ -227,8 +193,7 @@ fn mime(path: &std::path::Path) -> &'static str {
         "flac" => "audio/flac",
         "mp3" => "audio/mpeg",
         "m4a" | "alac" | "aac" => "audio/mp4",
-        "ogg" | "oga" => "audio/ogg",
-        "opus" => "audio/ogg",
+        "ogg" | "oga" | "opus" => "audio/ogg",
         "wav" => "audio/wav",
         "aif" | "aiff" => "audio/aiff",
         "mka" => "audio/x-matroska",
@@ -236,19 +201,12 @@ fn mime(path: &std::path::Path) -> &'static str {
     }
 }
 
-/// Sends the file, or the part asked for with a Range header.
-fn stream(request: Request, path: &std::path::Path, head_only: bool) {
+fn stream(request: Request, path: &std::path::Path) {
     let Ok(mut file) = File::open(path) else {
         return text(request, 404, "cannot open file");
     };
     let len = file.metadata().map(|m| m.len()).unwrap_or(0);
-    let range = request
-        .headers()
-        .iter()
-        .find(|h| h.field.equiv("Range"))
-        .and_then(|h| parse_range(h.value.as_str(), len));
-
-    let (status, start, end) = match range {
+    let (status, start, end) = match request_header(&request, "Range").and_then(|v| parse_range(v, len)) {
         Some((s, e)) => (206, s, e),
         None => (200, 0, len.saturating_sub(1)),
     };
@@ -265,7 +223,7 @@ fn stream(request: Request, path: &std::path::Path, head_only: bool) {
     if status == 206 {
         headers.push(header("Content-Range", &format!("bytes {start}-{end}/{len}")));
     }
-    if head_only {
+    if *request.method() == Method::Head {
         headers.push(header("Content-Length", &count.to_string()));
         let r = Response::new(StatusCode(status), headers, std::io::empty(), Some(0), None);
         return respond(request, r);
@@ -277,7 +235,6 @@ fn stream(request: Request, path: &std::path::Path, head_only: bool) {
     respond(request, r);
 }
 
-/// "bytes=a-b", "bytes=a-" or "bytes=-n" as inclusive (start, end).
 fn parse_range(value: &str, len: u64) -> Option<(u64, u64)> {
     let spec = value.trim().strip_prefix("bytes=")?.split(',').next()?.trim();
     let (a, b) = spec.split_once('-')?;
@@ -294,6 +251,7 @@ fn parse_range(value: &str, len: u64) -> Option<(u64, u64)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
 
     #[test]
     fn ranges() {

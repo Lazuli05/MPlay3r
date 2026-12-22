@@ -1,5 +1,3 @@
-"""Data model shared by the core, the write queue and the UI bridge."""
-
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
@@ -28,8 +26,8 @@ def empty_tags() -> dict[str, str]:
 @dataclass
 class CoverInfo:
     id: str
-    file_path: str          # normalised, embed-ready (<= 1200 px)
-    full_res_path: str      # original bytes, used for folder cover.jpg
+    file_path: str
+    full_res_path: str
     mime: str
     width: int
     height: int
@@ -81,7 +79,7 @@ class Track:
     embedded_lyrics_synced: bool = False
     proposed_lyrics: LyricsState | None = None
     use_lyrics: bool = False
-    target_path: str = ""       # where Save will put the file ("" = unchanged)
+    target_path: str = ""
     include: bool = True
     looks_remaster: bool = False
     remaster_mismatch: bool = False
@@ -89,14 +87,12 @@ class Track:
     hint_track: int | None = None
     hint_artist: str = ""
     hint_title: str = ""
-    release_index: int = -1     # index into the folder's release tracklist
+    release_index: int = -1
     error: str = ""
     last_result: str = ""
-    origin: str = ""            # "soulseek" for downloads
+    origin: str = ""
     saved_at: float = 0.0
     recovered_bitrate: bool = False
-    # What MusicBrainz says the file's own ISRC is: {"isrc", "title", "artist"}.
-    # Downloads sometimes carry another song's names over the right recording ID.
     identity: dict | None = None
 
     def effective(self) -> dict[str, str]:
@@ -181,7 +177,6 @@ class SongCandidate:
 
 @dataclass
 class Folder:
-    """A cluster of files from one directory (Picard's 'cluster')."""
     id: str
     folder: str
     name: str
@@ -196,7 +191,7 @@ class Folder:
     year: str = ""
     release: AlbumCandidate | None = None
     release_confidence: float = 0.0
-    status: str = "new"         # new | matching | matched | unmatched | saving | saved | error
+    status: str = "new"
     note: str = ""
     origin: str = ""
 

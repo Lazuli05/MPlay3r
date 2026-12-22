@@ -8,10 +8,6 @@ import androidx.media3.common.Player;
 import androidx.media3.session.MediaSession;
 import androidx.media3.session.MediaSessionService;
 
-/**
- * Keeps music playing with the app in the background, and gives the lock
- * screen, notification shade, headphones and Bluetooth their controls.
- */
 public class PlaybackService extends MediaSessionService {
     private MediaSession session;
 
@@ -29,7 +25,6 @@ public class PlaybackService extends MediaSessionService {
         return session;
     }
 
-    /** Swiping the app away stops the service only if nothing is playing. */
     @Override
     public void onTaskRemoved(@Nullable Intent rootIntent) {
         Player p = session != null ? session.getPlayer() : null;
@@ -42,7 +37,6 @@ public class PlaybackService extends MediaSessionService {
     @Override
     public void onDestroy() {
         if (session != null) {
-            // The player belongs to PlayerHolder and lives on with the app.
             session.release();
             session = null;
         }

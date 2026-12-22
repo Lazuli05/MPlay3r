@@ -8,18 +8,12 @@ import androidx.media3.exoplayer.audio.TeeAudioProcessor;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
-/**
- * Keeps the last second of decoded audio (mono) and turns the newest 2048
- * samples into log-spaced band levels 0..1, the same way the desktop engine
- * does (engine/src/spectrum.rs), so visualizers look alike on both.
- */
 @OptIn(markerClass = UnstableApi.class)
 public final class SpectrumTap implements TeeAudioProcessor.AudioBufferSink {
     static final int FFT_SIZE = 2048;
     private static final double MIN_HZ = 30.0;
     private static final double MAX_HZ = 16000.0;
     private static final double FLOOR_DB = 70.0;
-    /** Audio reaches the tee this long before it is heard (the output buffer). */
     private static final double LATENCY_SECS = 0.12;
 
     private final float[] ring = new float[1 << 18];
@@ -87,7 +81,6 @@ public final class SpectrumTap implements TeeAudioProcessor.AudioBufferSink {
         }
     }
 
-    /** Band levels 0..1 for what is being heard now. */
     public double[] bands(int count) {
         double[] out = new double[count];
         int rate;
@@ -124,7 +117,6 @@ public final class SpectrumTap implements TeeAudioProcessor.AudioBufferSink {
         return Math.max(lo, Math.min(hi, v));
     }
 
-    /** In-place iterative radix-2 FFT. */
     private static void fft(float[] re, float[] im) {
         int n = re.length;
         for (int i = 1, j = 0; i < n; i++) {

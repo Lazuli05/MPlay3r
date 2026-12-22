@@ -1,6 +1,3 @@
-"""Controller: owns the loaded clusters, runs lookups and Soulseek work in the
-background, and exposes everything to the web UI through pywebview's js_api."""
-
 from __future__ import annotations
 
 import json
@@ -21,6 +18,7 @@ from .local_library import LocalLibrary, album_folder
 from .models import FIELD_LABELS, FIELDS, AlbumCandidate, Folder, SongCandidate, Track, to_jsonable
 from .server import MediaServer
 from .soulseek import AlbumJob, Soulseek, parse_entry, split_query
+from .soulseek import _inside as _strictly_inside
 from .textmatch import sanitize_component
 from .tags import discover, read_track
 from .writer import Journal, WriteQueue, build_job, run_job
@@ -35,22 +33,19 @@ def old_download_dir() -> Path:
 
 
 def _inside(path: str, root: str) -> bool:
-    try:
-        return os.path.commonpath([os.path.normcase(os.path.abspath(path)),
-                                   os.path.normcase(os.path.abspath(root))]) == os.path.normcase(os.path.abspath(root))
-    except ValueError:
-        return False
+    return _same(path, root) or _strictly_inside(path, root)
+
+
+def _same(a: str, b: str) -> bool:
+    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
 
 
 def album_moves(files, dest: Path) -> list[tuple[str, Path]]:
-    """Where each finished file of an album goes inside dest. aioslsk saves flat and may add
-    " (1)" to names, so a track's .lrc takes the track's final name (the tagger then keeps
-    them together when it renames). Covers and lyrics never overwrite an existing file."""
     audio = [d for d in files if not getattr(d, "extra", False)]
     multi = len({d.path.rsplit("\\", 2)[-2] for d in audio if "\\" in d.path}) > 1
     out, taken, stem_of = [], set(), {}
 
-    def remote_key(d):      # same remote folder and name without extension
+    def remote_key(d):
         head, _, name = d.path.rpartition("\\")
         return head.lower(), name.rsplit(".", 1)[0].lower()
 
@@ -58,7 +53,7 @@ def album_moves(files, dest: Path) -> list[tuple[str, Path]]:
         if not d.local_path or not os.path.exists(d.local_path):
             continue
         fname = Path(d.local_path).name
-        if multi:       # CD1/CD2 files often share names: keep them apart
+        if multi:
             fname = f"{sanitize_component(d.path.rsplit(chr(92), 2)[-2])} - {fname}"
         if not getattr(d, "extra", False):
             stem_of[remote_key(d)] = Path(fname).stem
@@ -107,7 +102,6 @@ class Controller:
             threading.Thread(target=self._event_pump, name="events", daemon=True).start()
             threading.Thread(target=self._lookup_loop, name="lookup-worker", daemon=True).start()
 
-    # ------------------------------------------------------------ events
     def emit(self, kind: str, payload) -> None:
         if self.server:
             self.events.put((kind, payload))
@@ -118,7 +112,6 @@ class Controller:
             time.sleep(0.06)
             while not self.events.empty():
                 batch.append(self.events.get_nowait())
-            # coalesce: keep only the newest of each kind/id
             seen, out = set(), []
             for kind, payload in reversed(batch):
                 key = (kind, payload.get("id") if isinstance(payload, dict) and kind == "folder" else None)
@@ -132,7 +125,6 @@ class Controller:
     def toast(self, text: str, level: str = "info"):
         self.emit("toast", {"text": text, "level": level})
 
-    # ------------------------------------------------------------ views
     def cover_view(self, c):
         if not c:
             return None
@@ -183,6 +175,18 @@ class Controller:
         if self.server:
             self.emit("folder", self.folder_view(fp))
 
+    def refresh(self, folder_ids) -> None:
+        for fid in folder_ids:
+            planner.summarise(self.folders[fid], self.settings)
+            self.push(self.folders[fid])
+
+    @staticmethod
+    def relocate(fp: Folder) -> None:
+        dirs = {str(Path(t.path).parent) for t in fp.tracks}
+        if len(dirs) == 1:
+            fp.folder = dirs.pop()
+            fp.name = Path(fp.folder).name
+
     def find_track(self, tid: str) -> tuple[Folder, Track] | tuple[None, None]:
         with self.lock:
             for fp in self.folders.values():
@@ -191,12 +195,9 @@ class Controller:
                         return fp, t
         return None, None
 
-    # ------------------------------------------------------------ adding
     def add_paths(self, paths: list[str], origin: str = "", hints: dict[str, tuple[str, str]] | None = None,
                   auto: bool = False, album: bool = False) -> list[str]:
         groups = discover(paths)
-        # Drops and completed transfers can target the same folder concurrently.
-        # Serialize the check/read/merge without holding the UI lock during I/O.
         with self.scan_lock:
             return self._merge_scan(groups, origin, hints, auto, album)
 
@@ -205,12 +206,9 @@ class Controller:
         return self.settings.soulseek.download_dir or default_download_dir()
 
     def load_untagged(self) -> None:
-        """List whatever is waiting in the Untagged folder. Files there always move
-        into the library on Save, even after the tagger was closed and reopened."""
         root = Path(self.untagged_dir)
         old = old_download_dir()
         if not self.settings.soulseek.download_dir and old.is_dir() and not _inside(str(old), str(root)):
-            # Downloads from before the Untagged folder existed.
             root.mkdir(parents=True, exist_ok=True)
             for item in list(old.iterdir()):
                 if not (root / item.name).exists():
@@ -228,7 +226,6 @@ class Controller:
                 self.toast(f"Loaded {len(ids)} folder(s) from Untagged")
 
     def watch_reviews(self):
-        """Refresh completed player imports when the worker signals a failure."""
         def stamp():
             try:
                 return self.review_signal.stat().st_mtime_ns
@@ -243,7 +240,6 @@ class Controller:
             if current != seen:
                 root = Path(self.untagged_dir)
                 try:
-                    # Loose files in the root may still be transferring.
                     ids = self.add_paths([str(p) for p in root.iterdir() if p.is_dir()])
                     if ids:
                         self.toast("Player download needs review in Files", "warn")
@@ -257,9 +253,8 @@ class Controller:
         for folder, files in groups.items():
             src, is_album = origin, album
             if not src and _inside(folder, untagged):
-                # Loose songs sit in the Untagged root; albums get their own folder.
                 src = "soulseek"
-                is_album = os.path.normcase(os.path.abspath(folder)) != os.path.normcase(os.path.abspath(untagged))
+                is_album = not _same(folder, untagged)
             with self.lock:
                 existing = self.folders.get(folder)
                 known = {os.path.normcase(t.path) for t in existing.tracks if not t.error} if existing else set()
@@ -283,8 +278,6 @@ class Controller:
                 with self.lock:
                     self.folders[folder] = fp
                 fresh = fp.tracks
-            # Only persist automatically when the stream reader actually lacked
-            # a rate. Normal files get the calculated tag with their next Save.
             repairs = {t.id for t in fresh if t.recovered_bitrate and t.accepted == ["bitrate"]}
             if repairs:
                 job = build_job(fp, {"tags"}, self.settings, repairs)
@@ -334,9 +327,7 @@ class Controller:
                         self.push(fp)
         self.emit("removed", {"ids": folder_ids})
 
-    # ------------------------------------------------------------ lookup
     def queue_lookup(self, fid: str, only: set[str] | None = None, auto_save: bool = False, release: str = ""):
-        """release: a known release id ("mb:…") to apply instead of searching."""
         self.lookup_pending.add(fid)
         self.lookup_q.put((fid, only, auto_save, release))
         fp = self.folders.get(fid)
@@ -378,7 +369,7 @@ class Controller:
             except Aborted:
                 fp.status = "new"
                 fp.note = "Lookup cancelled"
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 traceback.print_exc()
                 fp.status = "error"
                 fp.note = str(e)
@@ -388,7 +379,6 @@ class Controller:
                 self.cancel.clear()
                 self.emit("status", {"text": ""})
 
-    # ------------------------------------------------------------ saving
     def save(self, folder_ids: list[str], parts: list[str], track_ids: list[str] | None = None) -> int:
         n = 0
         only = set(track_ids) if track_ids else None
@@ -442,10 +432,7 @@ class Controller:
                 fresh.saved_at = time.time()
                 fresh.last_result = "Saved " + ", ".join(r["parts"])
                 fp.tracks[i] = fresh
-            dirs = {str(Path(t.path).parent) for t in fp.tracks}
-            if len(dirs) == 1:
-                fp.folder = next(iter(dirs))
-                fp.name = Path(fp.folder).name
+            self.relocate(fp)
             planner.summarise(fp, self.settings)
             fp.status = "error" if job.status == "error" else "saved"
             fp.note = job.error or (f"{job.failed} failed" if job.failed else "")
@@ -454,7 +441,6 @@ class Controller:
             self.toast(f"{job.label}: {job.failed} file(s) failed to save", "error")
         self.emit("history", self.journal.list()[:80])
 
-    # ------------------------------------------------------------ soulseek
     def slsk_connect(self, username: str | None = None, password: str | None = None) -> dict:
         s = self.settings
         if username is not None:
@@ -468,17 +454,16 @@ class Controller:
                                  s.soulseek.listen_port, s.soulseek.upload_slots, shares)
 
     def find_album(self, query: str) -> dict | None:
-        """Look the album up online so Soulseek folders can be checked against its tracklist."""
         artist, title = split_query(query)
         try:
             cands = self.lookup.search_albums(artist, title, 0, self.settings)
-        except Exception:  # noqa: BLE001
+        except Exception:
             return None
         cands = [c for c in cands if c.score >= 0.7][:3]
         for cand in cands:
             try:
                 full = self.lookup.resolve_album(cand.id, self.settings)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 full = None
             if full and full.tracks:
                 self.album_cands[full.id] = full
@@ -523,7 +508,7 @@ class Controller:
         best = []
         while time.time() < deadline:
             time.sleep(1.0)
-            if time.time() > deadline - 12:      # give results ~8 s to arrive first
+            if time.time() > deadline - 12:
                 best = self.slsk.best_albums(ticket)
                 if len(best) >= 2 and best[0].free_slot:
                     break
@@ -565,7 +550,6 @@ class Controller:
             self.toast(f"Could not import {job.title}: {exc}", "error")
 
     def _collect_album(self, job, files):
-        """Gather the album's files (aioslsk saves them flat) into one folder, then tag it."""
         base = self.untagged_dir
         name = sanitize_component(job.title) or "Album"
         dest = Path(base) / name
@@ -587,8 +571,6 @@ class Controller:
             fp = self.folders.get(ids[0]) if len(ids) == 1 else None
             if fp:
                 if job.existing:
-                    # Only join verified local files after the missing audio arrived.
-                    # Keep the staging directory as the writer's sidecar source.
                     local = self.local.matches(job.auto_release, self.settings)
                     if any(i not in local or local[i].path != path for i, path in job.existing.items()):
                         raise ValueError("Library files changed during download. Review in Tagger.")
@@ -632,7 +614,6 @@ class Controller:
                 self.queue_lookup(fid, auto_save=self.settings.soulseek.auto_save, release=job.release_id)
 
     def get_best_song(self, query: str, want: str) -> dict:
-        """Search, wait for results, download the best match (with fallbacks)."""
         artist, title = split_query(query)
         hint = {"duration": 0.0}
 
@@ -652,7 +633,7 @@ class Controller:
         best = []
         while time.time() < deadline:
             time.sleep(1.0)
-            if time.time() > deadline - 9:      # give results ~6 s to arrive first
+            if time.time() > deadline - 9:
                 st = self.slsk.searches.get(ticket)
                 if st and hint["duration"]:
                     st.duration_hint = hint["duration"]
@@ -681,12 +662,9 @@ class Controller:
 
 
 class Api:
-    """Every public method is callable from JS as window.pywebview.api.<name>()."""
-
     def __init__(self, c: Controller):
         self._c = c
 
-    # app
     def init(self):
         c = self._c
         return {
@@ -698,7 +676,6 @@ class Api:
         }
 
     def files_ready(self):
-        # The initial scan used to race the browser opening its event stream.
         c = self._c
         with c.lock:
             if not c.untagged_loaded:
@@ -716,27 +693,22 @@ class Api:
         c = self._c
         c.settings = settings_mod.update_settings(c.settings, patch)
         with c.lock:
-            for fp in c.folders.values():
-                planner.summarise(fp, c.settings)
-                c.push(fp)
+            c.refresh(c.folders)
         return c.settings.to_dict()
 
-    def pick_folders(self):
+    def _dialog(self, kind, **options) -> list[str]:
         import webview
-        res = self._c.window.create_file_dialog(webview.FileDialog.FOLDER, allow_multiple=True)
-        return list(res or [])
+        return list(self._c.window.create_file_dialog(getattr(webview.FileDialog, kind), **options) or [])
+
+    def pick_folders(self):
+        return self._dialog("FOLDER", allow_multiple=True)
 
     def pick_files(self):
-        import webview
-        res = self._c.window.create_file_dialog(
-            webview.FileDialog.OPEN, allow_multiple=True,
-            file_types=("Audio files (*.mp3;*.flac;*.m4a;*.ogg;*.opus;*.wav;*.aiff;*.aif;*.wv;*.ape)", "All files (*.*)"))
-        return list(res or [])
+        return self._dialog("OPEN", allow_multiple=True, file_types=(
+            "Audio files (*.mp3;*.flac;*.m4a;*.ogg;*.opus;*.wav;*.aiff;*.aif;*.wv;*.ape)", "All files (*.*)"))
 
     def pick_dir(self):
-        import webview
-        res = self._c.window.create_file_dialog(webview.FileDialog.FOLDER)
-        return res[0] if res else ""
+        return next(iter(self._dialog("FOLDER")), "")
 
     def add_paths(self, paths):
         threading.Thread(target=self._c.add_paths, args=(paths,), daemon=True).start()
@@ -746,7 +718,6 @@ class Api:
         self._c.remove(list(folder_ids or []), list(track_ids or []))
         return True
 
-    # lookup
     def lookup(self, folder_ids, track_ids=None):
         c = self._c
         only = set(track_ids) if track_ids else None
@@ -866,7 +837,6 @@ class Api:
         c.push(fp)
         return True
 
-    # editing
     def set_field(self, track_ids, key, value):
         c = self._c
         touched = set()
@@ -883,9 +853,7 @@ class Api:
             elif key in t.accepted:
                 t.accepted.remove(key)
             touched.add(fp.id)
-        for fid in touched:
-            planner.summarise(c.folders[fid], c.settings)
-            c.push(c.folders[fid])
+        c.refresh(touched)
         return True
 
     def set_accepted(self, track_ids, key, on):
@@ -906,9 +874,7 @@ class Api:
             elif not on and key in t.accepted:
                 t.accepted.remove(key)
             touched.add(fp.id)
-        for fid in touched:
-            planner.summarise(c.folders[fid], c.settings)
-            c.push(c.folders[fid])
+        c.refresh(touched)
         return True
 
     def accept_all(self, folder_ids, track_ids, on=True):
@@ -921,15 +887,11 @@ class Api:
             for t in fp.tracks:
                 if tids and t.id not in tids:
                     continue
-                if on:
-                    t.accepted = [k for k in FIELDS if t.proposed.get(k, "") != t.current.get(k, "")]
-                else:
-                    t.accepted = []
+                t.accepted = [k for k in FIELDS if on and t.proposed.get(k, "") != t.current.get(k, "")]
             planner.summarise(fp, c.settings)
             c.push(fp)
         return True
 
-    # covers & lyrics
     def cover_candidates(self, track_id):
         c = self._c
         fp, t = c.find_track(track_id)
@@ -959,10 +921,8 @@ class Api:
         return True
 
     def pick_cover_file(self, track_ids):
-        import webview
         c = self._c
-        res = c.window.create_file_dialog(webview.FileDialog.OPEN,
-                                          file_types=("Images (*.jpg;*.jpeg;*.png;*.webp)",))
+        res = self._dialog("OPEN", file_types=("Images (*.jpg;*.jpeg;*.png;*.webp)",))
         if not res:
             return False
         info = c.covers.put(Path(res[0]).read_bytes(), "Image file", True, existing_full_res=res[0])
@@ -995,7 +955,6 @@ class Api:
                 pass
         return {"current": current, "proposed": t.proposed_lyrics.text if t.proposed_lyrics else ""}
 
-    # save / queue / history
     def save(self, folder_ids, parts, track_ids=None):
         return self._c.save(folder_ids, parts, track_ids)
 
@@ -1030,31 +989,27 @@ class Api:
                         fp.tracks[i] = fresh
                         hit = True
                 if hit:
-                    dirs = {str(Path(t.path).parent) for t in fp.tracks}
-                    if len(dirs) == 1:
-                        fp.folder = next(iter(dirs))
-                        fp.name = Path(fp.folder).name
+                    c.relocate(fp)
                     fp.release, fp.release_confidence, fp.status = None, 0.0, "new"
                     planner.summarise(fp, c.settings)
                     c.push(fp)
         if errors:
-            self._c.toast(f"Undo: {len(errors)} problem(s). {errors[0]}", "error")
+            c.toast(f"Undo: {len(errors)} problem(s). {errors[0]}", "error")
         else:
-            self._c.toast(f"Undid {ok} file(s)")
-        return {"ok": ok, "errors": errors, "history": self._c.journal.list()[:80]}
+            c.toast(f"Undid {ok} file(s)")
+        return {"ok": ok, "errors": errors, "history": self.history()}
 
     def delete_backup(self, sid):
         self._c.journal.delete(sid)
-        return self._c.journal.list()[:80]
+        return self.history()
 
     def open_folder(self, path):
         p = Path(path)
         target = p if p.is_dir() else p.parent
         if os.name == "nt":
-            os.startfile(str(target))  # noqa: S606
+            os.startfile(str(target))
         return True
 
-    # soulseek
     def slsk_connect(self, username=None, password=None):
         return self._c.slsk_connect(username, password)
 
@@ -1064,7 +1019,7 @@ class Api:
     def slsk_search(self, query, want, mode="song"):
         try:
             return {"ticket": self._c.slsk_search(query, want, mode)}
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             return {"error": str(e)}
 
     def slsk_parse(self, line, mode="song"):
@@ -1074,7 +1029,7 @@ class Api:
     def slsk_download_folder(self, ticket, folder_id):
         try:
             return self._c.download_folder(int(ticket), folder_id)
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             self._c.toast(f"Soulseek: {e}", "error")
             return False
 
@@ -1085,7 +1040,7 @@ class Api:
         def run():
             try:
                 self._c.get_best(query, want, mode)
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 self._c.toast(f"Soulseek: {e}", "error")
                 self._c.emit("slsk-best", {"query": query, "state": "error"})
         threading.Thread(target=run, daemon=True).start()
@@ -1095,7 +1050,7 @@ class Api:
         try:
             self._c.slsk.download(hit, query)
             return True
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             self._c.toast(f"Soulseek: {e}", "error")
             return False
 
@@ -1104,7 +1059,6 @@ class Api:
         return True
 
     def slsk_cancel(self, dl_id):
-        """Stop a download and delete what it already wrote to the Untagged folder."""
         res = self._c.slsk.cancel(dl_id, self._c.untagged_dir)
         if res is None:
             self._c.toast("That download already finished, so nothing was deleted", "warn")
@@ -1133,7 +1087,6 @@ def main(smoke_test=False):
     c.server.api = api
     url = f"{c.server.base}/?t={c.server.token}"
     if "--browser" in sys.argv:
-        # Development: serve the UI and print its address instead of opening a window.
         print(url, flush=True)
         threading.Event().wait()
         return

@@ -1,7 +1,3 @@
-"""Cover art: normalising images for embedding, a disk-backed store the UI can
-load from, and a perceptual comparison so a lower-resolution copy of the same
-art never replaces a better embedded one."""
-
 from __future__ import annotations
 
 import hashlib
@@ -20,7 +16,6 @@ MAX_BYTES = 4 * 1024 * 1024
 
 
 def normalize(raw: bytes, allow_small: bool = False) -> tuple[bytes, str, int, int] | None:
-    """Return (bytes, mime, w, h) ready to embed, or None for unusable images."""
     try:
         im = Image.open(io.BytesIO(raw))
         im.load()
@@ -69,8 +64,6 @@ def similarity(a: bytes, b: bytes) -> float | None:
 
 
 class CoverStore:
-    """Normalised images live in <data>/covers/<sha>.jpg; originals in <sha>.orig."""
-
     def __init__(self, root: Path):
         self.root = root
         self.root.mkdir(parents=True, exist_ok=True)
@@ -117,7 +110,6 @@ class CoverStore:
 
 
 def compare_track_cover(track_path: str, cover: CoverInfo) -> tuple[float, bool, bool, int, int] | None:
-    """(similarity, same_image, would_not_improve_resolution, existing_w, existing_h)."""
     existing, _ = extract_cover(track_path)
     if not existing:
         return None

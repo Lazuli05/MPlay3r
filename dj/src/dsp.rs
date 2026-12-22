@@ -1,27 +1,3 @@
-//! Lightweight 40-D DSP feature extraction (deterministic).
-//!
-//! Vector layout (`VECTOR_LEN = 40`, `ANALYSIS_VERSION = 3`):
-//!   0..7   7 log-spaced frequency band energy means (20-80, 80-200, 200-500, 500-1200, 1200-3000, 3000-7000, 7000-11025 Hz)
-//!   7..14  7 log-spaced frequency band energy standard deviations
-//!   14     spectral centroid mean (Hz / Nyquist)
-//!   15     spectral centroid std (Hz / Nyquist)
-//!   16     spectral bandwidth mean (Hz / Nyquist)
-//!   17     spectral flatness mean (geometric / arithmetic mean)
-//!   18     spectral rolloff 85% mean (Hz / Nyquist)
-//!   19     zero-crossing rate mean
-//!   20     spectral flux mean (half-wave rectified log-magnitude flux)
-//!   21     RMS std (dynamic range / punch)
-
-//!   22     rhythmic periodicity of spectral flux
-//!   23     harmonic share (soft time/frequency mask estimate)
-//!   24     onset peaks per second
-//!   25..37 MFCC 1-12 means (26 mel bands, 30-8000 Hz; timbre fingerprint, level-free)
-//!   37     reserved, always 0 (a vocal-presence measure from syllable-rate
-//!          modulation was tried and didn't separate vocal from instrumental music)
-//!   38     tempo in BPM (flux autocorrelation, octave choice weighted towards 120)
-//!   39     tempo confidence 0..1 (excerpts agreeing on the tempo x periodicity)
-//! The catalogue uses 0..38 for sound similarity and 38..40 for tempo matching.
-
 use std::f32::consts::PI;
 use std::path::Path;
 
@@ -50,13 +26,10 @@ pub struct DspResult {
     pub energy: f64,
 }
 
-/// Decodes and extracts our 40-D DSP vector + scalar loudness/energy from an audio file.
 pub fn analyse_path(path: &Path) -> Result<DspResult, String> {
-    let excerpts = decode_excerpts(path)?;
-    analyse_excerpts(&excerpts)
+    analyse_excerpts(&decode_excerpts(path)?)
 }
 
-/// Deterministic feature extraction from one or more 22,050 Hz mono excerpts.
 pub fn analyse_excerpts(excerpts: &[Excerpt]) -> Result<DspResult, String> {
     let mut total_weight = 0.0f64;
     let mut vec_accum = [0.0f64; VECTOR_LEN];
@@ -82,7 +55,6 @@ pub fn analyse_excerpts(excerpts: &[Excerpt]) -> Result<DspResult, String> {
     });
 
     let mel = mel_filterbank(&bin_hz);
-    // DCT-II rows for MFCC 1..=12 (c0 is overall level and is left out).
     let dct: Vec<[f64; N_MEL]> = (1..=N_MFCC)
         .map(|k| std::array::from_fn(|m| (std::f64::consts::PI * k as f64 * (m as f64 + 0.5) / N_MEL as f64).cos()))
         .collect();
@@ -97,28 +69,15 @@ pub fn analyse_excerpts(excerpts: &[Excerpt]) -> Result<DspResult, String> {
             continue;
         }
         let n_frames = (samples.len() - FFT_SIZE) / HOP_SIZE + 1;
-        if n_frames == 0 {
-            continue;
-        }
 
-        // 400 ms block loudness (approx EBU R128 gating in dBFS/LUFS scale)
+
         let block_len = (TARGET_SR as usize * 4) / 10;
         let block_hop = block_len / 2;
-        if samples.len() >= block_len {
-            let mut pos = 0;
-            while pos + block_len <= samples.len() {
-                let ms: f64 = samples[pos..pos + block_len]
-                    .iter()
-                    .map(|&s| (s as f64) * (s as f64))
-                    .sum::<f64>()
-                    / block_len as f64;
-                if ms > 1e-12 {
-                    let db = -0.691 + 10.0 * ms.log10();
-                    if db > -70.0 {
-                        all_block_db.push(db);
-                    }
-                }
-                pos += block_hop;
+        for block in samples.windows(block_len).step_by(block_hop) {
+            let ms = block.iter().map(|&s| (s as f64) * (s as f64)).sum::<f64>() / block_len as f64;
+            let db = -0.691 + 10.0 * ms.log10();
+            if ms > 1e-12 && db > -70.0 {
+                all_block_db.push(db);
             }
         }
 
@@ -146,7 +105,6 @@ pub fn analyse_excerpts(excerpts: &[Excerpt]) -> Result<DspResult, String> {
             let start = f * HOP_SIZE;
             let frame = &samples[start..start + FFT_SIZE];
 
-            // RMS and ZCR
             let mut energy_frame = 0.0f64;
             let mut zc = 0usize;
             for i in 0..FFT_SIZE {
@@ -170,7 +128,6 @@ pub fn analyse_excerpts(excerpts: &[Excerpt]) -> Result<DspResult, String> {
             let mut mag_sum = 0.0f64;
             let mut flux = 0.0f64;
 
-            // Compute power spectrum and log-magnitude flux
             let mut powers = [0.0f32; FFT_SIZE / 2 + 1];
             for k in 0..half {
                 let p = scratch[k].norm_sqr();
@@ -202,9 +159,6 @@ pub fn analyse_excerpts(excerpts: &[Excerpt]) -> Result<DspResult, String> {
                 all_flux_cnt += 1;
             }
 
-            // Sustained partials persist along time, transients spread across bins.
-            // Approximate a soft harmonic mask with two cheap moving averages
-            // on the existing log magnitudes. No second FFT or full spectrogram.
             let mut local: f32 = prev_log_mag[1..=5].iter().sum();
             for k in 1..half {
                 let m = prev_log_mag[k];
@@ -221,8 +175,6 @@ pub fn analyse_excerpts(excerpts: &[Excerpt]) -> Result<DspResult, String> {
                 }
             }
 
-            // MFCC: log mel energies, then a DCT. Relative to the frame's own
-            // power so they describe timbre, not level.
             let mut log_mel = [0.0f64; N_MEL];
             for (m, filt) in mel.iter().enumerate() {
                 let e: f64 = filt.iter().map(|&(k, w)| powers[k] as f64 * w as f64).sum();
@@ -232,7 +184,6 @@ pub fn analyse_excerpts(excerpts: &[Excerpt]) -> Result<DspResult, String> {
                 mfcc_sum[c] += row.iter().zip(&log_mel).map(|(a, b)| a * b).sum::<f64>();
             }
 
-            // 7 log-spaced band energies (normalized fraction of frame energy, log-compressed)
             let power_denom = total_power + 1e-12;
             for b in 0..7 {
                 let (lo, hi) = band_bins[b];
@@ -245,7 +196,6 @@ pub fn analyse_excerpts(excerpts: &[Excerpt]) -> Result<DspResult, String> {
                 band_sq[b] += val * val;
             }
 
-            // Centroid, bandwidth, rolloff 85%, flatness
             let centroid_hz = if total_power > 1e-12 {
                 weighted_freq / total_power
             } else {
@@ -335,13 +285,10 @@ pub fn analyse_excerpts(excerpts: &[Excerpt]) -> Result<DspResult, String> {
         let v = (vec_accum[i] / total_weight) as f32;
         vector[i] = if v.is_finite() { v } else { 0.0 };
     }
-    // Tempo is not averaged across excerpts (120 and 60 would make 90): take the
-    // tempo most excerpts agree on, weighted by how periodic each one is.
     let (bpm, conf) = agree_tempo(&tempos, total_weight);
     vector[TEMPO_BPM] = bpm as f32;
     vector[TEMPO_CONFIDENCE] = conf as f32;
 
-    // Integrated loudness with relative -10 LU gate
     let (loudness, loudness_range) = compute_loudness_stats(&all_block_db);
     let flux_mean = if all_flux_cnt > 0 { all_flux_sum / all_flux_cnt as f64 } else { 0.0 };
     let loud_norm = ((loudness + 30.0) / 25.0).clamp(0.0, 1.0);
@@ -349,18 +296,9 @@ pub fn analyse_excerpts(excerpts: &[Excerpt]) -> Result<DspResult, String> {
     let rms_dyn = (vector[21] as f64 / 0.12).clamp(0.0, 1.0);
     let energy = (loud_norm * 0.55 + flux_norm * 0.30 + rms_dyn * 0.15).clamp(0.0, 1.0);
 
-    Ok(DspResult {
-        vector,
-        loudness,
-        loudness_range,
-        energy,
-    })
+    Ok(DspResult { vector, loudness, loudness_range, energy })
 }
 
-// Peak autocorrelation over 0.25-1.5 s lags (40-240 BPM). Divide by total
-// energy to penalise short overlaps and isolated hits. Returns periodicity,
-// onsets per second, tempo and its confidence. The tempo lag is chosen with a
-// log-normal preference around 120 BPM to settle half/double-time ambiguity.
 fn rhythm(flux: &mut [f64]) -> (f64, f64, f64, f64) {
     let fps = TARGET_SR as f64 / HOP_SIZE as f64;
     let n = flux.len();
@@ -392,7 +330,6 @@ fn rhythm(flux: &mut [f64]) -> (f64, f64, f64, f64) {
     }
     let density = peaks as f64 * fps / n as f64;
     if pick == 0 || at(pick) <= 0.0 { return (best, density, 0.0, 0.0); }
-    // Parabolic interpolation for a sub-frame lag.
     let (a, b, c) = (at(pick - 1), at(pick), at(pick + 1));
     let denom = a - 2.0 * b + c;
     let shift = if denom.abs() > 1e-12 { (0.5 * (a - c) / denom).clamp(-0.5, 0.5) } else { 0.0 };
@@ -418,7 +355,6 @@ fn agree_tempo(tempos: &[(f64, f64, f64)], total_weight: f64) -> (f64, f64) {
     (bpm, (best.1 / total_weight.max(1e-12)).clamp(0.0, 1.0))
 }
 
-// Triangular mel filters over the FFT bins, as (bin, weight) lists.
 fn mel_filterbank(bin_hz: &[f32]) -> Vec<Vec<(usize, f32)>> {
     let mel = |hz: f64| 2595.0 * (1.0 + hz / 700.0).log10();
     let inv = |m: f64| 700.0 * (10f64.powf(m / 2595.0) - 1.0);
@@ -465,24 +401,14 @@ fn compute_loudness_stats(block_db: &[f64]) -> (f64, f64) {
     if block_db.is_empty() {
         return (-60.0, 0.0);
     }
-    let avg_lin = block_db
-        .iter()
-        .map(|&db| 10.0f64.powf((db + 0.691) / 10.0))
-        .sum::<f64>()
-        / block_db.len() as f64;
-    let ungated = -0.691 + 10.0 * avg_lin.max(1e-12).log10();
+    let level = |blocks: &[f64]| {
+        let sum = blocks.iter().map(|&db| 10.0f64.powf((db + 0.691) / 10.0)).sum::<f64>();
+        -0.691 + 10.0 * (sum / blocks.len() as f64).max(1e-12).log10()
+    };
+    let ungated = level(block_db);
     let gate = ungated - 10.0;
     let gated: Vec<f64> = block_db.iter().copied().filter(|&db| db >= gate).collect();
-    let integrated = if gated.is_empty() {
-        ungated
-    } else {
-        let lin = gated
-            .iter()
-            .map(|&db| 10.0f64.powf((db + 0.691) / 10.0))
-            .sum::<f64>()
-            / gated.len() as f64;
-        -0.691 + 10.0 * lin.max(1e-12).log10()
-    };
+    let integrated = if gated.is_empty() { ungated } else { level(&gated) };
 
     let mut sorted = if gated.is_empty() { block_db.to_vec() } else { gated };
     sorted.sort_by(|a, b| a.total_cmp(b));
@@ -494,20 +420,10 @@ fn compute_loudness_stats(block_db: &[f64]) -> (f64, f64) {
 }
 
 pub fn vector_to_blob(v: &[f32; VECTOR_LEN]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(VECTOR_LEN * 4);
-    for &f in v {
-        out.extend_from_slice(&f.to_le_bytes());
-    }
-    out
+    v.iter().flat_map(|f| f.to_le_bytes()).collect()
 }
 
 pub fn blob_to_vector(blob: &[u8]) -> Option<Vec<f32>> {
-    if blob.len() != VECTOR_LEN * 4 {
-        return None;
-    }
-    let mut out = Vec::with_capacity(VECTOR_LEN);
-    for chunk in blob.chunks_exact(4) {
-        out.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
-    }
-    Some(out)
+    let (floats, rest) = blob.as_chunks::<4>();
+    (floats.len() == VECTOR_LEN && rest.is_empty()).then(|| floats.iter().map(|b| f32::from_le_bytes(*b)).collect())
 }

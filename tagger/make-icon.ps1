@@ -1,4 +1,3 @@
-﻿# Render the editable lettering layer using the Windows monospace font.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 $art = [Drawing.Bitmap]::new("$PSScriptRoot\tagger-disc.png")

@@ -1,4 +1,3 @@
-# Starts MPlay3r Tagger, creating its Python environment the first time.
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $venv = Join-Path $here ".venv"
 if (-not (Test-Path (Join-Path $venv "Scripts\python.exe"))) {

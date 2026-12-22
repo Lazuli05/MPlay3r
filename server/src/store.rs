@@ -1,6 +1,3 @@
-//! JSON files in the data folder, written to a temp file then renamed so a
-//! power cut (common on a Pi) never leaves a half-written file.
-
 use std::path::Path;
 
 use serde::de::DeserializeOwned;

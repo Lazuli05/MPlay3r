@@ -1,17 +1,9 @@
-# Builds the MPlay3r Android app.
-#   .\build.ps1            signed release APK (needs android\keystore.properties)
-#   .\build.ps1 -Debug     debug APK
-#   .\build.ps1 -NoWeb     skip rebuilding the UI
 param([switch]$Debug, [switch]$NoWeb)
-# Exit codes are checked by hand: Windows PowerShell treats a tool's progress
-# output on stderr as an error under 'Stop'.
 $ErrorActionPreference = 'Continue'
 $here = $PSScriptRoot
 
 if (-not $env:JAVA_HOME) { $env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr' }
 if (-not $env:ANDROID_HOME) { $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk" }
-# Java's internal sockets fail in a temp folder whose path has a space (as in
-# "C:\Users\Salix Lonsbury"); give it one without.
 $sock = "$env:PUBLIC\mplay3r-jsock"
 New-Item -ItemType Directory -Force $sock | Out-Null
 $env:JAVA_TOOL_OPTIONS = "-Djdk.net.unixdomain.tmpdir=$sock"

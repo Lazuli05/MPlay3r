@@ -1,4 +1,3 @@
-"""Album discovery shared by Tagger and the desktop player's background worker."""
 import re
 from dataclasses import replace
 
@@ -6,8 +5,6 @@ from .lookup import MB, DEEZER, ITUNES, _lucene, _mb_credit, clean_genres
 from .models import AlbumCandidate
 from .textmatch import sim
 
-# Normalize presentation, not the music. The ordinary fuzzy matcher strips
-# edition names, so it cannot distinguish a deluxe album from the original.
 _EDITION = re.compile(r"\b(super deluxe|deluxe|expanded|anniversary|remastered|acoustic|live|instrumental)\b")
 _FORMAT = re.compile(r"\s*[\[(](?:japanese|japan|us|uk|gb|eu|jp|digital|vinyl|cassette|cd|standard)(?: edition| version)?[\])]\s*$")
 
@@ -30,7 +27,6 @@ def distinct_releases(ranked):
             title += " " + edition[1]
             c = replace(c, title=f"{c.title} ({edition[1].title()})")
         key = album_key(c.artist, title)
-        # Keep the best-ranked representative, borrowing artwork when missing.
         if key not in groups:
             groups[key] = replace(c, edition="")
         elif not groups[key].cover_url or (groups[key].source == "MusicBrainz" and c.source != "MusicBrainz" and c.cover_url):
@@ -43,10 +39,6 @@ def search_albums(lookup, artist: str, album: str, track_count: int, settings, c
     if not artist and not album:
         return []
 
-    # A bare query ("chief keef", "thriller") may name the artist, the album or
-    # both, so rank by whichever reading fits best, favour full albums over
-    # singles, and trust Deezer/iTunes ordering as a popularity hint (MusicBrainz
-    # has none, so its many same-named obscurities would otherwise tie).
     free = distinct and not artist
 
     def free_score(title, r_artist, tc, rank=None, extra=0.0):
@@ -90,7 +82,7 @@ def search_albums(lookup, artist: str, album: str, track_count: int, settings, c
             orig = (rg.get("first-release-date") or rel)[:4]
             tcb = 0.0
             if track_count > 0 and tc != track_count:
-                tcb = max(0.0, 0.08 - abs(tc - track_count) * 0.015)  # partial credit for near counts
+                tcb = max(0.0, 0.08 - abs(tc - track_count) * 0.015)
             official = 0.05 if (r.get("status") or "").lower() == "official" else 0.0
             s = score(r.get("title") or "", _mb_credit(r.get("artist-credit")), tc, tcb + official, (0.55, 0.30))
             out.append(AlbumCandidate(

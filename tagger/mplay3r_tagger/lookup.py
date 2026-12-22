@@ -1,6 +1,3 @@
-"""Online metadata: MusicBrainz, Deezer, iTunes, Cover Art Archive, LRCLIB and
-optional Last.fm, each paced to its rate limit. Thread-safe; calls block."""
-
 from __future__ import annotations
 
 import json
@@ -33,7 +30,6 @@ GENRE_SPECIAL = {
     "trip-hop": "Trip-Hop", "dance-pop": "Dance-Pop", "dream pop": "Dream Pop", "edm trap": "EDM Trap",
     "and": "and", "of": "of", "the": "the",
 }
-# Match whole fields only. "French House" and "UK Garage" are valid styles.
 NON_GENRES = {
     "special purpose artist", "special purpose", "various artists", "compilation",
     "alliteration", "spotify boycott", "rap musicians", "canadian", "dutch", "european",
@@ -47,7 +43,6 @@ def non_genre(value: str) -> bool:
 
 
 def remove_non_genres(value: str) -> str:
-    """Conservative cleanup for existing metadata. Preserve spelling and unknown styles."""
     pieces = re.split(r"[;,|]", value)
     if not any(non_genre(x) for x in pieces):
         return value
@@ -99,6 +94,14 @@ def clean_genres(items, max_count: int = 4) -> list[str]:
 
 def _lucene(s: str) -> str:
     return re.sub(r'([+\-!(){}\[\]^"~*?:\\/]|&&|\|\|)', r"\\\1", s)
+
+
+def _deezer_cover(item: dict) -> str:
+    return (item.get("cover_xl") or item.get("cover_big") or "").replace("500x500", "1000x1000")
+
+
+def _itunes_cover(item: dict, size: int) -> str:
+    return (item.get("artworkUrl100") or "").replace("100x100bb", f"{size}x{size}bb")
 
 
 def _mb_credit(credits) -> str:
@@ -195,7 +198,6 @@ class Lookup:
         self.lyrics_misses = LyricsMissCache(cache_dir / "lyrics-misses.json")
         self.pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="lookup")
 
-    # -------------------------------------------------------------- http
     def _pacer(self, url: str) -> Pacer | None:
         for host, p in self.pacers.items():
             if host in url:
@@ -248,9 +250,7 @@ class Lookup:
                 out.append([])
         return out
 
-    # ---------------------------------------------------------- genres
     def _verified_tags(self, names, cancel=None) -> list[str]:
-        """Validate free-form artist/recording tags against the MusicBrainz genre index."""
         names = [n.strip() for n in names if n and not non_genre(n)]
         if not names:
             return []
@@ -303,16 +303,12 @@ class Lookup:
             genres = clean_genres(genres + self.artist_microgenres(artist, settings, cancel), settings.max_genres)
         return genres
 
-    # ------------------------------------------------------- recordings
     def isrc_recordings(self, isrc: str, cancel=None) -> list[dict] | None:
-        """The songs MusicBrainz files under an ISRC: [{"title", "artist", "duration"}].
-        None when the lookup failed, [] when MusicBrainz doesn't know the code."""
         if isrc in self.isrc_cache:
             return self.isrc_cache[isrc]
         raw = self.fetch_bytes(f"{MB}isrc/{isrc}", cancel, {"inc": "artist-credits", "fmt": "json"},
                                "application/json")
         if raw is None:
-            # 404 also lands here: an unknown ISRC is no evidence either way.
             return None
         try:
             data = json.loads(raw)
@@ -324,7 +320,6 @@ class Lookup:
         self.isrc_cache[isrc] = out
         return out
 
-    # ---------------------------------------------------------- albums
     def mb_release(self, release_id: str, settings, cancel=None) -> AlbumCandidate | None:
         data = self.fetch_json(f"{MB}release/{release_id}", {
             "inc": "recordings+artist-credits+release-groups+genres+labels+isrcs", "fmt": "json"}, cancel)
@@ -381,7 +376,7 @@ class Lookup:
         discs = max(t.disc for t in tracks)
         for t in tracks:
             t.discs = discs
-        cover = (data.get("cover_xl") or data.get("cover_big") or "").replace("500x500", "1000x1000")
+        cover = _deezer_cover(data)
         return AlbumCandidate(f"dz:{album_id}", "Deezer", data.get("title") or "", artist, year, year, genres,
                               data.get("label") or "", len(tracks), "", "", cover, 1.0, tracks)
 
@@ -401,7 +396,7 @@ class Lookup:
             number=int(s.get("trackNumber") or i + 1), total=int(s.get("trackCount") or len(songs)),
             disc=int(s.get("discNumber") or 1), discs=int(s.get("discCount") or 1),
             duration=(s.get("trackTimeMillis") or 0) / 1000.0) for i, s in enumerate(songs)]
-        cover = (col.get("artworkUrl100") or "").replace("100x100bb", "3000x3000bb")
+        cover = _itunes_cover(col, 3000)
         return AlbumCandidate(f"it:{collection_id}", "iTunes", col.get("collectionName") or "", artist, year, year,
                               genres, (col.get("copyright") or "")[:60], len(tracks), "", "", cover, 1.0, tracks)
 
@@ -419,7 +414,6 @@ class Lookup:
             return self.itunes_album(raw, settings, cancel)
         return None
 
-    # ----------------------------------------------------------- songs
     def search_songs(self, title: str, artist: str, album: str, duration: float, settings,
                      allow_swap: bool = True, cancel=None) -> list[SongCandidate]:
         title, artist, album = title.strip(), artist.strip(), album.strip()
@@ -447,7 +441,7 @@ class Lookup:
                     f"dz:{t.get('id')}", "Deezer", t.get("title") or "", c_artist, alb.get("title") or "", c_artist,
                     "", "", "", "", "", "", [], str(round(float(t["bpm"]))) if float(t.get("bpm") or 0) > 0 else "",
                     t.get("isrc") or "", "", c_dur,
-                    (alb.get("cover_xl") or alb.get("cover_big") or "").replace("500x500", "1000x1000"),
+                    _deezer_cover(alb),
                     "", "", "", sc))
             return out
 
@@ -468,7 +462,7 @@ class Lookup:
                     str(s.get("trackNumber") or ""), str(s.get("trackCount") or ""), str(s.get("discNumber") or ""),
                     str(s.get("discCount") or ""), y, y, clean_genres([s.get("primaryGenreName") or ""],
                                                                        settings.max_genres),
-                    "", "", "", c_dur, (s.get("artworkUrl100") or "").replace("100x100bb", "3000x3000bb"),
+                    "", "", "", c_dur, _itunes_cover(s, 3000),
                     "", "", "", sc))
             return out
 
@@ -502,7 +496,6 @@ class Lookup:
         allc.sort(key=lambda c: -c.score)
         return allc[:15]
 
-    # ---------------------------------------------------------- covers
     def cover_from_url(self, url: str, source: str, cancel=None, allow_small=False) -> CoverInfo | None:
         if not url:
             return None
@@ -531,16 +524,10 @@ class Lookup:
         c = self.local_cover(local_path)
         if c:
             return c
-        if release_id:
-            for suffix in ("front", "front-1200", "front-500"):
-                c = self.cover_from_url(f"https://coverartarchive.org/release/{release_id}/{suffix}",
-                                        "Cover Art Archive", cancel)
-                if c:
-                    return c
-        if release_group_id:
-            for suffix in ("front", "front-1200"):
-                c = self.cover_from_url(f"https://coverartarchive.org/release-group/{release_group_id}/{suffix}",
-                                        "Cover Art Archive", cancel)
+        for kind, mbid, sizes in (("release", release_id, ("front", "front-1200", "front-500")),
+                                  ("release-group", release_group_id, ("front", "front-1200"))):
+            for size in sizes if mbid else ():
+                c = self.cover_from_url(f"https://coverartarchive.org/{kind}/{mbid}/{size}", "Cover Art Archive", cancel)
                 if c:
                     return c
         if direct_url:
@@ -551,7 +538,7 @@ class Lookup:
             data = self.fetch_json(f"{DEEZER}search/album", {"q": f"{artist} {album}".strip(), "limit": 3}, cancel)
             for a in (data or {}).get("data") or []:
                 if sim(album, a.get("title") or "") >= 0.7:
-                    url = (a.get("cover_xl") or a.get("cover_big") or "").replace("500x500", "1000x1000")
+                    url = _deezer_cover(a)
                     c = self.cover_from_url(url, "Deezer", cancel)
                     if c:
                         return c
@@ -565,43 +552,20 @@ class Lookup:
         if release_group_id:
             urls.append(("Cover Art Archive (group)",
                          f"https://coverartarchive.org/release-group/{release_group_id}/front-1200"))
-        album_term = f"{artist} {album}".strip()
-        track_term = f"{artist} {track_title}".strip()
 
-        def tracks():
-            out = []
-            if not track_title.strip():
-                return out
-            d = self.fetch_json(f"{DEEZER}search/track", {"q": track_term, "limit": 4}, cancel)
-            for t in (d or {}).get("data") or []:
-                alb = t.get("album") or {}
-                u = (alb.get("cover_xl") or alb.get("cover_big") or "").replace("500x500", "1000x1000")
-                if u:
-                    out.append((f"Deezer · {alb.get('title') or t.get('title') or ''}"[:40], u))
-            i = self.fetch_json(f"{ITUNES}search", {"term": track_term, "entity": "song", "limit": 4}, cancel)
-            for s in (i or {}).get("results") or []:
-                u = (s.get("artworkUrl100") or "").replace("100x100bb", "1000x1000bb")
-                if u:
-                    out.append((f"iTunes · {s.get('collectionName') or s.get('trackName') or ''}"[:40], u))
-            return out
+        def art(name: str, entity: str, deezer_kind: str):
+            if not name.strip():
+                return []
+            term = f"{artist} {name}".strip()
+            d = self.fetch_json(f"{DEEZER}search/{deezer_kind}", {"q": term, "limit": 4}, cancel)
+            i = self.fetch_json(f"{ITUNES}search", {"term": term, "entity": entity, "limit": 4}, cancel)
+            found = [(f"Deezer · {(x.get('album') or {}).get('title') or x.get('title') or ''}",
+                      _deezer_cover(x.get("album") or x)) for x in (d or {}).get("data") or []]
+            found += [(f"iTunes · {x.get('collectionName') or x.get('trackName') or ''}", _itunes_cover(x, 1000))
+                      for x in (i or {}).get("results") or []]
+            return [(label[:40], url) for label, url in found if url]
 
-        def albums():
-            out = []
-            if not album.strip():
-                return out
-            d = self.fetch_json(f"{DEEZER}search/album", {"q": album_term, "limit": 4}, cancel)
-            for a in (d or {}).get("data") or []:
-                u = (a.get("cover_xl") or a.get("cover_big") or "").replace("500x500", "1000x1000")
-                if u:
-                    out.append((f"Deezer · {a.get('title') or ''}"[:40], u))
-            i = self.fetch_json(f"{ITUNES}search", {"term": album_term, "entity": "album", "limit": 4}, cancel)
-            for a in (i or {}).get("results") or []:
-                u = (a.get("artworkUrl100") or "").replace("100x100bb", "1000x1000bb")
-                if u:
-                    out.append((f"iTunes · {a.get('collectionName') or ''}"[:40], u))
-            return out
-
-        for group in self._parallel(tracks, albums):
+        for group in self._parallel(lambda: art(track_title, "song", "track"), lambda: art(album, "album", "album")):
             urls.extend(group)
         out = []
         local = self.local_cover(local_path)
@@ -619,7 +583,6 @@ class Lookup:
                 out.append({"source": s, "cover": c})
         return out
 
-    # ---------------------------------------------------------- lyrics
     def lyrics(self, title, artist, album, duration, allow_plain, skip_miss_cache=False, cancel=None) -> LyricsState:
         if not title.strip() or not artist.strip():
             return LyricsState(None, False, False, "", "Skipped")

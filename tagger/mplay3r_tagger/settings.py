@@ -1,6 +1,3 @@
-"""Persistent settings in %APPDATA%/MPlay3r Tagger/settings.json. The Soulseek
-password is kept in the OS credential store (keyring), never in the JSON."""
-
 from __future__ import annotations
 
 import json
@@ -10,7 +7,7 @@ from pathlib import Path
 
 try:
     import keyring
-except Exception:  # pragma: no cover
+except Exception:
     keyring = None
 
 KEYRING_SERVICE = "MPlay3r Tagger Soulseek"
@@ -36,12 +33,12 @@ def default_music_dir() -> str:
 class SoulseekSettings:
     username: str = ""
     listen_port: int = 60000
-    download_dir: str = ""          # the Untagged folder: downloads wait here until Save moves them into the library; default ~/Downloads/Untagged
-    share_library: bool = False     # share the library folder with other Soulseek users
+    download_dir: str = ""
+    share_library: bool = False
     upload_slots: int = 2
-    preferred_format: str = "flac"  # flac | mp3 | either
-    auto_lookup: bool = True        # look a finished download up straight away
-    auto_save: bool = False         # save (tag + move into library) when the match is confident
+    preferred_format: str = "flac"
+    auto_lookup: bool = True
+    auto_save: bool = False
 
 
 @dataclass
@@ -51,7 +48,7 @@ class Settings:
     multi_genre: bool = True
     max_genres: int = 4
     replace_cover: bool = False
-    folder_cover_action: str = "sync"   # sync | remove | keep
+    folder_cover_action: str = "sync"
     fetch_lyrics: bool = True
     allow_plain_lyrics: bool = False
     write_lrc_file: bool = True
@@ -60,8 +57,8 @@ class Settings:
     file_template: str = "{track:02} - {title}"
     move_files: bool = False
     library_dir: str = field(default_factory=default_music_dir)
-    folder_template: str = "{albumartist} - {album}"   # one folder per album: "Artist - Album"
-    rename_folders: bool = False        # in-place folder rename when not moving
+    folder_template: str = "{albumartist} - {album}"
+    rename_folders: bool = False
     folder_rename_template: str = "{artist} - {album}"
     lastfm_api_key: str = ""
     soulseek: SoulseekSettings = field(default_factory=SoulseekSettings)
@@ -71,7 +68,6 @@ class Settings:
         return asdict(self)
 
 
-# Version 1 defaults, swapped for the new ones once when an old settings file loads.
 OLD_DEFAULTS = {
     "folder_template": "{albumartist}/{album} ({year})",
     "folder_rename_template": "{artist} - {album} ({year})",
@@ -91,7 +87,6 @@ def _from_dict(cls, data: dict):
 
 
 def _import_old_tagger() -> dict:
-    """First run: carry over the old Electron tagger's choices."""
     if os.name != "nt":
         return {}
     old = Path(os.environ.get("APPDATA", "")) / "MuQ Tagger" / "tagger-settings.json"

@@ -1,7 +1,3 @@
-//! The device stream. The audio callback only copies samples out of a
-//! lock-free ring buffer, applies volume, and feeds the visualizer scope;
-//! all decoding happens on the engine thread.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -9,14 +5,13 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample, StreamConfig};
 use rtrb::{Consumer, Producer, RingBuffer};
 
-use crate::shared::{DeviceFormat, Shared};
+use crate::shared::Shared;
+use crate::OutputInfo;
 
 pub struct Output {
-    /// Kept alive for as long as audio should play; dropping it closes the device.
     pub _stream: cpal::Stream,
     pub producer: Producer<f32>,
-    pub format: DeviceFormat,
-    /// Set by this stream's error callback when the device disconnects or fails.
+    pub format: OutputInfo,
     failed: Arc<AtomicBool>,
 }
 
@@ -26,14 +21,12 @@ impl Output {
     }
 }
 
-/// Name of the OS default output device right now, or `None` if there isn't one.
 pub fn default_device_name() -> Option<String> {
     let host = cpal::default_host();
     let device = host.default_output_device()?;
     Some(device.name().unwrap_or_else(|_| "Unknown device".into()))
 }
 
-/// Seconds of audio buffered between the decoder and the device.
 const BUFFER_SECS: f32 = 0.5;
 
 pub fn open(shared: Arc<Shared>) -> Result<Output, String> {
@@ -69,11 +62,12 @@ pub fn open(shared: Arc<Shared>) -> Result<Output, String> {
     Ok(Output {
         _stream: stream,
         producer,
-        format: DeviceFormat {
+        format: OutputInfo {
             device: name,
             sample_rate: rate,
             channels: channels as u32,
             sample_format: sample_format.to_string(),
+            resampling: false,
             exclusive: false,
         },
         failed,
@@ -92,7 +86,6 @@ where
 {
     let channels = config.channels as usize;
     let err_shared = shared.clone();
-    // Current gain, eased towards the target so volume changes don't click.
     let mut gain = f32::from_bits(shared.gain.load(Ordering::Relaxed));
 
     device
@@ -124,8 +117,6 @@ where
                         let (a, b) = chunk.as_slices();
                         let inv = 1.0 / channels as f32;
                         let mut out_frames = data[..avail].chunks_exact_mut(channels);
-                        // Ring capacity and every read are whole frames, so
-                        // both slices hold whole frames.
                         for src in [a, b] {
                             for (frame, dst) in src.chunks_exact(channels).zip(&mut out_frames) {
                                 gain += (target - gain) * 0.002;

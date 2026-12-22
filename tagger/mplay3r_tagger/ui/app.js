@@ -1,5 +1,3 @@
-// MPlay3r Tagger UI. Talks to the Python side over /m/api (JSON) and /m/events (SSE).
-
 const TOKEN = new URLSearchParams(location.search).get('t') || ''
 const $ = (s, el = document) => el.querySelector(s)
 const $$ = (s, el = document) => [...el.querySelectorAll(s)]
@@ -20,8 +18,8 @@ const S = {
   fields: [],
   labels: {},
   settings: null,
-  sel: new Set(),           // selected track ids
-  selNodes: new Set(),      // selected node ids (folders / album groups) for highlighting
+  sel: new Set(),
+  selNodes: new Set(),
   anchor: null,
   openFiles: new Set(),
   openAlbums: new Set(),
@@ -51,7 +49,6 @@ const S = {
 const CONFIDENT = 0.65
 const MAIN_FIELDS = ['title', 'artist', 'album', 'albumArtist', 'track', 'trackTotal', 'disc', 'discTotal', 'year', 'originalYear', 'genre', 'bpm', 'label', 'isrc', 'comment', 'mood', 'mbTrackId', 'mbAlbumId', 'mbReleaseGroupId']
 
-// ------------------------------------------------------------------ helpers
 const fmtDur = (s) => { s = Math.round(s || 0); return s ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : '' }
 const fmtSize = (b) => b >= 1e9 ? `${(b / 1e9).toFixed(2)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.round(b / 1e3)} KB`
 const fmtSpeed = (b) => b > 0 ? `${fmtSize(b)}/s` : ''
@@ -85,7 +82,6 @@ function render () {
   })
 }
 
-// ------------------------------------------------------------------ parts / badges
 const PART_NAMES = { tags: 'T · Tags', cover: 'C · Cover', lyrics: 'L · Lyrics', rename: 'R · Rename / move' }
 function partsHtml (t) {
   if (t.error) return '<span class="badge" style="color:var(--bad)">error</span>'
@@ -115,7 +111,6 @@ function statusBadge (f) {
   return ''
 }
 
-// ------------------------------------------------------------------ trees
 function buildModel () {
   const files = []
   const albums = []
@@ -258,7 +253,6 @@ function trackRow (t, indent, leftSide) {
     <span class="dur">${fmtDur(t.duration)}</span>${leftSide ? '' : confHtml(t.confidence)}${partsHtml(t)}</div>`
 }
 
-// selection ---------------------------------------------------------------
 function visibleTrackOrder (tree) {
   return $$('[data-track]', tree).map((el) => el.dataset.track)
 }
@@ -323,7 +317,6 @@ function selection () {
   return { tracks, folderIds, whole }
 }
 
-// ------------------------------------------------------------------ details
 function renderDetails () {
   const d = $('#details')
   const { tracks } = selection()
@@ -338,7 +331,6 @@ function renderDetails () {
   const val = (x) => x.mixed ? '<span class="mixed">different per file</span>' : x.v ? esc(x.v) : '<span class="nil">empty</span>'
   const fillOnly = S.settings?.fill_only
 
-  // ---- tags: sorted into what will change, what was suggested but left alone, and the rest
   const fields = ts.some((t) => t.proposed.bitrate || t.current.bitrate) ? [...MAIN_FIELDS, 'bitrate'] : MAIN_FIELDS
   const willChange = []
   const suggested = []
@@ -391,7 +383,6 @@ function renderDetails () {
     <div class="meta-wrap"><table class="meta"><colgroup><col style="width:30px"><col style="width:120px"><col><col></colgroup>
       <thead><tr><th></th><th>Tag</th><th>In the file now</th><th>After you save</th></tr></thead><tbody>${body}</tbody></table></div></div>`
 
-  // ---- cover
   const curCov = first.embeddedCover
   const prop = first.proposedCover
   const useCov = ts.every((t) => t.useCover)
@@ -412,7 +403,6 @@ function renderDetails () {
       <div class="cover-actions"><button class="tool small" data-act="choose-cover">Choose…</button><button class="tool small" data-act="cover-file">From file…</button></div>
     </div></div>`
 
-  // ---- what Save will do: one line per T/C/L/R part, so the letters explain themselves
   const nTags = (t) => t.accepted.length
   const tagFiles = ts.filter((t) => nTags(t)).length
   const lyr = first.lyrics
@@ -468,7 +458,6 @@ async function commitEdit (key, value) {
   await call('set_field', ids, key, value)
 }
 
-// ------------------------------------------------------------------ status
 function renderStatus () {
   const st = $('#status-text')
   st.textContent = S.status
@@ -485,7 +474,6 @@ function renderStatus () {
   dot.className = `dot ${S.slsk.status}`
 }
 
-// ------------------------------------------------------------------ actions
 async function act (name, ev) {
   const sel = selection()
   switch (name) {
@@ -568,7 +556,6 @@ function togglePreview (id) {
 }
 $('#preview').addEventListener('ended', () => { S.previewing = null; render() })
 
-// ------------------------------------------------------------------ menus & modals
 function menu (x, y, items) {
   const root = $('#menu-root')
   root.innerHTML = `<div class="menu" style="left:${x}px;top:${y}px">${items.map((it, i) => it ? `<button data-i="${i}" ${it[2] ? 'disabled' : ''}>${esc(it[0])}${it[3] ? `<span class="kb">${esc(it[3])}</span>` : ''}</button>` : '<hr>').join('')}</div>`
@@ -629,7 +616,6 @@ function onContext (ev) {
   menu(ev.clientX, ev.clientY, items)
 }
 
-// release picker
 async function openReleasePicker () {
   const sel = selection()
   const fid = sel.folderIds[0]
@@ -659,7 +645,6 @@ async function openReleasePicker () {
   run()
 }
 
-// song picker
 async function openSongPicker () {
   const sel = selection()
   const x = sel.tracks[0]
@@ -688,7 +673,6 @@ async function openSongPicker () {
   run()
 }
 
-// cover picker
 async function openCoverPicker () {
   const ids = [...S.sel]
   if (!ids.length) return
@@ -704,7 +688,6 @@ async function openCoverPicker () {
   })
 }
 
-// lyrics
 async function openLyrics () {
   const x = selection().tracks[0]
   if (!x) return
@@ -734,7 +717,6 @@ async function openLyrics () {
   })
 }
 
-// history
 async function openHistory () {
   const w = modal('Saved changes', '<div id="hist-list"><div class="empty">Loading…</div></div>', { narrow: false })
   const draw = (list) => {
@@ -752,7 +734,6 @@ async function openHistory () {
   })
 }
 
-// settings
 const LAYOUTS = [
   ['{albumartist} - {album}', 'Artist - Album'],
   ['{albumartist} - {album} ({year})', 'Artist - Album (Year)'],
@@ -851,7 +832,6 @@ function openSettings (section = 'tagging') {
   })
 }
 
-// ------------------------------------------------------------------ soulseek view
 const auto = { request: 0, release: null, busy: false, message: '' }
 
 function renderAuto () {
@@ -1111,7 +1091,6 @@ function renderAlbumResults (box, r) {
   box.innerHTML = head + `<div class="folders">${body}</div>`
 }
 
-// Cancel stops the transfer and deletes its files; the first click asks, the second does it.
 const cancelArmed = new Set()
 const cancelBusy = new Set()
 function dlCancel (d) {
@@ -1180,7 +1159,6 @@ async function slskBest (q = $('#slsk-q').value.trim()) {
   S.bestState = 'Finding the best match…'
   await call('slsk_get_best', q, S.want, S.mode)
 }
-// Mirrors soulseek.parse_entry, only for the live count under the list box.
 function isAlbumLine (l) {
   return /^\s*(album|alb|a)\s*(:|\s[-–—])/i.test(l) || /[\(\[](album|lp|full album)[\)\]]\s*$/i.test(l) || /\s[-–—]\s*["“].+["”]\s*$/.test(l)
 }
@@ -1211,7 +1189,6 @@ function openList () {
   }
 }
 
-// ------------------------------------------------------------------ events
 function onEvents (list) {
   let tree = false
   for (const { kind, payload } of list) {
@@ -1252,7 +1229,6 @@ function connectEvents () {
   es.onerror = () => { es.close(); setTimeout(connectEvents, 1500) }
 }
 
-// ------------------------------------------------------------------ wiring
 function bindSplitters () {
   $$('[data-split]').forEach((el) => {
     el.addEventListener('mousedown', (e) => {
@@ -1348,7 +1324,6 @@ async function boot () {
       if (e.key === ' ' && S.sel.size === 1) { e.preventDefault(); togglePreview([...S.sel][0]) }
     }
   })
-  // Soulseek
   $('#auto-search').onsubmit = searchWeb
   $('#auto-list').onclick = previewRelease
   $('#auto-best').onclick = () => getRelease(false)
@@ -1449,7 +1424,6 @@ async function boot () {
       if (found) { S.sel = new Set([found.t.id]); S.selNodes.clear(); render() }
     }
   })
-  // Drag and drop (the desktop window passes real paths through the API)
   document.addEventListener('dragover', (e) => e.preventDefault())
   document.addEventListener('drop', (e) => e.preventDefault())
 

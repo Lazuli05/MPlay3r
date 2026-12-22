@@ -1,49 +1,29 @@
-//! State shared between the engine thread, the audio callback and the
-//! JavaScript-facing `Engine` object.
-
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use parking_lot::Mutex;
 
-/// Format of a decoded source file.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct SourceFormat {
-    pub codec: String,
-    pub sample_rate: u32,
-    pub channels: u32,
-    pub bits_per_sample: Option<u32>,
-}
+use crate::{OutputInfo, TrackFormat};
 
-/// The device stream the engine writes to.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct DeviceFormat {
-    pub device: String,
-    pub sample_rate: u32,
-    pub channels: u32,
-    pub sample_format: String,
-    pub exclusive: bool,
-}
-
-/// Marks the output frame at which a track (or a seek inside it) becomes
-/// audible. Position and "current track" are derived from these, so they
-/// change exactly when the sound does, even though the decoder runs ahead.
 #[derive(Clone, Debug)]
 pub struct Mark {
-    /// Output frame (counted from engine start) where this track's audio begins.
     pub at: u64,
     pub index: usize,
     pub path: String,
-    /// Track time, in seconds, of the first frame after `at` (non-zero after a seek).
     pub base_secs: f64,
     pub duration_secs: f64,
-    pub format: SourceFormat,
+    pub format: TrackFormat,
+}
+
+impl Mark {
+    pub fn position(&self, played: u64, rate: u32) -> f64 {
+        self.base_secs + if rate > 0 { played.saturating_sub(self.at) as f64 / rate as f64 } else { 0.0 }
+    }
 }
 
 #[derive(Default)]
 pub struct Timeline {
     pub marks: VecDeque<Mark>,
-    /// Output frame where the queue's audio ends; set once the last track is fully decoded.
     pub end_at: Option<u64>,
 }
 
@@ -53,8 +33,15 @@ impl Timeline {
         self.end_at = None;
     }
 
-    /// The mark that is audible at `played`, or the first queued one if
-    /// nothing has reached the speakers yet.
+    pub fn replace(&mut self, mark: Option<Mark>) {
+        self.clear();
+        self.marks.extend(mark);
+    }
+
+    pub fn audible(&self, played: u64) -> Option<&Mark> {
+        if self.end_at.is_some_and(|end| played >= end) { None } else { self.current(played) }
+    }
+
     pub fn current(&self, played: u64) -> Option<&Mark> {
         self.marks
             .iter()
@@ -63,7 +50,6 @@ impl Timeline {
             .or_else(|| self.marks.front())
     }
 
-    /// Drop marks that are fully in the past.
     pub fn prune(&mut self, played: u64) {
         while self.marks.len() >= 2 && self.marks[1].at <= played {
             self.marks.pop_front();
@@ -71,7 +57,6 @@ impl Timeline {
     }
 }
 
-/// Recent output samples (mono mix) for the spectrum analyzer.
 pub struct Scope {
     buf: Vec<f32>,
     pos: usize,
@@ -88,7 +73,6 @@ impl Scope {
         self.pos = (self.pos + 1) % self.buf.len();
     }
 
-    /// Copies the newest `n` samples, oldest first.
     pub fn latest(&self, n: usize, out: &mut Vec<f32>) {
         let len = self.buf.len();
         let n = n.min(len);
@@ -100,24 +84,19 @@ impl Scope {
     }
 
     pub fn clear(&mut self) {
-        self.buf.iter_mut().for_each(|s| *s = 0.0);
+        self.buf.fill(0.0);
     }
 }
 
 pub struct Shared {
-    /// Output frames taken from the ring buffer by the audio callback
-    /// (including frames discarded by a flush), since the engine started.
     pub played_frames: AtomicU64,
     pub paused: AtomicBool,
-    /// Linear gain applied in the callback, as f32 bits.
     pub gain: AtomicU32,
-    /// Volume slider value 0..1 as the UI set it, as f32 bits.
     pub volume: AtomicU32,
-    /// Set by the engine thread; the callback empties the ring buffer and clears it.
     pub flush_req: AtomicBool,
     pub scope: Mutex<Scope>,
     pub timeline: Mutex<Timeline>,
-    pub device: Mutex<Option<DeviceFormat>>,
+    pub device: Mutex<Option<OutputInfo>>,
     pub last_error: Mutex<Option<String>>,
 }
 
@@ -163,7 +142,6 @@ impl Default for Shared {
     }
 }
 
-/// Maps a 0..1 slider to gain over a 60 dB range, so the slider feels even.
 pub fn slider_to_gain(v: f32) -> f32 {
     if v <= 0.0 {
         0.0
@@ -195,7 +173,7 @@ mod tests {
     }
 
     fn mark(at: u64, index: usize) -> Mark {
-        Mark { at, index, path: String::new(), base_secs: 0.0, duration_secs: 10.0, format: SourceFormat::default() }
+        Mark { at, index, path: String::new(), base_secs: 0.0, duration_secs: 10.0, format: TrackFormat::default() }
     }
 
     #[test]

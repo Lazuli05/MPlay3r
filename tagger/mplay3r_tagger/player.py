@@ -1,4 +1,3 @@
-"""Private desktop worker. Only the launching player gets a connection."""
 import json
 import ctypes
 import re
@@ -17,7 +16,6 @@ def selection(full, index):
     if type(index) is not int or not 0 <= index < len(full.tracks):
         raise ValueError("Unknown track")
     track = full.tracks[index]
-    # Preserve the release's original disc, track number and total for tagging.
     return replace(full, tracks=[track]), f"{track.artist or full.artist} - {track.title}"
 
 
@@ -26,9 +24,6 @@ def _name(path):
 
 
 def job_progress(job, files, missing, write=None):
-    """Per-song progress of an album job for the player: {"phase", "tracks"}.
-    Each track is {"i": index in the player's tracklist, "state", "pct"}.
-    `missing` maps the job's tracklist positions to the player's indices."""
     hits = {h.path: h.id for h in job.folder.files}
     saved = {_name(r["path"]) for r in write.results if r.get("ok")} if write else set()
     tracks = []
@@ -103,7 +98,6 @@ class Player:
         if not result["ok"]:
             raise ValueError("No complete match in your Tagger format. Try another release or format.")
         job = c.slsk.albums[result["download"]]
-        # The job's tracklist is the release's tracks minus the ones already owned.
         local = [i for i in range(len(release.tracks)) if i not in job.existing]
         missing = local if index is None else [index for _ in local]
         last_change = time.monotonic()
@@ -151,19 +145,15 @@ def serve(name):
                 try:
                     send(msg["id"], {"progress": progress})
                 except OSError:
-                    pass        # the player closed; keep importing
+                    pass
             try:
                 reply = {"result": player.request(msg["method"], msg["value"], msg.get("index"), report)}
             except Exception as exc:
                 reply = {"error": str(exc) or "Tagger request failed"}
             send(msg["id"], reply)
 
-        # Keep browsing responsive during a transfer. Serialize writes and
-        # account use, and finish accepted imports if the player closes.
         with ThreadPoolExecutor(2) as searches, ThreadPoolExecutor(1) as downloads:
             pending = b""
-            # A synchronous Windows pipe read also blocks writes on that
-            # handle. Read only available bytes so replies can go out.
             while ctypes.windll.kernel32.PeekNamedPipe(handle, None, 0, None, ctypes.byref(available), None):
                 if not available.value:
                     time.sleep(0.05)

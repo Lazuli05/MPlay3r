@@ -12,7 +12,6 @@ export declare const __napiBindingTarget: 'native' | 'wasm32-wasi' | 'wasm32-was
 export declare class Engine {
   constructor()
   setQueue(paths: Array<string>, startIndex: number): void
-  /** Replaces the tracks after the one playing, without interrupting it. */
   setUpcoming(paths: Array<string>): void
   play(): void
   pause(): void
@@ -24,14 +23,11 @@ export declare class Engine {
   seek(seconds: number): void
   setVolume(volume: number): void
   status(): EngineStatus
-  /** Band levels 0..1, low to high frequency, of what is playing now. */
   spectrum(bands: number): Array<number>
-  /** Stops playback and closes the device. The object is unusable afterwards. */
   shutdown(): void
 }
 
 export interface EngineStatus {
-  /** "stopped" | "playing" | "paused" */
   state: string
   index: number
   path?: string

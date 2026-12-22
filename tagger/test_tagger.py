@@ -1,4 +1,4 @@
-﻿import asyncio
+import asyncio
 import os
 import tempfile
 import time
@@ -123,7 +123,7 @@ class CancelTests(unittest.TestCase):
     def test_cancel_album_deletes_partial_finished_and_earlier_attempt_files(self):
         done = self.file("01 Intro.flac")
         partial = self.file("02 Song.flac")
-        earlier = self.file("01 Intro (1).flac")     # from a folder it fell back from
+        earlier = self.file("01 Intro (1).flac")
         unrelated = self.file("03 Other.flac")
         job = AlbumJob("job", "q", "Album", SimpleNamespace(user="peer", files=[], quality="FLAC", size=2),
                        dl_ids=["a", "b"])
@@ -138,7 +138,7 @@ class CancelTests(unittest.TestCase):
         self.service.by_transfer[id(t)] = b
         res = self.service.cancel("job", str(self.root))
         self.assertEqual(res["deleted"], 3)
-        self.assertEqual(self.service._call.call_count, 1)     # only the active transfer is aborted
+        self.assertEqual(self.service._call.call_count, 1)
         self.assertFalse(done.exists() or partial.exists() or earlier.exists())
         self.assertTrue(unrelated.exists())
         self.assertEqual((self.service.albums, self.service.downloads, self.service.by_transfer), ({}, {}, {}))
@@ -153,7 +153,7 @@ class CancelTests(unittest.TestCase):
         self.service.by_transfer[id(t)] = dl
         snap = SimpleNamespace(state=TransferState.DOWNLOADING, bytes_transfered=1, speed=1)
         asyncio.run(self.service._on_progress(SimpleNamespace(updates=[(t, None, snap)])))
-        t.local_path = None      # what aioslsk does when it aborts
+        t.local_path = None
         res = self.service.cancel("d", str(self.root))
         self.assertEqual(res["deleted"], 1)
         self.assertFalse(partial.exists())
@@ -181,8 +181,6 @@ def _hit(name, ext="mp3"):
 
 
 class SoulseekCase(unittest.TestCase):
-    """A service whose transfers are fakes driven by progress events."""
-
     def setUp(self):
         self.service = Soulseek(Mock(), Mock())
         self.service.client = Mock()
@@ -190,7 +188,7 @@ class SoulseekCase(unittest.TestCase):
         self.service._full_listing = Mock(return_value=None)
         self.transfers = {}
         self.service._start = self.start
-        self.requests = []      # coroutines the service scheduled on its loop
+        self.requests = []
         p = patch("mplay3r_tagger.soulseek.asyncio.run_coroutine_threadsafe",
                   side_effect=lambda coro, loop: self.requests.append(coro))
         p.start()
@@ -224,8 +222,6 @@ class SoulseekCase(unittest.TestCase):
         return job, [self.service.downloads[i] for i in job.dl_ids]
 
 class DeferTests(SoulseekCase):
-    """Peers that cap how many files one user may queue answer "Too many files"."""
-
     def test_refused_album_file_waits_then_album_finishes(self):
         job, (a, b, c) = self.album()
         self.event(c, TransferState.FAILED, "Too many files")
@@ -233,7 +229,7 @@ class DeferTests(SoulseekCase):
         card = self.service.downloads_state()[0]
         self.assertEqual((card["state"], card["total"]), ("queued", 3))
         self.assertIn("waiting", card["note"])
-        self.event(a, TransferState.COMPLETE)       # frees a place: ask for c again
+        self.event(a, TransferState.COMPLETE)
         self.assertEqual(c.state, "queued")
         self.run_requests()
         self.event(b, TransferState.COMPLETE)
@@ -263,7 +259,7 @@ class DeferTests(SoulseekCase):
         job, (a, b, c) = self.album()
         self.event(c, TransferState.FAILED, "Too many files")
         c.retry_at = time.time() - 1
-        c.deferred_since = time.time() - 10 * 60    # long wait, but a and b are still in their queue
+        c.deferred_since = time.time() - 10 * 60
         self.service._check_deferred(time.time())
         self.assertEqual(c.state, "queued")
         self.assertEqual(len(self.requests), 1)
@@ -277,7 +273,6 @@ class DeferTests(SoulseekCase):
         self.service._check_deferred(time.time())
         self.assertEqual(dl.state, "failed")
         self.assertIn("Too many files", dl.error)
-        # with another source available it moves on to that instead
         alt = Download("t", "song", "peer", "Music\\b.mp3", "b.mp3", 10, "MP3", alternatives=[_hit("x.mp3")])
         self.start(alt)
         self.service.downloads["t"] = alt
@@ -310,7 +305,7 @@ class AlbumExtrasTests(SoulseekCase):
         self.assertEqual((card["done"], card["total"]), (0, 2))
         self.event(a, TransferState.COMPLETE)
         self.event(b, TransferState.COMPLETE)
-        self.assertEqual(job.state, "downloading")      # the lyrics are on their way
+        self.assertEqual(job.state, "downloading")
         self.run_requests()
         self.event(lrc, TransferState.COMPLETE)
         self.assertEqual(job.state, "complete")
@@ -327,7 +322,7 @@ class AlbumExtrasTests(SoulseekCase):
 
         def sleep(_):
             if sleeps:
-                self.service.client = None      # stop after one pass
+                self.service.client = None
             sleeps.append(1)
         with patch("mplay3r_tagger.soulseek.asyncio.sleep", AsyncMock(side_effect=sleep)):
             asyncio.run(self.service._watchdog(client))
@@ -351,7 +346,6 @@ class PlayerProgressTests(unittest.TestCase):
     def setUp(self):
         from mplay3r_tagger.player import job_progress
         self.progress = job_progress
-        # Track 0 of a three-track release is owned, so the job's tracklist is [1, 2].
         self.hits = [SimpleNamespace(id="h1", path="u\\A\\02.flac"), SimpleNamespace(id="h2", path="u\\A\\03.flac")]
         self.job = SimpleNamespace(state="downloading", import_status="", attempts=1,
                                    folder=SimpleNamespace(files=self.hits, track_of={"h1": 0, "h2": 1}))
@@ -431,7 +425,7 @@ class FolderSearchTests(unittest.TestCase):
         self.service.download_album(folder, "Artist", "Album")
         names = [c.args[0].name for c in self.service._start.call_args_list]
         self.assertEqual(set(names[:3]), {"1.mp3", "2.mp3", "6.mp3"})
-        self.assertEqual(names[3:], ["cover.jpg"])      # optional extras go after the audio
+        self.assertEqual(names[3:], ["cover.jpg"])
         with self.assertRaisesRegex(RuntimeError, "already queued"):
             self.service.download_album(folder, "Artist", "Album")
 
@@ -721,13 +715,11 @@ class LayoutTests(unittest.TestCase):
                            "title": "Moulder"}, s)
         t.source = "MusicBrainz"
         self.assertEqual(t.effective()["album"], "October Country")
-        t.accepted.remove("album")  # even with the file's own album kept, the folder uses the release's
+        t.accepted.remove("album")
         fp = Folder(id="x", folder="x", name="x", hint_artist="", hint_album="", hint_year="", local_cover_path=None, tracks=[t])
         self.assertEqual(_target_for(t, fp, s), os.path.join(lib, "Ghost Mountain - October Country", "01 - Moulder.mp3"))
 
 class IdentityTests(unittest.TestCase):
-    """Files whose names are another song than their own recording ID (ISRC)."""
-
     def track(self, tid, title, artist, isrc, album=""):
         from mplay3r_tagger.models import Track
         from mplay3r_tagger.tags import empty_tags
@@ -761,19 +753,18 @@ class IdentityTests(unittest.TestCase):
         self.lookup.search_songs.side_effect = lambda title, artist, *a, **k: (
             [self.song("Von dutch", "Charli xcx", "BRAT", "USAT22313737")] if title == "Von dutch"
             else [self.song("B2b", "Charli xcx", "BRAT", "USAT22313738")] if title == "B2b" else [])
-        self.assertEqual(identity_problem(self.wrong), "")      # unknown until looked up
+        self.assertEqual(identity_problem(self.wrong), "")
         match_folder(self.lookup, self.fp, self.settings, lambda s: None)
         searched = [c.args[:2] for c in self.lookup.search_songs.call_args_list]
         self.assertIn(("Von dutch", "Charli xcx"), searched)
         self.assertNotIn(("One More Time", "Anthony Ramos"), searched)
-        eff = self.wrong.effective()        # fill-only doesn't keep another song's names
+        eff = self.wrong.effective()
         self.assertEqual((eff["title"], eff["artist"], eff["album"]), ("Von dutch", "Charli xcx", "BRAT"))
         self.assertEqual((identity_problem(self.wrong), identity_problem(self.right)), ("", ""))
         self.assertEqual(self.fp.note, "")
 
     def test_unresolved_conflict_blocks_the_match(self):
         from mplay3r_tagger.planner import identity_problem, match_folder
-        # A catalogue that lists a re-upload under the original's ISRC: names agree with the file, not the ID.
         self.lookup.search_songs.side_effect = lambda title, artist, *a, **k: (
             [self.song("B2b", "Charli xcx", "BRAT", "USAT22313738")] if title == "B2b" else [])
         match_folder(self.lookup, self.fp, self.settings, lambda s: None)
