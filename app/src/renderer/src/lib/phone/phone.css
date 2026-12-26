@@ -32,9 +32,6 @@
 :root.phone .np-phone .slot-console .ci-title {
   font-size: 17px;
 }
-:root.phone .np-phone .slot-console .ci-album {
-  display: none;
-}
 
 :root.phone .np-phone .slot-console .transport {
   gap: clamp(6px, 2.4vw, 12px);
@@ -128,10 +125,8 @@
 :root.phone .phone-page .layout:not(.view-now-playing) .slot-console .console-info {
   gap: 1px;
 }
-:root.phone .phone-page .layout:not(.view-now-playing) .slot-console :is(.key-prev, .key-shuffle, .dj-wrap) {
-  display: none;
-}
-:root.phone .phone-page .layout:not(.view-now-playing) .slot-console .ci-album {
+:root.phone .phone-page .layout:not(.view-now-playing) .slot-console :is(.key-prev, .key-shuffle, .dj-wrap, .ci-album),
+:root.phone .np-phone .slot-console .ci-album {
   display: none;
 }
 

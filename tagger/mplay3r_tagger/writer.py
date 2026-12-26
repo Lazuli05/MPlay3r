@@ -126,7 +126,7 @@ class Journal:
                 cur = e["final"]
                 if os.path.normcase(cur) != os.path.normcase(e["orig"]) and Path(cur).exists():
                     Path(e["orig"]).parent.mkdir(parents=True, exist_ok=True)
-                    shutil.move(cur, e["orig"])
+                    _move(cur, e["orig"])
                     lrc_new, lrc_old = Path(cur).with_suffix(".lrc"), Path(e["orig"]).with_suffix(".lrc")
                     if lrc_new.exists() and not lrc_old.exists():
                         shutil.move(str(lrc_new), str(lrc_old))
@@ -151,7 +151,7 @@ class Journal:
             try:
                 if s["kind"] == "moved" and Path(s["to"]).exists():
                     Path(s["from"]).parent.mkdir(parents=True, exist_ok=True)
-                    shutil.move(s["to"], s["from"])
+                    _move(s["to"], s["from"])
                 elif s["kind"] == "replaced":
                     shutil.copy2(d / "files" / s["backup"], s["path"])
                 elif s["kind"] == "created" and Path(s["path"]).exists():
@@ -166,10 +166,23 @@ class Journal:
         return ok, errors
 
 
+def _move(src, dest) -> None:
+    if os.path.lexists(dest) and not os.path.samefile(src, dest):
+        raise FileExistsError(f"Another file is already at {dest}")
+    shutil.move(str(src), str(dest))
+
+
+def _backup(session: Path, manifest: dict, target) -> None:
+    name = "replaced-" + uuid.uuid4().hex[:6]
+    shutil.copy2(target, session / "files" / name)
+    manifest["side"].append({"kind": "replaced", "path": str(target), "backup": name})
+
+
 def _prune_empty(folder: Path, stop_at: int = 1) -> None:
     for _ in range(stop_at):
         try:
-            if folder.is_dir() and not any(folder.iterdir()):
+            if folder.is_dir() and all(p.name == ".DS_Store" for p in folder.iterdir()):
+                (folder / ".DS_Store").unlink(missing_ok=True)
                 folder.rmdir()
                 folder = folder.parent
             else:
@@ -217,10 +230,13 @@ def run_job(job: Job, journal: Journal) -> None:
             if tj.target:
                 dest = Path(tj.target)
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(tj.path, dest)
+                _move(tj.path, dest)
                 lrc = Path(tj.path).with_suffix(".lrc")
                 if lrc.exists():
-                    shutil.move(str(lrc), str(dest.with_suffix(".lrc")))
+                    moved_lrc = dest.with_suffix(".lrc")
+                    if moved_lrc.exists() and not moved_lrc.samefile(lrc):
+                        _backup(d, m, moved_lrc)
+                    shutil.move(str(lrc), str(moved_lrc))
                 entry["final"] = str(dest)
             finals[tj.path] = entry["final"]
             job.done += 1
@@ -242,9 +258,7 @@ def run_job(job: Job, journal: Journal) -> None:
             if job.folder_cover_action == "sync":
                 target = dest_dir / "cover.jpg"
                 if target.exists():
-                    name = "folder-cover-" + uuid.uuid4().hex[:6]
-                    shutil.copy2(target, d / "files" / name)
-                    m["side"].append({"kind": "replaced", "path": str(target), "backup": name})
+                    _backup(d, m, target)
                 else:
                     m["side"].append({"kind": "created", "path": str(target)})
                 srcb = Path(job.folder_cover_source).read_bytes()
@@ -257,15 +271,13 @@ def run_job(job: Job, journal: Journal) -> None:
                     srcb = buf.getvalue()
                 target.write_bytes(srcb)
             elif job.folder_cover_action == "remove" and existing and Path(existing).exists():
-                name = "folder-cover-" + uuid.uuid4().hex[:6]
-                shutil.copy2(existing, d / "files" / name)
-                m["side"].append({"kind": "replaced", "path": existing, "backup": name})
+                _backup(d, m, existing)
                 Path(existing).unlink()
         except OSError:
             pass
     moved_away = any(os.path.normcase(str(Path(f).parent)) != os.path.normcase(str(src)) for f in finals.values())
     if moved_away and src.is_dir() and len(dest_dirs) == 1:
-        leftovers = list(src.iterdir())
+        leftovers = [p for p in src.iterdir() if p.name != ".DS_Store"]
         if leftovers and all(p.is_file() and p.suffix.lower() in SIDE_EXTS for p in leftovers):
             dest_dir = Path(next(iter(dest_dirs)))
             for p in leftovers:
@@ -300,21 +312,6 @@ class WriteQueue:
         self.q.put(job)
         self.on_change()
 
-    def cancel_pending(self) -> int:
-        n = 0
-        with self.lock:
-            for j in self.jobs:
-                if j.status == "pending":
-                    j.status = "cancelled"
-                    n += 1
-        self.on_change()
-        return n
-
-    def clear_finished(self) -> None:
-        with self.lock:
-            self.jobs = [j for j in self.jobs if j.status in ("pending", "running")]
-        self.on_change()
-
     def state(self) -> dict:
         with self.lock:
             jobs = list(self.jobs)
@@ -333,9 +330,6 @@ class WriteQueue:
     def _loop(self) -> None:
         while True:
             job = self.q.get()
-            if job.status == "cancelled":
-                self.on_done(job)
-                continue
             job.status = "running"
             self.on_change()
             try:

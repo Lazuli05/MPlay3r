@@ -81,13 +81,8 @@
     width: min(420px, calc(100vw - 32px));
     padding: 22px 22px 18px;
     border-radius: 22px;
-    color: #fff;
-    background: linear-gradient(135deg, rgba(28, 26, 38, 0.86), rgba(18, 16, 26, 0.8));
-    backdrop-filter: blur(26px) saturate(150%);
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
   }
   h2 {
-    margin: 0;
     font-size: 18px;
     font-weight: 800;
     letter-spacing: -0.01em;

@@ -1,7 +1,6 @@
 <script lang="ts">
-  import type { Item } from '../state/browse.svelte'
+  import { browse, type Item } from '../state/browse.svelte'
   import { daylists, type Daylist } from '../state/daylists.svelte'
-  import { browse } from '../state/browse.svelte'
   import { albumsLive, listLive } from '../state/live'
   import { library } from '../state/library.svelte'
   import { player } from '../state/player.svelte'
@@ -37,7 +36,6 @@
       }
       case 'daylist': {
         const tracks = daylists.tracks(item.daylist)
-
         return {
           title: item.daylist.name,
           sub: `Daylist · ${tracks.length} songs`,
@@ -116,37 +114,7 @@
 </div>
 
 <style>
-  .card {
-    position: relative;
-    min-width: 0;
-    container-type: inline-size;
-  }
-  .card-main {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    width: 100%;
-    text-align: left;
-    cursor: pointer;
-    padding: 0;
-  }
-  .card-art {
-    position: relative;
-    margin-bottom: 8px;
-  }
-  .card-title,
-  .card-sub {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
   .card-play {
-    position: absolute;
-    right: 10px;
-    top: calc(100cqw - 54px);
-    display: grid;
-    place-items: center;
-    cursor: pointer;
     opacity: 0;
     translate: 0 6px;
     transition: opacity 0.18s ease, translate 0.18s var(--ease-out);
@@ -175,18 +143,11 @@
     }
   }
   .eq {
-    display: inline-flex;
     gap: 3px;
-    align-items: flex-end;
     height: 15px;
   }
   .eq i {
-    width: 3px;
-    height: 15px;
     border-radius: 1.5px;
-    transform-origin: bottom;
-    background: currentColor;
-    transform: scaleY(0.25);
   }
   .stack {
     position: relative;

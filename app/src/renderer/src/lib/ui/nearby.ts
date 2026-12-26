@@ -1,5 +1,4 @@
 const ROWS = 2
-/** The title and gap under each cover, so that a row is counted whole. */
 const ROW_EXTRA = 80
 const MIN_AHEAD = 400
 const STEP = 100
@@ -14,7 +13,6 @@ function scrollerOf(node: HTMLElement): HTMLElement | null {
   return null
 }
 
-/** Watches from the scrolling panel itself: measured from the window, everything past the panel's edge counts as hidden. */
 function observerFor(root: HTMLElement | null, ahead: number): IntersectionObserver {
   let sizes = observers.get(root ?? document)
   if (!sizes) observers.set(root ?? document, (sizes = new Map()))
@@ -33,7 +31,6 @@ function observerFor(root: HTMLElement | null, ahead: number): IntersectionObser
   return io
 }
 
-/** Calls back once, when the element is on screen or within about two rows of it. */
 export function nearby(node: HTMLElement, onNear: () => void): { destroy(): void } {
   const ahead = Math.max(MIN_AHEAD, ROWS * (node.offsetHeight + ROW_EXTRA))
   const io = observerFor(scrollerOf(node), Math.ceil(ahead / STEP) * STEP)

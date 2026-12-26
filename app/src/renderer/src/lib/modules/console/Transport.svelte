@@ -41,12 +41,4 @@
     align-items: center;
     justify-content: center;
   }
-  .key {
-    flex: none;
-    display: grid;
-    place-items: center;
-    cursor: pointer;
-    font: inherit;
-    color: inherit;
-  }
 </style>

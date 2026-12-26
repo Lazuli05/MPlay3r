@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { DJ_VECTOR_LEN as D, DJ_VECTOR_LAYOUT } from '../dj'
+import { DJ_VECTOR_LEN as D } from '../dj'
 import { buildCatalogue, sessionWeights } from './recommend'
 import { soundLink } from './sounds'
 
@@ -34,7 +34,6 @@ it('learns acoustic links without shared tags and distinguishes opposing sounds'
 
 it('ignores obsolete analysis and learns again after retagging without decoding', () => {
   const {tracks,features} = fixture()
-  expect(DJ_VECTOR_LAYOUT).toHaveLength(D)
   features[0].vector = Array(22).fill(1)
   const cat = buildCatalogue(tracks,features)
   expect(cat.genreSounds.get('aaa')!.songs).toBe(2)

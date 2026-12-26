@@ -188,8 +188,6 @@ impl Library {
         }
     }
 
-
-
     pub fn track_count(&self) -> usize {
         self.state.read().unwrap().tracks.len()
     }
@@ -431,7 +429,9 @@ fn walk(dir: &Path, rel: &str, out: &mut Vec<FileEntry>) {
         let Ok(meta) = std::fs::metadata(&full) else { continue };
         let child = format!("{rel}/{name}");
         if meta.is_dir() {
-            if IGNORED_DIRS.contains(&name.to_ascii_lowercase().as_str()) {
+            let loops = e.file_type().is_ok_and(|t| t.is_symlink())
+                && full.canonicalize().is_ok_and(|target| dir.canonicalize().is_ok_and(|d| d.starts_with(target)));
+            if loops || IGNORED_DIRS.contains(&name.to_ascii_lowercase().as_str()) {
                 continue;
             }
             walk(&full, &child, out);

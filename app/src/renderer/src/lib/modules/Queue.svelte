@@ -89,7 +89,7 @@
         <div class="q-item" in:rowIn out:rowOut animate:rowMove>
         {#if r.i === firstDjIndex && dj.seed}
           <div class="dj-divider" aria-label="DJ picks from {dj.seed.label}">
-            <span>DJ · from {dj.seed.label}</span>
+            <span class="ellipsis">DJ · from {dj.seed.label}</span>
           </div>
         {/if}
         <button
@@ -112,8 +112,8 @@
             <Cover ids={r.albumId ? [r.albumId] : []} trackId={r.trackId} size={160} />
           </span>
           <span class="q-text">
-            <span class="q-name">{r.title}</span>
-            {#if r.artist}<span class="q-artist">{r.artist}</span>{/if}
+            <span class="q-name ellipsis">{r.title}</span>
+            {#if r.artist}<span class="q-artist ellipsis">{r.artist}</span>{/if}
           </span>
           <span class="q-meta">
             {#if r.isDj}<span class="dj-chip">DJ</span>{/if}
@@ -151,6 +151,11 @@
     opacity: 0.65;
   }
   .q-played {
+    margin-left: auto;
+    font-size: var(--fs-small);
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 3px;
     opacity: 0;
     transition: opacity 0.2s ease;
   }
@@ -162,13 +167,6 @@
     .q-played {
       opacity: 0.75;
     }
-  }
-  .q-played {
-    margin-left: auto;
-    font-size: var(--fs-small);
-    cursor: pointer;
-    text-decoration: underline;
-    text-underline-offset: 3px;
   }
   .q-empty {
     margin: 0;
@@ -238,12 +236,6 @@
   .q-name {
     font-size: var(--fs-body);
   }
-  .q-name,
-  .q-artist {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
   .q-artist {
     font-size: var(--fs-small);
     opacity: 0.65;
@@ -277,9 +269,6 @@
     opacity: 0.28;
   }
   .dj-divider span {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
     max-width: 80%;
   }
   .dj-chip {

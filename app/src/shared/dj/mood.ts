@@ -1,14 +1,9 @@
 import type { MapTrack } from './map'
 
-/** How music feels, each from 0 to 1. For an analysed song it is its rank within the library. */
 export interface Mood {
-  /** Calm to intense. */
   energy: number
-  /** Dark and muffled to bright and crisp. */
   bright: number
-  /** Free-flowing to a steady machine beat. */
   pulse: number
-  /** Noisy to melodic. */
   melody: number
 }
 
@@ -16,19 +11,21 @@ export const MOOD_KEYS = ['energy', 'bright', 'pulse', 'melody'] as const
 
 const CENTROID = 14, FLATNESS = 17, FLUX = 20, PULSE = 22, HARMONIC = 23, ONSETS = 24
 
-/** Averages pull towards the middle. This spreads playlists back over the whole range. */
 const SPREAD = 1.6
 
 const clamp01 = (x: number): number => Math.max(0, Math.min(1, x))
 
-/** Each value's place among all of them, from 0 to 1. Equal values share a place. */
-function ranks(values: number[]): number[] {
-  const order = values.map((v, i) => ({ v: Number.isFinite(v) ? v : 0, i })).sort((a, b) => a.v - b.v)
-  const out = new Array<number>(values.length)
+export function writeRanks(order: Array<{ v: number; i: number }>, out: { [i: number]: number }): void {
   for (let a = 0, b = 0; a < order.length; a = b) {
     while (b < order.length && order[b].v === order[a].v) b++
     for (let k = a; k < b; k++) out[order[k].i] = (a + b) / (2 * order.length)
   }
+}
+
+function ranks(values: number[]): number[] {
+  const order = values.map((v, i) => ({ v: Number.isFinite(v) ? v : 0, i })).sort((a, b) => a.v - b.v)
+  const out = new Array<number>(values.length)
+  writeRanks(order, out)
   return out
 }
 
@@ -54,7 +51,6 @@ export function rankMoods(features: Array<{ energy: number | null; vector: Array
   return out
 }
 
-/** A fair guess from genre alone, for songs that have not been analysed. [energy, bright, pulse, melody] */
 const GENRE_MOODS: Array<[RegExp, [number, number, number, number]]> = [
   [/ambient|drone|new age|sleep/, [0.08, 0.3, 0.2, 0.75]],
   [/classical|piano|chamber|orchestra/, [0.12, 0.3, 0.2, 0.95]],
@@ -82,7 +78,6 @@ export function guessMood(tags: string[]): Mood | null {
   return { energy: mean(0), bright: mean(1), pulse: mean(2), melody: mean(3) }
 }
 
-/** The average mood of these songs. The middle of everything when nothing is known about them. */
 export function averageMood(rows: Array<Pick<MapTrack, 'mood' | 'tags'>>): Mood {
   const moods = rows.map((t) => t.mood ?? guessMood(t.tags)).filter((m): m is Mood => !!m)
   const mean = (k: keyof Mood): number =>

@@ -1,5 +1,6 @@
 import json
 import os
+import sys
 from pathlib import Path
 
 from .planner import strip_artist_prefix
@@ -10,7 +11,15 @@ from .textmatch import render_template
 
 def index_path():
     root = os.environ.get("MUQ_DATA_DIR")
-    return (Path(root) if root else Path(os.environ.get("APPDATA", Path.home())) / "MPlay3r") / "library/index.json"
+    if not root:
+        if os.name == "nt":
+            base = Path(os.environ.get("APPDATA", Path.home()))
+        elif sys.platform == "darwin":
+            base = Path.home() / "Library" / "Application Support"
+        else:
+            base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+        root = base / "MPlay3r"
+    return Path(root) / "library/index.json"
 
 
 def album_folder(release, settings):

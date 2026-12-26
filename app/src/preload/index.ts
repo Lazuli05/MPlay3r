@@ -5,9 +5,7 @@ import type { LibrarySnapshot, PlayStat, Playlist, ScanProgress } from '@shared/
 import type { DjRequest, DjResult, DjStatus } from '@shared/dj'
 import type { RemoteStatus } from '@shared/remote'
 import type { HandoffState } from '@shared/handoff'
-import type { DownloadProgress } from '@shared/online'
-
-
+import type { DownloadProgress, SharingStatus } from '@shared/online'
 
 function subscribe<T>(channel: string, listener: (value: T) => void): () => void {
   const handler = (_event: IpcRendererEvent, value: T): void => listener(value)
@@ -16,7 +14,9 @@ function subscribe<T>(channel: string, listener: (value: T) => void): () => void
 }
 
 const api = {
-  online: process.platform === 'win32' ? {
+  online: {
+    share: (on: boolean): Promise<void> => ipcRenderer.invoke('online:share', on),
+    onSharing: (listener: (status: SharingStatus) => void) => subscribe('online:sharing', listener),
     search: (query: string): Promise<Array<{
       id: string; title: string; artist: string; year: string; cover_url: string; track_count: number; owned: number
     }>> => ipcRenderer.invoke('online:search', query),
@@ -35,7 +35,7 @@ const api = {
         ipcRenderer.removeListener('online:progress', handler)
       }
     }
-  } : undefined,
+  },
   engine: {
     info: (): Promise<EngineInfo> => ipcRenderer.invoke('engine:info'),
     status: (): Promise<EngineStatus> => ipcRenderer.invoke('engine:status'),

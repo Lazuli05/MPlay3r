@@ -1,6 +1,8 @@
 import './lib/engine/handoff'
 import { mount } from 'svelte'
-import './lib/themes'
+import '@fontsource-variable/manrope'
+import './lib/themes/base.css'
+import './lib/themes/glass.css'
 import App from './App.svelte'
 
 const target = document.getElementById('app')

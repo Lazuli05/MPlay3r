@@ -10,7 +10,6 @@ export interface GenreProfile {
 
 const TAG_SHARE = 0.6
 const SPREAD_POWER = 4
-/** Only genres at least this close to the furthest available one stay in the draw. */
 const SPREAD_KEEP = 0.9
 
 function unitTags(v: Map<string, number>): Map<string, number> {
@@ -56,7 +55,6 @@ export function genreProfiles(rows: MapTrack[], minTracks: number): GenreProfile
   return [...byGenre].filter(([, l]) => l.length >= minTracks).map(([g, l]) => profileOf(g, l, rarity))
 }
 
-/** 0 for nothing in common, 1 for the same tags and the same sound. */
 export function likeness(a: GenreProfile, b: GenreProfile): number {
   let tags = 0
   for (const [tag, w] of a.tags) tags += w * (b.tags.get(tag) ?? 0)
@@ -66,7 +64,6 @@ export function likeness(a: GenreProfile, b: GenreProfile): number {
   return TAG_SHARE * tags + (1 - TAG_SHARE) * ((1 + sound) / 2)
 }
 
-/** Draws genres at random, each one well away from those already drawn. */
 export function spreadGenres(genres: GenreProfile[], n: number, rng: () => number = Math.random): GenreProfile[] {
   const pool = genres.map((g) => ({ g, distance: 1 }))
   const out: GenreProfile[] = []
@@ -90,7 +87,6 @@ export function spreadGenres(genres: GenreProfile[], n: number, rng: () => numbe
   return out
 }
 
-/** The songs that belong to each genre: every song goes only to the genre it is most like. */
 export function divideTracks(rows: MapTrack[], genres: GenreProfile[]): Set<string>[] {
   const out = genres.map(() => new Set<string>())
   if (genres.length === 0) return out

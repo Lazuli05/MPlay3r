@@ -1,9 +1,5 @@
 import { SWIRL_COLORS } from './colors'
 
-/**
- * One piece of GLSL per look: `vec3 draw(vec2 p)`, with p from -1 to 1, returning an OKLab colour.
- * They share the helpers in paint.ts. `colors` runs from dark to light and `glow` is the highlight.
- */
 export const DRAWINGS = {
   clouds: `
 vec3 draw(vec2 p) {
@@ -21,7 +17,6 @@ vec3 draw(vec2 p) {
 }`,
 
   water: `
-// The net of light on the floor of a pool.
 vec3 draw(vec2 p) {
   p = rot(turn * .25) * p;
   vec2 w = warp(p * 1.1 + seed);
@@ -84,7 +79,6 @@ vec3 draw(vec2 p) {
   return c;
 }`,
 
-  // Drops on still water.
   ripples: `
 vec3 draw(vec2 p) {
   vec3 c = pools(p * .55 + seed, 11.);
@@ -100,7 +94,6 @@ vec3 draw(vec2 p) {
   return c;
 }`,
 
-  // Folded satin.
   silk: `
 float fold(vec2 q) { return sin(soft(q + 1.5 * warp(q * .8)) * mix(11., 19., mood.x) + q.x * 1.5); }
 vec3 draw(vec2 p) {
@@ -115,7 +108,6 @@ vec3 draw(vec2 p) {
   return c;
 }`,
 
-  // Ink let loose in a glass of water.
   ink: `
 vec3 draw(vec2 p) {
   vec2 q = rot(turn) * p * .95 + seed;
@@ -132,7 +124,6 @@ vec3 draw(vec2 p) {
   return c;
 }`,
 
-  // Cut glass.
   crystal: `
 vec3 draw(vec2 p) {
   vec2 q = rot(turn) * p * mix(1.7, 3.1, mood.x) + seed;
@@ -174,7 +165,6 @@ vec3 draw(vec2 p) {
   return c;
 }`,
 
-  // Stage lights through haze.
   beams: `
 vec3 draw(vec2 p) {
   float side = hash(seed) > .5 ? 1. : -1.;
@@ -216,7 +206,6 @@ vec3 draw(vec2 p) {
   return c;
 }`,
 
-  // A slice of polished stone.
   agate: `
 vec3 draw(vec2 p) {
   vec2 o = vec2(hash(seed + 1.), hash(seed.yx + 2.)) * 1.2 - .6;
@@ -235,7 +224,6 @@ vec3 draw(vec2 p) {
   return c;
 }`,
 
-  // Lights out of focus.
   bokeh: `
 vec3 draw(vec2 p) {
   vec3 c = pools(p * .5 + seed, 11.);

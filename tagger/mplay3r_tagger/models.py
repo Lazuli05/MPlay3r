@@ -68,7 +68,6 @@ class Track:
     cover_width: int = 0
     cover_height: int = 0
     cover_mime: str = ""
-    cover_bytes: int = 0
     proposed_cover: CoverInfo | None = None
     use_cover: bool = False
     cover_note: str = ""
@@ -81,7 +80,6 @@ class Track:
     use_lyrics: bool = False
     target_path: str = ""
     include: bool = True
-    looks_remaster: bool = False
     remaster_mismatch: bool = False
     hint_disc: int | None = None
     hint_track: int | None = None

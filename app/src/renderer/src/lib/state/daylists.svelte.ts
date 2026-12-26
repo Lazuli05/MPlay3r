@@ -24,7 +24,6 @@ interface Saved {
 }
 
 const KEY = 'muq.daylists.v1'
-/** Raise when the way daylists are made changes, so saved ones are made again. */
 const RECIPE = 2
 const PERIOD_MS = 8 * 3600 * 1000
 const COUNT = 3
@@ -81,11 +80,11 @@ function load(): Saved {
 class Daylists {
   lists = $state<Daylist[]>([])
   slot = $state(-1)
-  making = $state(false)
   nextAt = $derived(slotEnd(this.slot))
   when = $derived(whenOf(this.slot))
 
   private usedGenres: string[] = []
+  private making = false
   private timer: ReturnType<typeof setInterval> | null = null
 
   start(): void {
@@ -127,10 +126,6 @@ class Daylists {
     const now = slotOf(Date.now())
     if (now === this.slot && this.lists.length > 0) return
     await this.make(now)
-  }
-
-  remake(): Promise<void> {
-    return this.make(slotOf(Date.now()))
   }
 
   private async make(slot: number): Promise<void> {
@@ -224,7 +219,6 @@ class Daylists {
     return tracks.map((t) => ({ path: t.path, albumId: t.albumId, tags: parseTags(t.genre), sound: sounds.get(t.path) ?? null }))
   }
 
-  /** The list's own genre, then the most telling ones in it. Those naming another list go last. */
   private topGenres(paths: string[], first: string | null, rarity: Map<string, number>, others: Set<string>): string[] {
     const scores = new Map<string, number>()
     for (const p of paths) {

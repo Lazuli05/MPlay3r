@@ -4,6 +4,8 @@ export type TrackProgress = {
   pct: number
 }
 
+export type SharingStatus = { ok: boolean; text: string }
+
 export type DownloadProgress = {
   phase: 'signing-in' | 'searching' | 'connecting' | 'downloading' | 'tagging' | 'saving' | 'adding'
   attempt: number

@@ -1,16 +1,14 @@
 import { settings } from '../state/settings.svelte'
 import { player } from '../state/player.svelte'
 import { bridge } from '../engine/bridge'
-import { themeById } from './index'
+import { layouts } from './glass'
 import { phoneLayouts } from './phone'
-import type { PhoneLayouts, PlayerParts, ResponsiveGrid } from './types'
+import type { PlayerParts, ResponsiveGrid } from './types'
 
 const PHONE = bridge.platform === 'phone'
 
 class ActiveTheme {
-  def = $derived(themeById(settings.theme))
-  visualizer = $derived(settings.visualizer ?? this.def.defaults.visualizer)
-  beat = $derived(settings.beat ?? this.def.defaults.beat)
+  visualizer = $derived(settings.visualizer ?? 'bars')
   hasLyrics = $derived(!!(player.meta?.syncedLyrics?.length || player.meta?.plainLyrics?.trim()))
   lyricsPanel = $state(false)
 
@@ -36,13 +34,10 @@ class ActiveTheme {
     order: settings.npOrder
   })
   phone = PHONE
-  phoneLayouts = $derived<PhoneLayouts>({ ...phoneLayouts, ...this.def.layouts.phone })
-  playerGrid = $derived<ResponsiveGrid>(PHONE ? this.phoneLayouts.player(this.parts) : this.def.layouts.player(this.parts))
-  consoleGrid = $derived<ResponsiveGrid>(PHONE ? this.phoneLayouts.console : this.def.layouts.console)
-  pageGrid = $derived<ResponsiveGrid>(PHONE ? this.phoneLayouts.page : this.def.layouts.page)
-  pageConsoleGrid = $derived<ResponsiveGrid>(
-    PHONE ? this.phoneLayouts.pageConsole : (this.def.layouts.pageConsole ?? this.def.layouts.console)
-  )
+  playerGrid = $derived<ResponsiveGrid>(PHONE ? phoneLayouts.player(this.parts) : layouts.player(this.parts))
+  consoleGrid = PHONE ? phoneLayouts.console : layouts.console
+  pageGrid = PHONE ? phoneLayouts.page : layouts.page
+  pageConsoleGrid = PHONE ? phoneLayouts.pageConsole : layouts.console
   beatInBar = $derived(PHONE || settings.beatPlace === 'bar')
 }
 

@@ -3,38 +3,6 @@ export const DJ_SOUND_DIMS = 38
 export const DJ_TEMPO_BPM = 38
 export const DJ_TEMPO_CONFIDENCE = 39
 
-export const DJ_VECTOR_LAYOUT = [
-  'band_mean_20_80',
-  'band_mean_80_200',
-  'band_mean_200_500',
-  'band_mean_500_1200',
-  'band_mean_1200_3000',
-  'band_mean_3000_7000',
-  'band_mean_7000_11025',
-  'band_std_20_80',
-  'band_std_80_200',
-  'band_std_200_500',
-  'band_std_500_1200',
-  'band_std_1200_3000',
-  'band_std_3000_7000',
-  'band_std_7000_11025',
-  'spectral_centroid_mean',
-  'spectral_centroid_std',
-  'spectral_bandwidth_mean',
-  'spectral_flatness_mean',
-  'spectral_rolloff85_mean',
-  'zcr_mean',
-  'spectral_flux_mean',
-  'rms_std',
-  'pulse_regularity',
-  'harmonic_share',
-  'onsets_per_second',
-  ...Array.from({ length: 12 }, (_, i) => `mfcc_${i + 1}`),
-  'reserved',
-  'tempo_bpm',
-  'tempo_confidence'
-] as const
-
 export type DjGenreMode = 'loose' | 'normal' | 'strict'
 export type DjNoRepeatHours = 1 | 6 | 24 | 72
 

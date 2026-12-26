@@ -23,7 +23,6 @@
 
   function showTab(tab: BrowseTab): void {
     browse.show(tab)
-    // Keeps the sidebar on the same page. It has no "All", so that leaves it where it is.
     if (tab !== 'all') settings.view = tab
   }
 
@@ -310,8 +309,6 @@
     width: 22px;
     height: 22px;
     margin: -4px -6px -4px 0;
-    padding: 0;
-    border: none;
     border-radius: 50%;
     background: color-mix(in srgb, var(--ink) 16%, transparent);
     color: var(--ink);
@@ -345,10 +342,7 @@
     place-items: center;
     width: 28px;
     height: 28px;
-    padding: 0;
-    border: none;
     border-radius: 8px;
-    background: none;
     color: inherit;
     cursor: pointer;
   }
@@ -366,18 +360,13 @@
     align-items: center;
     gap: 16px;
   }
+  .artist-head h1 {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
   .welcome {
     max-width: 520px;
     align-items: flex-start;
-  }
-  .wall {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(var(--card-min, 168px), 100%), 1fr));
-    gap: 26px 20px;
-    align-content: start;
-  }
-  .wall-cell {
-    min-width: 0;
   }
   .special {
     display: flex;

@@ -60,8 +60,8 @@
             <span class="s-art">
               <Cover ids={album ? [album.id] : []} trackId={t.id} size={96} />
             </span>
-            <span class="s-name">{t.title}</span>
-            <span class="s-meta">{[t.artist ?? album?.artist, album?.title].filter(Boolean).join(' · ')}</span>
+            <span class="s-name ellipsis">{t.title}</span>
+            <span class="s-meta ellipsis">{[t.artist ?? album?.artist, album?.title].filter(Boolean).join(' · ')}</span>
             <span class="s-time">{t.duration ? clock(t.duration) : ''}</span>
           </button>
         {/each}
@@ -104,7 +104,6 @@
     margin-top: 18px;
   }
   .s-head {
-    margin: 0;
     padding: 0 2px 7px;
     font-family: var(--font-display);
     font-size: var(--fs-small, 13px);
@@ -125,11 +124,7 @@
     align-items: center;
     gap: 4px 12px;
     padding: 5px 8px 5px 4px;
-    border: none;
     border-radius: 8px;
-    background: none;
-    color: inherit;
-    font: inherit;
     text-align: left;
     cursor: pointer;
   }
@@ -167,12 +162,6 @@
     place-items: center;
     background: color-mix(in srgb, var(--ink) 8%, transparent);
   }
-  .s-name,
-  .s-meta {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
   .s-name {
     font-weight: 700;
   }
@@ -192,10 +181,7 @@
     align-self: flex-start;
     margin-left: 50px;
     padding: 2px 0;
-    border: none;
-    background: none;
     color: var(--ink-2);
-    font: inherit;
     font-size: var(--fs-small, 13px);
     text-decoration: underline;
     text-underline-offset: 3px;
@@ -203,14 +189,5 @@
   }
   .s-more:hover {
     color: var(--ink);
-  }
-  .wall {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(var(--card-min, 168px), 100%), 1fr));
-    gap: 26px 20px;
-    align-content: start;
-  }
-  .wall-cell {
-    min-width: 0;
   }
 </style>

@@ -70,11 +70,11 @@
 {#snippet info()}
   <button type="button" class="console-info" onclick={artClick} oncontextmenu={openCurrentTrackMenu} aria-label={artLabel}>
     {#if player.meta}
-      <span class="ci-title" title={player.meta.title}>{player.meta.title}</span>
-      {#if player.meta.artist}<span class="ci-line" title={player.meta.artist}>{player.meta.artist}</span>{/if}
-      {#if player.meta.album}<span class="ci-line ci-album" title={player.meta.album}>{player.meta.album}</span>{/if}
+      <span class="ci-title ellipsis" title={player.meta.title}>{player.meta.title}</span>
+      {#if player.meta.artist}<span class="ci-line ellipsis" title={player.meta.artist}>{player.meta.artist}</span>{/if}
+      {#if player.meta.album}<span class="ci-line ci-album ellipsis" title={player.meta.album}>{player.meta.album}</span>{/if}
     {:else}
-      <span class="ci-title">Nothing playing</span>
+      <span class="ci-title ellipsis">Nothing playing</span>
     {/if}
   </button>
 {/snippet}
@@ -89,7 +89,7 @@
   <div class="c-side c-right">
     <div class="c-vol">
       {@render volume()}
-      <span class="quality" class:quality-idle={!player.hasTrack || !shownQuality}>{shownQuality || 'FLAC'}</span>
+      <span class="quality ellipsis" class:quality-idle={!player.hasTrack || !shownQuality}>{shownQuality || 'FLAC'}</span>
     </div>
   </div>
 {/snippet}
@@ -118,7 +118,6 @@
     align-self: end;
   }
   .console-art {
-    padding: 0;
     width: 100%;
     aspect-ratio: 1;
     overflow: hidden;
@@ -152,10 +151,7 @@
   }
   .c-vol > :global(.quality) {
     margin: 0 !important;
-    white-space: nowrap;
     max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   .console-info {
     flex: 1 1 auto;
@@ -171,9 +167,6 @@
   .console-info > span {
     display: block;
     max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .ci-title {
     font-weight: 700;

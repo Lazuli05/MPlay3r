@@ -47,19 +47,19 @@ export class DjAnalysis extends EventEmitter {
       if (this.closed) return
       this.running = !p.finished
       this.current = p.finished ? null : (p.current ?? null)
-      this.emitStatus()
+      this.emit('status')
     })
     this.analyzer.onAnalysed((paths) => {
       if (this.closed || paths.length === 0) return
       void this.reloadFeatures().then(() => {
         this.emit('features', paths.length)
-        this.emitStatus()
+        this.emit('status')
       })
     })
 
     this.library.on('changed', () => void this.onLibraryChanged())
     this.library.on('progress', (p: ScanProgress) => this.onScanProgress(p))
-    this.emitStatus()
+    this.emit('status')
   }
 
   scheduleStart(): void {
@@ -76,7 +76,7 @@ export class DjAnalysis extends EventEmitter {
     await this.syncFromLibrary()
     await this.reloadFeatures()
     this.emit('features', -1)
-    this.emitStatus()
+    this.emit('status')
     if (this.started) await this.enqueuePending()
   }
 
@@ -86,7 +86,7 @@ export class DjAnalysis extends EventEmitter {
     this.scanPaused = pause
     if (pause) this.analyzer?.pause()
     else if (!this.userPaused) this.analyzer?.resume()
-    this.emitStatus()
+    this.emit('status')
   }
 
   private async syncFromLibrary(): Promise<void> {
@@ -149,7 +149,7 @@ export class DjAnalysis extends EventEmitter {
         this.running = true
         this.analyzer.add(pending)
         if (this.userPaused || this.scanPaused) this.analyzer.pause()
-        this.emitStatus()
+        this.emit('status')
       }
     } catch (err) {
       console.warn('[dj] pendingAnalysis failed', err)
@@ -175,19 +175,19 @@ export class DjAnalysis extends EventEmitter {
     await this.syncFromLibrary()
     await this.enqueuePending()
     if (!this.scanPaused) this.analyzer.resume()
-    this.emitStatus()
+    this.emit('status')
   }
 
   pause(): void {
     this.userPaused = true
     this.analyzer?.pause()
-    this.emitStatus()
+    this.emit('status')
   }
 
   resume(): void {
     this.userPaused = false
     if (!this.scanPaused) this.analyzer?.resume()
-    this.emitStatus()
+    this.emit('status')
   }
 
   cancel(): void {
@@ -219,9 +219,5 @@ export class DjAnalysis extends EventEmitter {
       current: this.current,
       failedFiles
     }
-  }
-
-  private emitStatus(): void {
-    this.emit('status')
   }
 }

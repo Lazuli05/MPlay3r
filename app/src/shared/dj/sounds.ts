@@ -1,4 +1,5 @@
 import { DJ_VECTOR_LEN as D } from '../dj'
+import { writeRanks } from './mood'
 import type { CatalogueTrack } from './recommend'
 
 export interface Motion { intensity: number; contrast: number }
@@ -7,13 +8,11 @@ export function calibrateMotion(tracks: CatalogueTrack[], features: (Float32Arra
   ranges: (number | null)[]): void {
   const ids = tracks.filter(t => t.hasDsp).map(t => t.index)
   function ranks(value: (i: number) => number | null) {
-    const values = ids.map(i => ({i, v: value(i)})).filter(x => x.v != null && Number.isFinite(x.v))
-    values.sort((a,b) => a.v! - b.v!)
+    const values = ids.map(i => ({i, v: value(i)}))
+      .filter((x): x is { i: number; v: number } => Number.isFinite(x.v))
+      .sort((a,b) => a.v - b.v)
     const result = new Float32Array(tracks.length).fill(.5)
-    for (let a=0,b=0; a<values.length; a=b) {
-      while (b<values.length && values[b].v === values[a].v) b++
-      for (let k=a;k<b;k++) result[values[k].i] = (a+b)/(2*values.length)
-    }
+    writeRanks(values, result)
     return result
   }
   const power = ranks(i => tracks[i].energy)

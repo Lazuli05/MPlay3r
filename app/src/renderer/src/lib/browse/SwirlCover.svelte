@@ -9,7 +9,6 @@
   let src = $state<string | null>(null)
   let failed = $state(false)
 
-  // A string, so that library updates which change nothing here do not run the effect.
   const songs = $derived(tracks.map((t) => t.id).join('\n'))
   const albumIds = $derived([...new Set(tracks.map((t) => t.albumId))])
 

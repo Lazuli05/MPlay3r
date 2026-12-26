@@ -4,6 +4,8 @@ import json
 import os
 import shutil
 import queue
+import subprocess
+import sys
 import threading
 import time
 import traceback
@@ -19,7 +21,7 @@ from .models import FIELD_LABELS, FIELDS, AlbumCandidate, Folder, SongCandidate,
 from .server import MediaServer
 from .soulseek import AlbumJob, Soulseek, parse_entry, split_query
 from .soulseek import _inside as _strictly_inside
-from .textmatch import sanitize_component
+from .textmatch import path_key, sanitize_component
 from .tags import discover, read_track
 from .writer import Journal, WriteQueue, build_job, run_job
 
@@ -62,10 +64,10 @@ def album_moves(files, dest: Path) -> list[tuple[str, Path]]:
         target = dest / fname
         if getattr(d, "extra", False):
             n = 2
-            while target.exists() or os.path.normcase(str(target)) in taken:
+            while target.exists() or path_key(str(target)) in taken:
                 target = dest / f"{Path(fname).stem} ({n}){Path(fname).suffix}"
                 n += 1
-        taken.add(os.path.normcase(str(target)))
+        taken.add(path_key(str(target)))
         out.append((d.local_path, target))
     return out
 
@@ -352,12 +354,9 @@ class Controller:
                     self.emit("status", {"text": f"Loading the release for {fp.name}…"})
                     full = self.lookup.resolve_album(release, self.settings, self.cancel)
                 if full:
-                    for t in fp.tracks:
-                        t.confidence = 0
-                    planner.apply_album(self.lookup, fp, full, self.settings, False)
+                    self.apply_release(fp, full)
                     planner.check_identities(self.lookup, fp.tracks, lambda s: self.emit("status", {"text": s}),
                                              self.cancel)
-                    fp.status = "matched"
                 else:
                     planner.match_folder(self.lookup, fp, self.settings,
                                          lambda s: self.emit("status", {"text": s}), self.cancel, only)
@@ -378,6 +377,12 @@ class Controller:
             if self.lookup_q.empty():
                 self.cancel.clear()
                 self.emit("status", {"text": ""})
+
+    def apply_release(self, fp: Folder, release: AlbumCandidate, force: bool = False) -> None:
+        for t in fp.tracks:
+            t.confidence = 0
+        planner.apply_album(self.lookup, fp, release, self.settings, force)
+        fp.status = "matched"
 
     def save(self, folder_ids: list[str], parts: list[str], track_ids: list[str] | None = None) -> int:
         n = 0
@@ -411,10 +416,6 @@ class Controller:
         fp = self.folders.get(job.folder_id)
         if not fp:
             return
-        if job.status == "cancelled":
-            fp.status = "matched"
-            self.push(fp)
-            return
         by_path = {r["path"]: r for r in job.results}
         with self.lock:
             for i, t in enumerate(fp.tracks):
@@ -441,7 +442,8 @@ class Controller:
             self.toast(f"{job.label}: {job.failed} file(s) failed to save", "error")
         self.emit("history", self.journal.list()[:80])
 
-    def slsk_connect(self, username: str | None = None, password: str | None = None) -> dict:
+    def slsk_connect(self, username: str | None = None, password: str | None = None,
+                     shares: list[str] | None = None) -> dict:
         s = self.settings
         if username is not None:
             self.settings = settings_mod.update_settings(s, {"soulseek": {"username": username}})
@@ -449,7 +451,8 @@ class Controller:
                 settings_mod.set_soulseek_password(username, password)
         s = self.settings
         pw = password or settings_mod.get_soulseek_password(s.soulseek.username)
-        shares = [s.library_dir] if s.soulseek.share_library and s.library_dir else []
+        if shares is None:
+            shares = [s.library_dir] if s.soulseek.share_library and s.library_dir else []
         return self.slsk.connect(s.soulseek.username, pw, self.untagged_dir,
                                  s.soulseek.listen_port, s.soulseek.upload_slots, shares)
 
@@ -686,9 +689,6 @@ class Api:
                     c.push(fp)
         return True
 
-    def get_settings(self):
-        return self._c.settings.to_dict()
-
     def save_settings(self, patch):
         c = self._c
         c.settings = settings_mod.update_settings(c.settings, patch)
@@ -789,10 +789,7 @@ class Api:
         if not full:
             c.toast("Couldn't load that release", "error")
             return False
-        for t in fp.tracks:
-            t.confidence = 0
-        planner.apply_album(c.lookup, fp, full, c.settings, force)
-        fp.status = "matched"
+        c.apply_release(fp, full, force)
         c.push(fp)
         return True
 
@@ -958,13 +955,6 @@ class Api:
     def save(self, folder_ids, parts, track_ids=None):
         return self._c.save(folder_ids, parts, track_ids)
 
-    def cancel_queue(self):
-        return self._c.writer.cancel_pending()
-
-    def clear_queue(self):
-        self._c.writer.clear_finished()
-        return True
-
     def history(self):
         return self._c.journal.list()[:80]
 
@@ -1008,6 +998,8 @@ class Api:
         target = p if p.is_dir() else p.parent
         if os.name == "nt":
             os.startfile(str(target))
+        else:
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(target)])
         return True
 
     def slsk_connect(self, username=None, password=None):
@@ -1081,7 +1073,6 @@ class Api:
 
 
 def main(smoke_test=False):
-    import sys
     c = Controller()
     api = Api(c)
     c.server.api = api
@@ -1115,7 +1106,8 @@ def main(smoke_test=False):
         import importlib
 
         importlib.import_module("aioslsk.client")
-        importlib.import_module("keyring.backends.Windows")
+        if os.name == "nt":
+            importlib.import_module("keyring.backends.Windows")
         for sample in sys.argv[sys.argv.index("--smoke-test") + 1:]:
             track = read_track(Path(sample))
             if track.error or not track.bitrate or not track.duration:

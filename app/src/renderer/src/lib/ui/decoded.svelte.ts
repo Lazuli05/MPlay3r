@@ -1,16 +1,14 @@
-export function decoded(get: () => string | null): { readonly current: string | null } {
-  let shown = $state<string | null>(get())
+function loaded(initial: string | null, load: () => Promise<string> | null): { readonly current: string | null } {
+  let shown = $state(initial)
   $effect(() => {
-    const src = get()
-    if (!src) {
+    const pending = load()
+    if (!pending) {
       shown = null
       return
     }
     let live = true
-    const img = new Image()
-    img.src = src
-    img.decode().catch(() => {}).then(() => {
-      if (live) shown = src
+    void pending.then((url) => {
+      if (live) shown = url
     })
     return () => {
       live = false
@@ -23,25 +21,32 @@ export function decoded(get: () => string | null): { readonly current: string | 
   }
 }
 
+function image(src: string): HTMLImageElement {
+  const img = new Image()
+  img.src = src
+  return img
+}
+
+export function decoded(get: () => string | null): { readonly current: string | null } {
+  return loaded(get(), () => {
+    const src = get()
+    return src ? image(src).decode().catch(() => {}).then(() => src) : null
+  })
+}
+
 export function shrunk(get: () => string | null, getSize: () => number): { readonly current: string | null } {
-  let shown = $state<string | null>(null)
-  $effect(() => {
+  return loaded(null, () => {
     const src = get()
     const size = getSize()
-    if (!src) {
-      shown = null
-      return
-    }
-    let live = true
-    const img = new Image()
-    img.src = src
-    img
+    if (!src) return null
+    const img = image(src)
+    return img
       .decode()
       .then(() => {
-        const k = size / Math.max(img.naturalWidth, img.naturalHeight, 1)
+        const k = Math.min(1, size / Math.max(img.naturalWidth, img.naturalHeight, 1))
         const canvas = document.createElement('canvas')
-        canvas.width = Math.max(1, Math.round(img.naturalWidth * Math.min(1, k)))
-        canvas.height = Math.max(1, Math.round(img.naturalHeight * Math.min(1, k)))
+        canvas.width = Math.max(1, Math.round(img.naturalWidth * k))
+        canvas.height = Math.max(1, Math.round(img.naturalHeight * k))
         const ctx = canvas.getContext('2d')
         if (!ctx) return src
         ctx.imageSmoothingQuality = 'high'
@@ -49,16 +54,5 @@ export function shrunk(get: () => string | null, getSize: () => number): { reado
         return canvas.toDataURL('image/png')
       })
       .catch(() => src)
-      .then((url) => {
-        if (live) shown = url
-      })
-    return () => {
-      live = false
-    }
   })
-  return {
-    get current() {
-      return shown
-    }
-  }
 }

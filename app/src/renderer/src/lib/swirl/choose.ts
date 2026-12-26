@@ -4,7 +4,6 @@ import type { DRAWINGS } from './looks'
 
 export type Look = keyof typeof DRAWINGS
 
-/** The music each look suits: energy, bright, pulse, melody. */
 const SUITS: Record<Look, [number, number, number, number]> = {
   nebula: [0.1, 0.25, 0.2, 0.55],
   ripples: [0.12, 0.45, 0.45, 0.85],
@@ -26,7 +25,6 @@ export const LOOKS = Object.keys(SUITS) as Look[]
 const WEIGHTS = [1.5, 0.7, 0.8, 0.8]
 const CHANCE = 0.3
 const REPEAT = 0.7
-/** How far a playlist's mood has to move before its look is up for change. */
 const MOVED = 0.2
 
 export interface Chosen { look: Look; mood: Mood }
@@ -35,10 +33,6 @@ const distance = (a: number[], b: number[]): number =>
   Math.sqrt(a.reduce((s, x, i) => s + WEIGHTS[i] * (x - b[i]) ** 2, 0))
 const values = (m: Mood): number[] => MOOD_KEYS.map((k) => m[k])
 
-/**
- * A look that suits the mood, with some chance in it so that alike playlists still differ, and
- * avoiding those the other playlists have. A playlist keeps its look until its music really changes.
- */
 export function chooseLook(id: string, mood: Mood, others: Look[], before?: Chosen): Look {
   if (before && LOOKS.includes(before.look) && distance(values(before.mood), values(mood)) < MOVED) return before.look
   let best = LOOKS[0]

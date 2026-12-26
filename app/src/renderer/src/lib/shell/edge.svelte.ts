@@ -47,7 +47,6 @@ export class EdgePeek {
     if (e.pointerType === 'touch') return
     const nearEdge = this.side === 'left' ? e.clientX <= this.zone : e.clientX >= window.innerWidth - this.zone
     if (!nearEdge && !this.open && !this.dwell) return
-    // The hidden box only slides sideways, so its top and bottom already say where it will appear.
     const r = this.el?.getBoundingClientRect()
     if (nearEdge && r && e.clientY >= r.top && e.clientY <= r.bottom) {
       if (this.open || !this.delay) this.show()

@@ -8,13 +8,13 @@
 
 <div class="m-info">
   {#if meta}
-    <div class="title" title={meta.title}>{meta.title}</div>
-    {#if meta.album}<div class="album" title={meta.album}>{meta.album}</div>{/if}
-    {#if meta.artist}<div class="artist" title={meta.artist}>{meta.artist}</div>{/if}
-    {#if quality}<div class="quality">{quality}</div>{/if}
+    <div class="title ellipsis" title={meta.title}>{meta.title}</div>
+    {#if meta.album}<div class="album ellipsis" title={meta.album}>{meta.album}</div>{/if}
+    {#if meta.artist}<div class="artist ellipsis" title={meta.artist}>{meta.artist}</div>{/if}
+    {#if quality}<div class="quality ellipsis">{quality}</div>{/if}
   {:else}
-    <div class="title idle">Nothing playing</div>
-    <div class="artist">Open some music to begin</div>
+    <div class="title idle ellipsis">Nothing playing</div>
+    <div class="artist ellipsis">Open some music to begin</div>
   {/if}
 </div>
 
@@ -28,15 +28,9 @@
   .m-info > div:not(.quality) {
     padding-inline: 16px;
     margin-inline: -16px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .m-info > .quality {
     max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .m-info > div.title {
     white-space: normal;

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,9 +20,6 @@ _UNBRACKETED_NOISE = re.compile(
 )
 _RELEASE_TAGS = re.compile(
     r"(?i)\s*[\(\[](?:flac|mp3|aac|opus|ogg|wav|alac|320\s*kbps|v0|web|cd|vinyl|deluxe|remastered|\d+[-\s]?bit)[^\)\]]*[\)\]]"
-)
-_REMASTER_HINT = re.compile(
-    r"(?i)(?:remaster(?:ed)?|anniversary|reissue|expanded|super\s*deluxe|deluxe\s*edition|\b\d{2}th\b)"
 )
 _DISC_FOLDER = re.compile(r"(?i)^(?:cd|disc|disk)\s*(\d{1,2})$")
 _YEAR_BRACKET = re.compile(r"[\(\[]((?:19|20)\d{2})[\)\]]")
@@ -44,8 +42,9 @@ def is_mixed_folder_name(name: str) -> bool:
     return name.strip().lower() in MIXED_NAMES
 
 
-def has_remaster_hint(text: str) -> bool:
-    return bool(_REMASTER_HINT.search(text or ""))
+def path_key(path: str) -> str:
+    key = os.path.normcase(path)
+    return key.casefold() if sys.platform == "darwin" else key
 
 
 def fold_diacritics(s: str) -> str:
@@ -240,7 +239,6 @@ class FolderHints:
     artist: str
     album: str
     year: str
-    looks_remaster: bool
 
 
 def extract_file_hints(path: Path) -> FileHints:
@@ -276,7 +274,6 @@ def extract_folder_hints(folder: Path) -> FolderHints:
     if _DISC_FOLDER.match(cur.name.strip()):
         cur = cur.parent
     raw = cur.name.strip()
-    looks_remaster = has_remaster_hint(raw)
     year = ""
     name = raw
     m = _YEAR_BRACKET.search(name)
@@ -286,19 +283,19 @@ def extract_folder_hints(folder: Path) -> FolderHints:
     name = _RELEASE_TAGS.sub("", name).strip(" -_\t")
     m = _ARTIST_YEAR_ALBUM.match(name)
     if m:
-        return FolderHints(m.group("artist").strip(), m.group("album").strip(), year or m.group("year"), looks_remaster)
+        return FolderHints(m.group("artist").strip(), m.group("album").strip(), year or m.group("year"))
     m = _YEAR_PREFIX.match(name)
     if m:
         rest = m.group("rest").strip()
         y = year or m.group("year")
         if " - " in rest:
             a, alb = rest.split(" - ", 1)
-            return FolderHints(a.strip(), alb.strip(), y, looks_remaster)
-        return FolderHints(_parent_artist(cur), rest, y, looks_remaster)
+            return FolderHints(a.strip(), alb.strip(), y)
+        return FolderHints(_parent_artist(cur), rest, y)
     if " - " in name:
         a, alb = name.split(" - ", 1)
-        return FolderHints(a.strip(), alb.strip(), year, looks_remaster)
-    return FolderHints(_parent_artist(cur), name, year, looks_remaster)
+        return FolderHints(a.strip(), alb.strip(), year)
+    return FolderHints(_parent_artist(cur), name, year)
 
 
 _RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
@@ -308,16 +305,6 @@ def sanitize_component(raw: str) -> str:
     s = "".join("_" if c in '<>:"/\\|?*' else c for c in raw if ord(c) >= 0x20)
     s = " ".join(s.split()).strip(". ")
     return f"{s}_" if s.upper() in _RESERVED else s
-
-
-def cap_name(parent: Path, name: str, is_dir: bool) -> str:
-    budget = max(24, min(160, 240 - (len(str(parent)) + 1)))
-    if len(name) <= budget:
-        return name
-    if is_dir:
-        return name[:budget].rstrip(". ")
-    stem, ext = os.path.splitext(name)
-    return stem[: max(8, budget - len(ext))].rstrip(". ") + ext
 
 
 def _num(s: str) -> int | None:
@@ -355,7 +342,7 @@ def render_template(template: str, tags: dict[str, str]) -> str:
     }
     out = template
     for k, v in values.items():
-        out = out.replace(k, v)
+        out = out.replace(k, v.replace("/", " ").replace("\\", " "))
     parts = []
     for part in out.replace("\\", "/").split("/"):
         p = part.strip().lstrip("-–. ").replace("()", "").replace("[]", "").replace(" -  - ", " - ").strip()

@@ -12,7 +12,7 @@
 {#if job}
   <div class="badge" role="status" aria-label={line}>
     <span class="pct">{pct}%</span>
-    <span class="line">{line}</span>
+    <span class="line ellipsis">{line}</span>
     <span class="bar"><i style:width="{pct}%"></i></span>
   </div>
 {/if}
@@ -40,9 +40,6 @@
   .line {
     font-size: 12px;
     opacity: 0.9;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   .bar {
     height: 4px;

@@ -59,7 +59,7 @@
           <span class="server-text">
             <span class="server-name">{r.name}</span>
             <span
-              class="muted small"
+              class="muted small ellipsis"
               title={r.online ? `${r.url} · ${r.tracks.toLocaleString()} songs` : `${r.url} · ${r.error ?? 'not reachable'}`}
             >
               {r.url} ·
@@ -132,11 +132,6 @@
   }
   .server-name {
     font-weight: 600;
-  }
-  .server-text .small {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .add {
     display: flex;

@@ -11,7 +11,7 @@ from .lookup import Aborted, Lookup, clean_genres
 from .models import FIELDS, NUMERIC_FIELDS, AlbumCandidate, CoverInfo, Folder, SongCandidate, Track
 from .tags import find_local_cover, read_track
 from .textmatch import (extract_folder_hints, hungarian_assign, is_generic, is_mixed_folder_name, norm,
-                        render_template, score_album_track, score_song)
+                        path_key, render_template, score_album_track, score_song)
 
 CONFIDENT = 0.65
 _ISRC = re.compile(r"[A-Z]{2}[A-Z0-9]{3}[0-9]{7}")
@@ -223,24 +223,24 @@ def _target_for(t: Track, fp: Folder, settings) -> str:
 def plan_targets(fp: Folder, settings, album_dir: Path | None = None) -> None:
     taken: set[str] = set()
     for t in fp.tracks:
+        own = path_key(t.path)
         if t.error or not t.include:
             t.target_path = ""
-            taken.add(os.path.normcase(t.path))
+            taken.add(own)
             continue
         target = _target_for(t, fp, settings)
         if album_dir is not None:
             target = str(album_dir / Path(target).name)
-        if os.path.normcase(target) == os.path.normcase(t.path):
+        if path_key(target) == own:
             t.target_path = ""
-            taken.add(os.path.normcase(t.path))
+            taken.add(own)
             continue
         stem, ext = os.path.splitext(target)
         n = 2
-        while os.path.normcase(target) in taken or (Path(target).exists() and
-                                                    os.path.normcase(target) != os.path.normcase(t.path)):
+        while path_key(target) in taken or (Path(target).exists() and path_key(target) != own):
             target = f"{stem} ({n}){ext}"
             n += 1
-        taken.add(os.path.normcase(target))
+        taken.add(path_key(target))
         t.target_path = target
 
 

@@ -1,4 +1,5 @@
-pywebview>=6.2,<7
+pywebview>=6.2,<7; sys_platform != "linux"
+pywebview[qt]>=6.2,<7; sys_platform == "linux"
 mutagen>=1.48,<2
 Pillow>=13,<14
 requests>=2.34,<3

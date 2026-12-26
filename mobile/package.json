@@ -6,8 +6,9 @@
   "scripts": {
     "web": "npm --prefix ../app run build:mobile",
     "sync": "npm run web && cap sync android",
-    "apk": "npm run sync && cd android && gradlew assembleRelease",
-    "apk:debug": "npm run sync && cd android && gradlew assembleDebug"
+    "gradle": "node -e \"process.chdir('android');require('child_process').execSync((process.platform==='win32'?'.\\\\gradlew.bat ':'sh gradlew ')+process.argv[1],{stdio:'inherit'})\"",
+    "apk": "npm run sync && npm run gradle -- assembleRelease",
+    "apk:debug": "npm run sync && npm run gradle -- assembleDebug"
   },
   "dependencies": {
     "@capacitor/android": "^9.1.1",

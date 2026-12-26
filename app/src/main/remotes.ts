@@ -17,11 +17,7 @@ export class Remotes extends EventEmitter {
   }
 
   async load(): Promise<void> {
-    let list: RemoteSource[] = []
-    try {
-      list = JSON.parse(await readFile(join(this.dir, 'remotes.json'), 'utf8')) as RemoteSource[]
-    } catch {
-    }
+    const list: RemoteSource[] = await readFile(join(this.dir, 'remotes.json'), 'utf8').then(JSON.parse).catch(() => [])
     for (const s of list) this.libs.set(s.id, new RemoteLibrary(s))
   }
 

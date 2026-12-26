@@ -33,23 +33,15 @@
     }
   })
 
-  let start = $state<{ x: number; y: number; w: number; h: number; a: number; b: number } | null>(null)
+  const key = $derived(part === 'cover' ? 'npCover' : part === 'queue' ? 'npQueueH' : 'npLyricsH')
 
-  function get(): [number, number] {
-    if (part === 'cover') return [settings.npCover, settings.npCover]
-    if (part === 'queue') return [1, settings.npQueueH]
-    return [1, settings.npLyricsH]
-  }
-  function set(w: number, h: number): void {
-    if (part === 'cover') settings.npCover = w
-    else if (part === 'queue') settings.npQueueH = h
-    else settings.npLyricsH = h
-  }
-
+  let start = $state<{ x: number; y: number; h: number; v: number } | null>(null)
   let slot: HTMLElement | null = null
-  let shown = { a: 0, b: 0, w: 0, h: 0 }
-  let most = { a: Infinity, b: Infinity }
+  let shown = { v: 0, size: 0 }
+  let most = Infinity
   let step = 0
+
+  const measure = (box: DOMRect): number => (part === 'cover' ? box.width : box.height)
 
   function down(e: PointerEvent): void {
     const el = e.currentTarget as HTMLElement
@@ -57,42 +49,30 @@
     const box = slot?.getBoundingClientRect()
     if (!box) return
     el.setPointerCapture(e.pointerId)
-    const [a, b] = get()
-    start = { x: e.clientX, y: e.clientY, w: box.width, h: box.height, a, b }
-    shown = { a, b, w: box.width, h: box.height }
-    most = { a: Infinity, b: Infinity }
+    const v = settings[key]
+    start = { x: e.clientX, y: e.clientY, h: box.height, v }
+    shown = { v, size: measure(box) }
+    most = Infinity
     e.preventDefault()
   }
   async function move(e: PointerEvent): Promise<void> {
     if (!start || !slot) return
     const dx = (e.clientX - start.x) * (corner.left ? -1 : 1)
     const dy = e.clientY - start.y
-    let a: number
-    let b: number
-    if (part === 'cover') {
-      a = b = clamp(start.a * (1 + (dx + dy) / start.h), 0.5, 3)
-    } else {
-      a = 1
-      b = clamp(start.b * (1 + (2 * dy) / start.h), 0.4, 2.2)
-    }
-    a = round(Math.min(a, most.a))
-    b = round(Math.min(b, most.b))
-    set(a, b)
+    const wanted =
+      part === 'cover' ? clamp(start.v * (1 + (dx + dy) / start.h), 0.5, 3) : clamp(start.v * (1 + (2 * dy) / start.h), 0.4, 2.2)
+    const v = Math.round(Math.min(wanted, most) * 100) / 100
+    settings[key] = v
     const mine = ++step
     await tick()
     if (mine !== step || !start) return
-    const box = slot.getBoundingClientRect()
-    const stuckA = part === 'cover' && a > shown.a && box.width <= shown.w + 0.5
-    const stuckB = part !== 'cover' && b > shown.b && box.height <= shown.h + 0.5
-    if (stuckA) most.a = shown.a
-    if (stuckB) most.b = shown.b
-    if (stuckA || stuckB) set(stuckA ? shown.a : a, stuckB ? shown.b : b)
-    shown = { a: stuckA ? shown.a : a, b: stuckB ? shown.b : b, w: stuckA ? shown.w : box.width, h: stuckB ? shown.h : box.height }
+    const size = measure(slot.getBoundingClientRect())
+    if (v > shown.v && size <= shown.size + 0.5) most = settings[key] = shown.v
+    else shown = { v, size }
   }
   function up(): void {
     start = null
   }
-  const round = (v: number): number => Math.round(v * 100) / 100
 </script>
 
 {#if start && part !== 'cover'}<div class="np-outline" aria-hidden="true"></div>{/if}
@@ -111,17 +91,11 @@
   onpointermove={move}
   onpointerup={up}
   onpointercancel={up}
-  ondblclick={() => set(1, 1)}
+  ondblclick={() => (settings[key] = 1)}
 >
-  {#if heightOnly}
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <path d="M8 2.5v11M5 5.5 8 2.5l3 3M5 10.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
-    </svg>
-  {:else}
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <path d="M4 12 12 4M4 12V8M4 12h4M12 4H8M12 4v4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
-    </svg>
-  {/if}
+  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+    <path d={heightOnly ? 'M8 2.5v11M5 5.5 8 2.5l3 3M5 10.5l3 3 3-3' : 'M4 12 12 4M4 12V8M4 12h4M12 4H8M12 4v4'} fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+  </svg>
 </div>
 
 <style>
@@ -133,16 +107,6 @@
     border-radius: 18px;
     background: rgba(255, 255, 255, 0.04);
     pointer-events: none;
-  }
-  .np-resize.on-left {
-    cursor: nesw-resize;
-  }
-  .np-resize.on-left svg {
-    transform: scaleX(-1);
-  }
-  .np-resize.height-only {
-    translate: -50% 0;
-    cursor: ns-resize;
   }
   .np-resize {
     position: absolute;
@@ -159,6 +123,16 @@
     opacity: 0;
     transition: opacity 0.2s ease;
     touch-action: none;
+  }
+  .np-resize.on-left {
+    cursor: nesw-resize;
+  }
+  .np-resize.on-left svg {
+    transform: scaleX(-1);
+  }
+  .np-resize.height-only {
+    translate: -50% 0;
+    cursor: ns-resize;
   }
   :global(:hover) > .np-resize,
   .np-resize.dragging {

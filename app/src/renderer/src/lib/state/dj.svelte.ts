@@ -22,7 +22,6 @@ interface SavedDjSession {
 class Dj {
   status = $state<DjStatus | null>(null)
   seed = $state<DjSeed | null>(null)
-  mode = $state<'full' | 'tags'>('full')
   picks = $state<Set<string>>(new Set())
   reasons = $state<Record<string, string[]>>({})
   notice = $state<string | null>(null)
@@ -176,7 +175,6 @@ class Dj {
   }
 
   private maybeShowTagsNotice(mode: 'full' | 'tags'): void {
-    this.mode = mode
     if (mode !== 'tags' || this.tagsNoticeShown) return
     this.tagsNoticeShown = true
     const st = this.status

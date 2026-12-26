@@ -50,13 +50,9 @@
     gap: 4px;
   }
   .strip-tab {
-    font: inherit;
     font-size: 13px;
     font-weight: 600;
-    color: inherit;
     opacity: 0.55;
-    background: none;
-    border: none;
     padding: 6px 12px;
     border-radius: 99px;
     transition: opacity 0.2s, background 0.2s;

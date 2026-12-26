@@ -82,7 +82,7 @@ fn parse_args() -> Result<Config, String> {
 fn default_data_dir() -> PathBuf {
     [("XDG_DATA_HOME", "mplay3r-server"), ("HOME", ".local/share/mplay3r-server"), ("APPDATA", "mplay3r-server")]
         .into_iter()
-        .find_map(|(var, dir)| Some(PathBuf::from(std::env::var_os(var)?).join(dir)))
+        .find_map(|(var, dir)| Some(PathBuf::from(std::env::var_os(var).filter(|v| !v.is_empty())?).join(dir)))
         .unwrap_or_else(|| "mplay3r-data".into())
 }
 

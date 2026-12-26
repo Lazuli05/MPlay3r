@@ -130,7 +130,28 @@ fn lower_thread_priority() {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn lower_thread_priority() {
+    extern "C" {
+        fn setpriority(which: i32, who: u32, priority: i32) -> i32;
+    }
+    unsafe {
+        let _ = setpriority(0, 0, 5);
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn lower_thread_priority() {
+    const QOS_CLASS_UTILITY: u32 = 0x11;
+    extern "C" {
+        fn pthread_set_qos_class_self_np(qos_class: u32, relative_priority: i32) -> i32;
+    }
+    unsafe {
+        let _ = pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn lower_thread_priority() {}
 
 type ProgressTsfn = ThreadsafeFunction<AnalysisProgress, (), AnalysisProgress, Status, false>;
@@ -226,14 +247,12 @@ impl Analyzer {
 
     #[napi]
     pub fn pause(&self) {
-        let mut st = self.shared.state.lock().unwrap();
-        st.paused = true;
+        self.shared.state.lock().unwrap().paused = true;
     }
 
     #[napi]
     pub fn resume(&self) {
-        let mut st = self.shared.state.lock().unwrap();
-        st.paused = false;
+        self.shared.state.lock().unwrap().paused = false;
         self.shared.wake.notify_all();
     }
 

@@ -52,7 +52,6 @@ function readMoods(): NonNullable<typeof moods> {
 
 async function moodOf(tracks: LibTrack[]): Promise<Mood> {
   let known = await (moods ?? readMoods())
-  // Songs may have been added or analysed since.
   if (Date.now() - moodsAt > REFRESH_MS && tracks.some((t) => !known.get(t.path))) known = await readMoods()
   return averageMood(tracks.map((t) => ({ mood: known.get(t.path), tags: parseTags(t.genre) })))
 }
@@ -65,17 +64,14 @@ function savedLooks(): Record<string, Chosen> {
   }
 }
 
-/** Reads and saves in one go, so that covers made at the same time see each other's look. */
 function lookFor(id: string, mood: Mood): Chosen {
   const saved = savedLooks()
   const lists = new Set([id, ...library.playlists.map((p) => p.id), ...daylists.lists.map((d) => d.id)])
-  // Until everything has loaded, a list that seems gone may only be late.
   const loaded = library.playlists.length > 0 && daylists.lists.length > 0
   const kept = Object.fromEntries(Object.entries(saved).filter(([key]) => !loaded || lists.has(key)))
   const others = Object.entries(kept).flatMap(([key, c]) => (key === id ? [] : [c.look]))
   const before = kept[id]
   const look = chooseLook(id, mood, others, before)
-  // The mood it was chosen for stays, so that many small changes still add up to a big one.
   if (look !== before?.look) kept[id] = { look, mood }
   localStorage.setItem(LOOKS_KEY, JSON.stringify(kept))
   return kept[id]
@@ -92,7 +88,6 @@ async function make(id: string, tracks: LibTrack[], covers: Array<{ src: string;
   return blob && URL.createObjectURL(blob)
 }
 
-/** A cover in the colours and the mood of these songs, or null when none of their album covers can be read. */
 export function swirlCover(id: string, tracks: LibTrack[]): Promise<string | null> {
   const albums = new Map<string, number>()
   for (const t of tracks) albums.set(t.albumId, (albums.get(t.albumId) ?? 0) + 1)
@@ -110,7 +105,6 @@ export function swirlCover(id: string, tracks: LibTrack[]): Promise<string | nul
   void url.then((u) => {
     if (!u && made.get(id)?.key === key) made.delete(id)
   })
-  // Give the replaced picture time to leave the screen.
   if (old) void old.url.then((u) => u && setTimeout(() => URL.revokeObjectURL(u), 10_000))
   return url
 }

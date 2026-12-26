@@ -90,7 +90,6 @@
     renaming = true
   }
 
-  /** The autofocus attribute does nothing while the clicked button still has focus. */
   function takeFocus(input: HTMLInputElement): void {
     input.focus()
     input.select()
@@ -178,10 +177,8 @@
       <div class="detail-art" use:tilt={6}>
         {#if album}
           <Cover ids={[album.id]} size={512} />
-        {:else if playlist}
-          <SwirlCover id={playlist.id} {tracks} size={512} />
-        {:else if daylist}
-          <SwirlCover id={daylist.id} {tracks} size={512} />
+        {:else}
+          <SwirlCover id={(playlist ?? daylist)!.id} {tracks} size={512} />
         {/if}
       </div>
       <div class="detail-info">
@@ -260,9 +257,9 @@
               </span>
               {#if !album}<span class="track-art"><Cover ids={[t.albumId]} trackId={t.id} size={96} /></span>{/if}
               <span class="track-title">
-                <span class="track-name">{t.title}</span>
+                <span class="track-name ellipsis">{t.title}</span>
                 {#if playlist || daylist || (t.artist && album && t.artist !== album.artist)}
-                  <span class="track-artist">{t.artist ?? ''}{(playlist || daylist) && t.album ? ` · ${t.album}` : ''}</span>
+                  <span class="track-artist ellipsis">{t.artist ?? ''}{(playlist || daylist) && t.album ? ` · ${t.album}` : ''}</span>
                 {/if}
               </span>
               <span class="track-plays" title="Plays">{library.plays[t.path]?.count ?? ''}</span>
@@ -421,12 +418,6 @@
     flex-direction: column;
     min-width: 0;
   }
-  .track-name,
-  .track-artist {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
   .track-artist {
     font-size: 12px;
     opacity: 0.6;
@@ -468,16 +459,10 @@
     }
   }
   .eq {
-    display: inline-flex;
     gap: 2px;
-    align-items: flex-end;
     height: 12px;
   }
   .eq i {
-    width: 3px;
-    height: 12px;
-    transform-origin: bottom;
     background: var(--accent);
-    transform: scaleY(0.25);
   }
 </style>

@@ -46,7 +46,7 @@ function carryOverOldData(): void {
 
 registerCoverScheme()
 
-Menu.setApplicationMenu(null)
+if (process.platform !== 'darwin') Menu.setApplicationMenu(null)
 
 function createWindow(): void {
   const devIcon = join(app.getAppPath(), 'build', 'icon.png')
@@ -208,8 +208,6 @@ function runStatusLoop(force = false): void {
   const delay = playing ? (windowVisible() || webHost?.hasClients ? 100 : 500) : 400
   statusTimer = setTimeout(() => runStatusLoop(), delay)
 }
-
-
 
 function playable(path: string): string {
   const url = remotes.playable(path)
@@ -374,7 +372,7 @@ app.whenReady().then(async () => {
   })
   remotes.start()
   registerIpc()
-  if (process.platform === 'win32') registerOnline(library)
+  registerOnline(library, send)
   dj.registerIpc(handle)
   createWindow()
   runStatusLoop(true)

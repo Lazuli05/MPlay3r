@@ -1,15 +1,13 @@
+import type { SharingStatus } from '@shared/online'
 import { DEFAULT_TUNING, cleanTuning, type DjGenreMode, type DjNoRepeatHours, type DjTuning } from '@shared/dj'
 
 export type VizVariant = 'bars' | 'trail'
-export type BeatVariant = 'glow' | 'segments'
 export type BeatPlace = 'bar' | 'above' | 'centre'
 export const BEAT_PLACES: BeatPlace[] = ['bar', 'above', 'centre']
 export type ViewId = 'now-playing' | 'albums' | 'playlists' | 'settings'
 
 interface Saved {
-  theme: string
   visualizer: VizVariant | null
-  beat: BeatVariant | null
   showLyrics: boolean
   showVisualizer: boolean
   showBeat: boolean
@@ -21,7 +19,6 @@ interface Saved {
   shuffle: boolean
   showCover: boolean
   showQueue: boolean
-  optionsPinned: boolean
   reflection: number
   glassTint: number
   glassBlur: number
@@ -31,9 +28,7 @@ interface Saved {
   vizBars: number
   vizTrail: number
   npCover: number
-  npQueueW: number
   npQueueH: number
-  npLyricsW: number
   npLyricsH: number
   npOrder: Array<'queue' | 'cover' | 'lyrics'>
   albumColors: boolean
@@ -44,14 +39,13 @@ interface Saved {
   djNoRepeatHours: DjNoRepeatHours
   djGenre: DjGenreMode
   phonePanel: number
+  shareMusic: boolean
 }
 
 const KEY = 'muq.settings.v1'
 
 export const DEFAULTS: Saved = {
-  theme: 'glass',
   visualizer: null,
-  beat: null,
   showLyrics: true,
   showVisualizer: true,
   showBeat: true,
@@ -63,7 +57,6 @@ export const DEFAULTS: Saved = {
   shuffle: false,
   showCover: true,
   showQueue: false,
-  optionsPinned: false,
   reflection: 0.25,
   glassTint: 1,
   glassBlur: 30,
@@ -73,9 +66,7 @@ export const DEFAULTS: Saved = {
   vizBars: 40,
   vizTrail: 30,
   npCover: 1,
-  npQueueW: 1,
   npQueueH: 1,
-  npLyricsW: 1,
   npLyricsH: 1,
   npOrder: ['queue', 'cover', 'lyrics'],
   albumColors: true,
@@ -85,7 +76,8 @@ export const DEFAULTS: Saved = {
   djTuning: DEFAULT_TUNING,
   djNoRepeatHours: 6,
   djGenre: 'normal',
-  phonePanel: 0
+  phonePanel: 0,
+  shareMusic: false
 }
 
 function load(): Saved {
@@ -94,7 +86,6 @@ function load(): Saved {
     return {
       ...DEFAULTS,
       ...saved,
-      theme: DEFAULTS.theme,
       djTuning: cleanTuning(saved.djTuning ?? { temperature: 0.04 + 0.16 * (saved.djVariety ?? DEFAULTS.djVariety) })
     }
   } catch {
@@ -104,11 +95,19 @@ function load(): Saved {
 
 export const settings: Saved & { view: ViewId } = $state({ ...load(), view: 'now-playing' })
 
+export const sharing: SharingStatus = $state({ ok: true, text: '' })
+
 export function reloadSettings(): void {
   Object.assign(settings, load())
 }
 
 $effect.root(() => {
+  const online = window.muq?.online
+  online?.onSharing((status) => Object.assign(sharing, status))
+  $effect(() => {
+    sharing.text = ''
+    void online?.share(settings.shareMusic)
+  })
   $effect(() => {
     const keys = Object.keys(DEFAULTS) as Array<keyof Saved>
     localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(keys.map((k) => [k, settings[k]]))))

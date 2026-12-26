@@ -644,8 +644,6 @@ interface FilterSettings {
   excludeSeedAlbums: boolean
 }
 
-
-
 function soundSimilarity(cat: DjCatalogue, vec: Float32Array, off: number, track: number): number {
   return (dotAt(vec, off, cat.dspFlat, track * DJ_VECTOR_LEN, DJ_SOUND_DIMS) + 1) * 0.5
 }
@@ -1009,8 +1007,6 @@ export function changeGenre(req: DjRequest, ctx: RecommendContext): DjResult {
     score: bridgePick.score,
     reasons: [`Switched to ${tagLabel}`, useDsp && bridgeTrack.hasDsp ? 'Matched current energy & sound' : 'Fresh genre bridge']
   }
-
-
 
   const followUp = recommend(
     {

@@ -1,6 +1,7 @@
 import json
-import ctypes
+import os
 import re
+import socket
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -63,8 +64,33 @@ class Player:
     def __init__(self):
         self.c = Controller(headless=True)
         self.api = Api(self.c)
+        self.shares = []
+        self.signing_in = threading.Lock()
+
+    def sign_in(self):
+        c = self.c
+        with self.signing_in:
+            c.settings = load_settings()
+            if c.slsk.status != "online":
+                state = c.slsk_connect(shares=[])
+                if state["status"] != "online":
+                    raise ValueError("Tagger could not sign in. " + state["text"])
+            c.slsk.share(self.shares)
+
+    def share(self):
+        slsk = self.c.slsk
+        if not self.shares:
+            slsk.kicked = False
+            slsk.share([])
+        elif slsk.kicked:
+            raise ValueError("Your Soulseek account signed in elsewhere. Turn sharing off and on to resume.")
+        else:
+            self.sign_in()
+        return f"Sharing as {slsk.username}"
 
     def request(self, method, value, index=None, report=lambda progress: None):
+        if method == "share":
+            return self.share()
         if method == "search":
             return self.api.web_releases(value)
         if not re.fullmatch(r"(?:mb:[a-f0-9-]{36}|(?:dz|it):[0-9]+)", value):
@@ -88,9 +114,7 @@ class Player:
         waiting = [{"i": i, "state": "queued", "pct": 0} for i in wanted if i not in owned]
         if c.slsk.status != "online":
             report({"phase": "signing-in", "tracks": waiting})
-            state = c.slsk_connect()
-            if state["status"] != "online":
-                raise ValueError("Tagger could not sign in. " + state["text"])
+            self.sign_in()
         report({"phase": "searching", "tracks": waiting})
         result = c.get_best_album(query, c.settings.soulseek.preferred_format, release)
         if result.get("owned"):
@@ -126,19 +150,15 @@ class Player:
             time.sleep(0.5)
 
 
-def serve(name):
-    import msvcrt
-    if not re.fullmatch(r"mplay3r-[0-9a-f]{32}", name):
-        raise ValueError("Invalid player pipe")
-    with open("\\\\.\\pipe\\" + name, "r+b", buffering=0) as pipe:
+def serve(port):
+    with socket.create_connection(("127.0.0.1", port)) as conn, conn.makefile(encoding="utf-8") as lines:
+        conn.sendall((os.environ.pop("MPLAY3R_PLAYER_TOKEN") + "\n").encode())
         player = Player()
         lock = threading.Lock()
-        handle = ctypes.c_void_p(msvcrt.get_osfhandle(pipe.fileno()))
-        available = ctypes.c_ulong()
 
         def send(msg_id, reply):
             with lock:
-                pipe.write((json.dumps({"id": msg_id, **reply}) + "\n").encode())
+                conn.sendall((json.dumps({"id": msg_id, **reply}) + "\n").encode())
 
         def respond(msg):
             def report(progress):
@@ -152,23 +172,16 @@ def serve(name):
                 reply = {"error": str(exc) or "Tagger request failed"}
             send(msg["id"], reply)
 
-        with ThreadPoolExecutor(2) as searches, ThreadPoolExecutor(1) as downloads:
-            pending = b""
-            while ctypes.windll.kernel32.PeekNamedPipe(handle, None, 0, None, ctypes.byref(available), None):
-                if not available.value:
-                    time.sleep(0.05)
-                    continue
-                try:
-                    chunk = pipe.read(65536)
-                except OSError:
-                    break
-                if not chunk:
-                    break
-                pending += chunk
-                while b"\n" in pending:
-                    line, pending = pending.split(b"\n", 1)
+        with ThreadPoolExecutor(3) as requests, ThreadPoolExecutor(1) as downloads:
+            try:
+                for line in lines:
                     msg = json.loads(line)
-                    pool = downloads if msg["method"] == "download" else searches
-                    pool.submit(respond, msg)
-        if player.c.slsk.client:
-            player.c.slsk.disconnect()
+                    if msg["method"] == "share":
+                        player.shares = msg["value"]
+                    (downloads if msg["method"] == "download" else requests).submit(respond, msg)
+            except OSError:
+                pass
+            player.shares = []
+            player.share()
+        player.c.slsk.disconnect()
+    os._exit(0)

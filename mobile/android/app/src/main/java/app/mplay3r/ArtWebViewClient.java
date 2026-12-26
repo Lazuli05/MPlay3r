@@ -3,7 +3,6 @@ package app.mplay3r;
 import android.content.ContentUris;
 import android.graphics.Bitmap;
 import android.net.Uri;
-import android.os.Build;
 import android.provider.MediaStore;
 import android.util.Size;
 import android.webkit.WebResourceRequest;
@@ -45,7 +44,6 @@ public class ArtWebViewClient extends BridgeWebViewClient {
         try {
             long id = Long.parseLong(idText);
             int size = sizeText != null ? Math.max(64, Math.min(1024, Integer.parseInt(sizeText))) : 320;
-            if (Build.VERSION.SDK_INT < 29) return notFound(headers);
             Uri uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id);
             Bitmap bmp = bridge.getContext().getContentResolver().loadThumbnail(uri, new Size(size, size), null);
             ByteArrayOutputStream out = new ByteArrayOutputStream();

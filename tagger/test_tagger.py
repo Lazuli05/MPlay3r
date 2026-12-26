@@ -26,6 +26,46 @@ class ScanTests(unittest.TestCase):
             self.assertEqual(found, {str(song.parent.absolute()): [str(song.absolute())]})
 
 
+class SharingTests(unittest.TestCase):
+    def test_share_and_stop(self):
+        from aioslsk.client import SoulSeekClient
+        from aioslsk.settings import CredentialsSettings, Settings
+
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "song.txt").touch()
+            service = Soulseek(Mock(), Mock())
+            service._ensure_loop()
+            service.client = client = SoulSeekClient(Settings(credentials=CredentialsSettings(username="a", password="b")))
+            upload = Mock(is_finalized=Mock(return_value=False))
+            client.transfers = Mock(get_uploads=Mock(return_value=[upload]), abort=AsyncMock())
+
+            async def wait():
+                await service.scan
+
+            service.share([folder])
+            service._call(wait())
+            self.assertEqual(client.shares.get_stats()[1], 1)
+            client.transfers.abort.assert_not_awaited()
+            service.share([])
+            service._call(wait())
+            self.assertEqual(client.shares.get_stats()[1], 0)
+            client.transfers.abort.assert_awaited_once_with(upload)
+
+    def test_kicked_session_stays_signed_out(self):
+        from mplay3r_tagger.player import Player
+
+        player = Player.__new__(Player)
+        player.shares, player.c, player.sign_in = ["music"], Mock(), Mock()
+        player.c.slsk.kicked = True
+        with self.assertRaises(ValueError):
+            player.share()
+        player.shares = []
+        player.share()
+        player.shares = ["music"]
+        player.share()
+        player.sign_in.assert_called_once()
+
+
 class TransferTests(unittest.TestCase):
     def setUp(self):
         self.service = Soulseek(Mock(), Mock())
@@ -802,3 +842,41 @@ class GenreTests(unittest.TestCase):
             lookup.fetch_bytes.assert_called_once()
             self.assertEqual(lookup.artist_microgenres("Various Artists", Mock()), [])
             lookup.pool.shutdown()
+
+
+class WriteSafetyTests(unittest.TestCase):
+    def test_rename_never_overwrites_and_undo_restores_replaced_lyrics(self):
+        from mplay3r_tagger.writer import Job, Journal, TrackJob, run_job
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            journal = Journal(root / "undo")
+
+            def save(source, target):
+                source.parent.mkdir(exist_ok=True)
+                source.write_text(source.parent.name)
+                track = TrackJob(str(source), ["rename"], {}, [], None, "", None, False, str(target))
+                job = Job("1", "f", "l", [track], str(source.parent), "keep", None, None, False, False)
+                run_job(job, journal)
+                return job
+
+            target = root / "lib" / "song.mp3"
+            (root / "a").mkdir()
+            (root / "lib").mkdir()
+            (root / "a" / "song.lrc").write_text("new")
+            target.with_suffix(".lrc").write_text("old")
+            with patch("mplay3r_tagger.writer.read_snapshot", return_value=({}, None, "", "")):
+                first = save(root / "a" / "song.mp3", target)
+                sid = journal.list()[0]["id"]
+                second = save(root / "b" / "song.mp3", target)
+            self.assertEqual((first.failed, second.failed), (0, 1))
+            self.assertEqual(target.read_text(), "a")
+            self.assertEqual((root / "b" / "song.mp3").read_text(), "b")
+            self.assertEqual(journal.rollback(sid), (1, []))
+            self.assertEqual((root / "a" / "song.lrc").read_text(), "new")
+            self.assertEqual(target.with_suffix(".lrc").read_text(), "old")
+
+    def test_slash_in_a_tag_does_not_add_a_folder(self):
+        from mplay3r_tagger.textmatch import render_template
+        tags = {"artist": "AC/DC", "album": "Back\\In Black", "title": "A / B"}
+        self.assertEqual(render_template("{albumartist}/{album}", tags), "AC DC/Back In Black")
+        self.assertEqual(render_template("{title}", tags), "A B")

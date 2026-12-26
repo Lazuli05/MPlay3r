@@ -16,7 +16,7 @@ export interface DownloadJob {
 
 const norm = (s: string | null | undefined): string => (s ?? '').trim().toLowerCase()
 
-function errorText(error: unknown): string {
+export function errorText(error: unknown): string {
   return String(error).split('Error: ').at(-1) || 'Tagger unavailable.'
 }
 

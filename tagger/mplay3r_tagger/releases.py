@@ -1,7 +1,7 @@
 import re
 from dataclasses import replace
 
-from .lookup import MB, DEEZER, ITUNES, _lucene, _mb_credit, clean_genres
+from .lookup import MB, DEEZER, ITUNES, _itunes_cover, _lucene, _mb_credit, clean_genres
 from .models import AlbumCandidate
 from .textmatch import sim
 
@@ -115,7 +115,7 @@ def search_albums(lookup, artist: str, album: str, track_count: int, settings, c
             out.append(AlbumCandidate(
                 f"it:{a['collectionId']}", "iTunes", a.get("collectionName") or "", a.get("artistName") or "",
                 y, y, clean_genres([a.get("primaryGenreName") or ""], settings.max_genres), "", tc, "", "",
-                (a.get("artworkUrl100") or "").replace("100x100bb", "300x300bb"),
+                _itunes_cover(a, 300),
                 score(a.get("collectionName") or "", a.get("artistName") or "", tc, rank=i)))
         return out
 

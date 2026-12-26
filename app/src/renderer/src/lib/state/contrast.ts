@@ -14,11 +14,7 @@ export function contrast(la: number, lb: number): number {
   return (hi + 0.05) / (lo + 0.05)
 }
 
-export function prefersDarkText(bgLum: number): boolean {
-  return contrast(bgLum, 0) > contrast(bgLum, 1)
-}
-
-export function readable(c: number[], bgLum: number, min: number, darker = prefersDarkText(bgLum)): Rgb {
+export function readable(c: number[], bgLum: number, min: number, darker: boolean): Rgb {
   if (contrast(luminance(c), bgLum) >= min) return [c[0], c[1], c[2]]
   const [h, s, l] = toHsl(c)
   let best: Rgb = [c[0], c[1], c[2]]

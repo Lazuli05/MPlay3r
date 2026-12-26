@@ -1,7 +1,4 @@
-import { createRequire } from 'node:module'
-import { existsSync } from 'node:fs'
-import { join } from 'node:path'
-import { app } from 'electron'
+import { loadNative } from './native'
 import {
   ENGINE_COMMANDS, engineCommands, IDLE_STATUS, SPECTRUM_BANDS,
   type EngineCommand, type EngineCommands, type EngineInfo, type EngineStatus
@@ -47,12 +44,8 @@ export function isEngineCommand(name: unknown): name is EngineCommand {
 }
 
 export function loadEngine(): Engine {
-  const entry = join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), '..'), 'engine', 'index.js')
   try {
-    if (!existsSync(entry)) {
-      throw new Error(`Engine not built: ${entry} is missing. Run "npm run build:engine".`)
-    }
-    const native = createRequire(entry)(entry) as NativeModule
+    const native = loadNative<NativeModule>('engine')
     const inner = new native.Engine()
     return {
       ...engineCommands((name, args) => (inner[name] as (...a: unknown[]) => void).apply(inner, args)),

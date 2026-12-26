@@ -47,6 +47,7 @@ export class Library extends EventEmitter {
   private progress: ScanProgress = { running: false, done: 0, total: 0, changes: 0, current: null }
   private scanQueued = false
   private saveTimers = new Map<string, NodeJS.Timeout>()
+  private writing = Promise.resolve()
   private watchers = new Map<string, FSWatcher>()
   private watchTimer: NodeJS.Timeout | undefined
   private watching = false
@@ -78,27 +79,26 @@ export class Library extends EventEmitter {
     )
   }
 
-  private async writeNow(name: string, data: unknown): Promise<void> {
-    try {
-      await mkdir(this.dir, { recursive: true })
-      const tmp = this.file(name + '.tmp')
-      await writeFile(tmp, JSON.stringify(data))
-      await rename(tmp, this.file(name))
-    } catch (err) {
-      console.warn('[library] could not save', name, err)
+  private writeNow(name: string, data: unknown): Promise<void> {
+    const write = async (): Promise<void> => {
+      try {
+        await mkdir(this.dir, { recursive: true })
+        const tmp = this.file(name + '.tmp')
+        await writeFile(tmp, JSON.stringify(data))
+        await rename(tmp, this.file(name))
+      } catch (err) {
+        console.warn('[library] could not save', name, err)
+      }
     }
+    return (this.writing = this.writing.then(write))
   }
 
   async load(defaultFolder?: string): Promise<void> {
     const stored = await this.readJson<Stored | null>('index.json', null)
-    let folders = stored?.folders ?? []
-    if (!stored && defaultFolder) {
-      try {
-        if ((await stat(defaultFolder)).isDirectory()) folders = [defaultFolder]
-      } catch {
-      }
+    this.folders = stored?.folders ?? []
+    if (!stored && defaultFolder && (await stat(defaultFolder).then((s) => s.isDirectory(), () => false))) {
+      this.folders = [defaultFolder]
     }
-    this.folders = folders
     this.scannedAt = stored?.scannedAt ?? null
     this.indexed = new Map((stored?.tracks ?? []).map((t) => [t.path, t]))
     if (!stored) this.saveIndex()
@@ -199,7 +199,7 @@ export class Library extends EventEmitter {
   }
 
   private unwatch(folder: string): void {
-    try { this.watchers.get(folder)?.close() } catch { }
+    try { this.watchers.get(folder)?.close() } catch {}
     this.watchers.delete(folder)
   }
 

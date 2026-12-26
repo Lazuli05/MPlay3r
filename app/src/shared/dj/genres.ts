@@ -21,17 +21,7 @@ export function normaliseTag(raw: string): string {
 
 export function parseTags(raw: string | null | undefined): string[] {
   if (!raw) return []
-  const out: string[] = []
-  const seen = new Set<string>()
-  for (const part of raw.split(SPLIT_RE)) {
-    const clean = normaliseTag(part)
-    if (clean.length < 2) continue
-    if (!seen.has(clean)) {
-      seen.add(clean)
-      out.push(clean)
-    }
-  }
-  return out
+  return [...new Set(raw.split(SPLIT_RE).map(normaliseTag).filter((tag) => tag.length >= 2))]
 }
 
 export function buildTagInfo(raw: string | null | undefined): TagInfo {
@@ -44,10 +34,7 @@ export function buildTagInfo(raw: string | null | undefined): TagInfo {
     const words = tag.split(' ')
     if (words.length >= 2) {
       for (const w of words) {
-        if (w.length < 3 || STOP_WORDS.has(w)) continue
-        const key = 'sub:' + w
-        const prev = weights.get(key) ?? 0
-        if (SUBWORD_WEIGHT > prev) weights.set(key, SUBWORD_WEIGHT)
+        if (w.length >= 3 && !STOP_WORDS.has(w)) weights.set('sub:' + w, SUBWORD_WEIGHT)
       }
     }
   }

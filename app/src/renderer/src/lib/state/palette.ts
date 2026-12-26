@@ -3,13 +3,12 @@ import { luminance, type Rgb } from './contrast'
 export interface Palette {
   accent: Rgb
   base: Rgb
-  avg: Rgb
   backdrop: number[][] | null
 }
 
 export const GRID = 12
 
-export const NEUTRAL: Palette = { accent: [120, 190, 255], base: [24, 30, 44], avg: [40, 50, 72], backdrop: null }
+export const NEUTRAL: Palette = { accent: [120, 190, 255], base: [24, 30, 44], backdrop: null }
 
 export async function paletteFromImage(src: string | null): Promise<Palette> {
   if (!src) return NEUTRAL
@@ -47,7 +46,7 @@ export async function paletteFromImage(src: string | null): Promise<Palette> {
 
   const accent = bestScore < 0.05 ? lift(avg, 0.55) : lift(best, 0.35)
   const base = each(avg, (v) => v * 0.45)
-  return { accent: each(accent, Math.round), base: each(base, Math.round), avg: each(avg, Math.round), backdrop: filtered(img) }
+  return { accent: each(accent, Math.round), base: each(base, Math.round), backdrop: filtered(img) }
 }
 
 function square(size: number): CanvasRenderingContext2D | null {

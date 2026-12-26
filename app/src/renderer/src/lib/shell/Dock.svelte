@@ -68,12 +68,10 @@
     position: fixed;
     top: 50%;
     z-index: 50;
+    --tuck: 26px;
     display: flex;
     align-items: stretch;
     transition: translate 0.42s cubic-bezier(0.2, 0.9, 0.2, 1);
-  }
-  .sidebar {
-    --tuck: 26px;
   }
   .dock-left {
     left: calc(var(--tuck) * -1);
@@ -136,14 +134,11 @@
     display: grid;
     place-items: center;
     cursor: pointer;
-    color: inherit;
   }
   .sidebar-items :global(.nav-item) {
     display: grid;
     justify-items: center;
     align-content: center;
     cursor: pointer;
-    font: inherit;
-    color: inherit;
   }
 </style>

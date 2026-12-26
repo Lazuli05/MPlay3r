@@ -10,15 +10,12 @@
   let upward = $state(false)
   let upShift = $state(0)
 
-  let closeTimer: ReturnType<typeof setTimeout> | null = null
-  let pressTimer: ReturnType<typeof setTimeout> | null = null
+  let closeTimer: ReturnType<typeof setTimeout> | undefined
+  let pressTimer: ReturnType<typeof setTimeout> | undefined
   let longPressed = false
 
   function showPill(): void {
-    if (closeTimer) {
-      clearTimeout(closeTimer)
-      closeTimer = null
-    }
+    clearTimeout(closeTimer)
     if (wrapEl) {
       const rect = wrapEl.getBoundingClientRect()
       const pillW = pillEl?.offsetWidth || 120
@@ -38,11 +35,8 @@
   }
 
   function scheduleClose(): void {
-    if (closeTimer) clearTimeout(closeTimer)
-    closeTimer = setTimeout(() => {
-      open = false
-      closeTimer = null
-    }, 350)
+    clearTimeout(closeTimer)
+    closeTimer = setTimeout(() => (open = false), 350)
   }
 
   function handleFocusOut(e: FocusEvent): void {
@@ -58,13 +52,6 @@
       longPressed = true
       showPill()
     }, 400)
-  }
-
-  function cancelTouchPress(): void {
-    if (pressTimer) {
-      clearTimeout(pressTimer)
-      pressTimer = null
-    }
   }
 
   function handleToggleClick(): void {
@@ -136,8 +123,8 @@
     class:busy={dj.busy}
     onclick={handleToggleClick}
     onpointerdown={handlePointerDown}
-    onpointerup={cancelTouchPress}
-    onpointercancel={cancelTouchPress}
+    onpointerup={() => clearTimeout(pressTimer)}
+    onpointercancel={() => clearTimeout(pressTimer)}
     aria-pressed={settings.dj}
     aria-label="DJ: keep playing similar songs"
     title={dj.picking && dj.seed ? `DJ picking · from ${dj.seed.label}` : 'DJ: keep playing similar songs'}
@@ -220,15 +207,6 @@
   }
   .dj-act:active:not(:disabled) {
     scale: 0.92;
-  }
-
-  .key-dj {
-    flex: none;
-    display: grid;
-    place-items: center;
-    padding: 0;
-    cursor: pointer;
-    font: inherit;
   }
 
   .key-dj.picking {

@@ -58,15 +58,11 @@ export function splitRemotePath(path: string): { id: string; path: string } | nu
 }
 
 export async function probeServer(url: string, key: string, timeoutMs = 6000): Promise<ServerInfo> {
-  const ctl = new AbortController()
-  const timer = setTimeout(() => ctl.abort(), timeoutMs)
   let res: Response
   try {
-    res = await fetch(withKey(`${url}/api/info`, key), { signal: ctl.signal, cache: 'no-store' })
+    res = await fetch(withKey(`${url}/api/info`, key), { signal: AbortSignal.timeout(timeoutMs), cache: 'no-store' })
   } catch {
     throw new Error(`No answer from ${url}. Check the address, and that the server is running on the same network.`)
-  } finally {
-    clearTimeout(timer)
   }
   if (res.status === 401) throw new Error(key ? 'The server refused that key.' : 'The server needs a key.')
   if (!res.ok) throw new Error(`The server answered ${res.status}.`)
@@ -164,8 +160,7 @@ export class RemoteLibrary {
         meta.syncedLyrics = (lrc && parseLrc(lrc)) || (lyrics && parseLrc(lyrics)) || null
         if (!meta.syncedLyrics && lyrics) meta.plainLyrics = lyrics.trim()
       }
-    } catch {
-    }
+    } catch {}
     return meta
   }
 
@@ -179,15 +174,11 @@ export class RemoteLibrary {
         this.features = list.map((f) => ({ ...f, path: prefix + f.path }))
         this.featuresAt = Date.now()
       }
-    } catch {
-    }
+    } catch {}
     return this.features
   }
 
   async rescan(): Promise<void> {
-    try {
-      await fetch(this.api('rescan'), { method: 'POST' })
-    } catch {
-    }
+    await fetch(this.api('rescan'), { method: 'POST' }).catch(() => {})
   }
 }

@@ -136,12 +136,6 @@ impl Shared {
     }
 }
 
-impl Default for Shared {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 pub fn slider_to_gain(v: f32) -> f32 {
     if v <= 0.0 {
         0.0

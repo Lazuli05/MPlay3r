@@ -2,7 +2,7 @@
   import { online } from 'svelte/reactivity/window'
   import { browse } from '../state/browse.svelte'
   import { clock } from '../state/player.svelte'
-  import { downloads } from '../state/downloads.svelte'
+  import { downloads, errorText } from '../state/downloads.svelte'
   import { trackLabel } from '@shared/online'
   import Icon from '../ui/Icon.svelte'
   import { tilt } from '../ui/tilt'
@@ -17,10 +17,6 @@
   let trackMessage = $state('')
   let retry = $state(0)
   let failed = $state(false)
-
-  function errorText(error: unknown): string {
-    return String(error).split('Error: ').at(-1) || 'Tagger unavailable.'
-  }
 
   $effect(() => {
     const term = query
@@ -150,16 +146,12 @@
     grid-template-columns: repeat(auto-fill, minmax(min(var(--size), 100%), 1fr));
     gap: 26px 20px;
   }
-  .card { position: relative; min-width: 0; container-type: inline-size; }
-  .card-main { display: grid; grid-template-columns: 100%; text-align: left; width: 100%; gap: 3px; cursor: pointer; padding: 0; }
   .card-art {
-    display: grid; position: relative; place-items: center; aspect-ratio: 1; margin-bottom: 8px;
+    display: grid; place-items: center; aspect-ratio: 1;
     background: color-mix(in srgb, var(--ink) 8%, transparent); border-radius: 12px; color: var(--ink-2);
   }
   img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
-  .card-title, .card-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .card-play { display: grid; place-items: center; cursor: pointer; flex: none; border-radius: 50%; background: var(--accent); color: var(--bg); }
-  .card .card-play { position: absolute; top: calc(100cqw - 54px); right: 10px; }
+  .card-play { flex: none; }
   .card-play:disabled { opacity: .6; cursor: default; }
   .track-row, .heading { display: flex; align-items: center; gap: 12px; padding: 5px 8px; border-radius: 8px; }
   .track-row { position: relative; overflow: hidden; }

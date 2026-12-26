@@ -38,7 +38,8 @@ const bars: Visualizer = {
       ctx.beginPath()
       for (let i = start; i < n; i += stride) {
         const bh = Math.max(2, bands[i] * h * 0.92)
-        roundRect(ctx, i * (bw + gap) - 2, h - bh - 2, bw + 4, bh + 2, Math.min(bw / 2 + 2, 6))
+        const r = Math.min(bw / 2 + 2, 6)
+        ctx.roundRect(i * (bw + gap) - 2, h - bh - 2, bw + 4, bh + 2, [r, r, 0, 0])
       }
       ctx.fill()
     }
@@ -46,7 +47,8 @@ const bars: Visualizer = {
     ctx.beginPath()
     for (let i = 0; i < n; i++) {
       const bh = Math.max(2, bands[i] * h * 0.92)
-      roundRect(ctx, i * (bw + gap), h - bh, bw, bh, Math.min(bw / 2, 4))
+      const r = Math.min(bw / 2, 4)
+      ctx.roundRect(i * (bw + gap), h - bh, bw, bh, [r, r, 0, 0])
     }
     ctx.fill()
   }
@@ -98,10 +100,6 @@ function line(w: number, h: number, bands: Float32Array): Path2D {
   }
   ctx.lineTo(x(n - 1), y(n - 1))
   return ctx
-}
-
-function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
-  ctx.roundRect(x, y, w, h, [r, r, 0, 0])
 }
 
 export const VISUALIZERS: Record<VizVariant, Visualizer> = { bars, trail }

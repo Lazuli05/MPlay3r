@@ -392,6 +392,8 @@ class Soulseek:
         self.albums: dict[str, AlbumJob] = {}
         self.on_album_complete: Callable[[AlbumJob, list[Download]], None] | None = None
         self.peer_seen: dict[str, float] = {}
+        self.kicked = False
+        self.scan: asyncio.Task | None = None
         self.lock = threading.Lock()
 
     def _ensure_loop(self):
@@ -430,6 +432,7 @@ class Soulseek:
         if not username or not password:
             self._set_status("error", "Enter your Soulseek username and password in Settings")
             return self.state()
+        self.kicked = False
         self._set_status("connecting", "Connecting…")
         try:
             self._call(self._connect(username, password, download_dir, listen_port, upload_slots, share_dirs), 60)
@@ -444,16 +447,11 @@ class Soulseek:
 
     async def _connect(self, username, password, download_dir, listen_port, upload_slots, share_dirs):
         from aioslsk.client import SoulSeekClient
-        from aioslsk.events import SearchResultEvent, SessionDestroyedEvent, TransferProgressEvent
+        from aioslsk.events import KickedEvent, SearchResultEvent, SessionDestroyedEvent, TransferProgressEvent
         from aioslsk.settings import (CredentialsSettings, ListeningSettings, NetworkSettings, Settings,
                                       SharedDirectorySettingEntry, SharesSettings)
 
-        if self.client:
-            try:
-                await self.client.stop()
-            except Exception:
-                pass
-            self.client = None
+        await self._stop()
         os.makedirs(download_dir, exist_ok=True)
         settings = Settings(
             credentials=CredentialsSettings(username=username, password=password),
@@ -467,6 +465,7 @@ class Soulseek:
         client.events.register(SearchResultEvent, self._on_result)
         client.events.register(TransferProgressEvent, self._on_progress)
         client.events.register(SessionDestroyedEvent, self._on_session_end)
+        client.events.register(KickedEvent, self._on_kicked)
         try:
             await client.start()
             await client.login()
@@ -476,18 +475,50 @@ class Soulseek:
         self.client = client
         self.loop.create_task(self._watchdog(client))
 
+    async def _stop(self):
+        client, self.client = self.client, None
+        if client:
+            try:
+                await client.stop()
+            except Exception:
+                log.exception("could not stop the Soulseek client")
+
+    def share(self, dirs: list[str]):
+        if self.client:
+            self._call(self._share(dirs))
+
+    async def _share(self, dirs):
+        shares, transfers = self.client.shares, self.client.transfers
+        if self.scan:
+            self.scan.cancel()
+        for shared in list(shares.shared_directories):
+            if shared.directory not in dirs:
+                shares.remove_shared_directory(shared)
+        for path in dirs:
+            if not shares.is_directory_shared(path):
+                shares.add_shared_directory(path)
+        self.scan = self.loop.create_task(shares.scan())
+        if not dirs:
+            for upload in transfers.get_uploads():
+                if not upload.is_finalized():
+                    await transfers.abort(upload)
+
     def disconnect(self) -> dict:
         if self.client:
             try:
-                self._call(self.client.stop(), 20)
-            except Exception:
+                self._call(self._stop(), 20)
+            except TimeoutError:
                 pass
-            self.client = None
         self._set_status("offline", "")
         return self.state()
 
+    async def _on_kicked(self, event):
+        self.kicked = True
+
     async def _on_session_end(self, event):
-        self.client = None
+        if not self.client:
+            return
+        self.loop.create_task(self._stop())
         self._set_status("error", "Disconnected from Soulseek")
 
     def search(self, query: str, want: str, duration_hint: float = 0.0, mode: str = "song") -> int:

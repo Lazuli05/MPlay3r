@@ -26,8 +26,12 @@ impl Analyzer {
             .map(|i| 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / (FFT_SIZE - 1) as f32).cos())
             .collect();
         let window_sum = window.iter().sum();
-        Self { window, window_sum, buf: vec![Complex::default(); FFT_SIZE], samples: Vec::with_capacity(FFT_SIZE),
-            scratch: vec![Complex::default(); fft_scratch_len(&fft)],
+        Self {
+            window,
+            window_sum,
+            buf: vec![Complex::default(); FFT_SIZE],
+            samples: Vec::with_capacity(FFT_SIZE),
+            scratch: vec![Complex::default(); fft.get_inplace_scratch_len()],
             edges: Vec::new(),
             edges_key: (0, 0),
             fft,
@@ -73,16 +77,6 @@ impl Analyzer {
                 ((db + FLOOR_DB) / FLOOR_DB).clamp(0.0, 1.0)
             })
             .collect()
-    }
-}
-
-fn fft_scratch_len(fft: &Arc<dyn Fft<f32>>) -> usize {
-    fft.get_inplace_scratch_len()
-}
-
-impl Default for Analyzer {
-    fn default() -> Self {
-        Self::new()
     }
 }
 

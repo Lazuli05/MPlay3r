@@ -19,7 +19,7 @@ from mutagen.mp4 import MP4, MP4Cover, MP4FreeForm
 from PIL import Image
 
 from .models import Track, empty_tags
-from .textmatch import extract_file_hints, has_remaster_hint
+from .textmatch import extract_file_hints
 
 AUDIO_EXTS = {".mp3", ".flac", ".m4a", ".mp4", ".ogg", ".opus", ".wav", ".aiff", ".aif", ".wv", ".ape"}
 FORMAT_NAMES = {".mp3": "MP3", ".flac": "FLAC", ".m4a": "M4A", ".mp4": "M4A", ".ogg": "OGG", ".opus": "OPUS",
@@ -379,7 +379,6 @@ def read_track(path: Path) -> Track:
         track.accepted.append("bitrate")
     if r.cover:
         track.has_cover = True
-        track.cover_bytes = len(r.cover)
         track.cover_mime = r.cover_mime
         track.cover_width, track.cover_height = image_size(r.cover)
         track.cover_note = f"{track.cover_width or '?'}×{track.cover_height or '?'}"
@@ -387,7 +386,6 @@ def read_track(path: Path) -> Track:
         track.cover_note = "Missing"
     track.embedded_lyrics = r.lyrics or ""
     track.embedded_lyrics_synced = is_synced_lyrics(track.embedded_lyrics)
-    track.looks_remaster = any(has_remaster_hint(x) for x in (r.tags["album"], r.tags["title"], p.name))
     return track
 
 

@@ -3,7 +3,6 @@
   import type { HandoffState } from '@shared/handoff'
   import { player } from './lib/state/player.svelte'
   import { reloadSettings, settings } from './lib/state/settings.svelte'
-  import { theme } from './lib/themes/theme.svelte'
   import Backdrop from './lib/shell/Backdrop.svelte'
   import Sidebar from './lib/shell/Sidebar.svelte'
   import OptionsDock from './lib/shell/OptionsDock.svelte'
@@ -68,12 +67,6 @@
 
   $effect(() => {
     const root = document.documentElement
-    root.dataset.theme = theme.def.id
-    root.style.setProperty('--font-display', theme.def.fonts.display)
-    root.style.setProperty('--font-body', theme.def.fonts.body)
-  })
-  $effect(() => {
-    const root = document.documentElement
     const fixed = hexRgb(settings.bgColor)
     const { accent, base } = fixed
       ? { base: fixed, accent: fixed.map((c) => Math.round(c + (255 - c) * 0.4)) }
@@ -109,9 +102,7 @@
     s.setProperty('--backdrop-blur', settings.backdropBlur + 'px')
     s.setProperty('--reflection', String(settings.reflection))
     s.setProperty('--np-cover', String(settings.npCover))
-    s.setProperty('--np-queue-w', String(settings.npQueueW))
     s.setProperty('--np-queue-h', String(settings.npQueueH))
-    s.setProperty('--np-lyrics-w', String(settings.npLyricsW))
     s.setProperty('--np-lyrics-h', String(settings.npLyricsH))
   })
 
@@ -136,7 +127,7 @@
   <Confirm />
   <ScannerPopup />
   {#if dj.notice}
-    <div class="dj-toast surface" role="status" aria-live="polite">{dj.notice}</div>
+    <div class="dj-toast surface ellipsis" role="status" aria-live="polite">{dj.notice}</div>
   {/if}
 {/snippet}
 
@@ -149,13 +140,13 @@
   </div>
 </div>
 {:else if phone}
-<div class="shell phone-root" class:album-tint={theme.def.albumTint}>
+<div class="shell phone-root">
   <Backdrop />
   <PhoneShell />
   {@render overlays()}
 </div>
 {:else}
-<div class="shell" class:sidebar-pinned={settings.sidebarPinned && settings.view !== 'now-playing' && !narrowWindow} class:album-tint={theme.def.albumTint}>
+<div class="shell" class:sidebar-pinned={settings.sidebarPinned && settings.view !== 'now-playing' && !narrowWindow}>
   <Backdrop />
   <Sidebar forceFloat={narrowWindow} onHandedOff={() => (handedOff = true)} />
   {#if settings.view === 'now-playing'}<OptionsDock />{/if}
@@ -174,7 +165,7 @@
 
 <style>
   .dj-toast {
-    position: fixed;
+    position: fixed !important;
     left: 50%;
     bottom: clamp(92px, 15vh, 126px);
     translate: -50% 0;
@@ -184,10 +175,7 @@
     font-size: 13px;
     font-weight: 600;
     pointer-events: none;
-    white-space: nowrap;
     max-width: calc(100vw - 48px);
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   .phone-root .dj-toast {
     bottom: calc(96px + env(safe-area-inset-bottom));
@@ -224,7 +212,6 @@
     flex-direction: column;
     gap: 8px;
   }
-  .handed-off-card h2,
   .handed-off-card p {
     margin: 0;
   }

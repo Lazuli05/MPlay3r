@@ -91,8 +91,6 @@ class Library {
     if (list.length) player.playPaths([list[Math.floor(Math.random() * list.length)].path], 0, false)
   }
 
-
-
   addFolder(): Promise<boolean> { return bridge.library.addFolder() }
   removeFolder(f: string): Promise<void> { return bridge.library.removeFolder(f) }
   rescan(): Promise<void> { return bridge.library.rescan() }

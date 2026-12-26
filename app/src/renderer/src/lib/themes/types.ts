@@ -1,5 +1,3 @@
-import type { BeatVariant, VizVariant } from '../state/settings.svelte'
-
 export interface GridSpec {
   columns: string
   rows: string
@@ -27,21 +25,11 @@ export interface PlayerParts {
   order: Array<'queue' | 'cover' | 'lyrics'>
 }
 
-export interface ThemeDef {
-  id: string
-  name: string
-  description: string
-  fonts: { display: string; body: string; mono?: string }
-  defaults: { visualizer: VizVariant; beat: BeatVariant }
-  albumTint: boolean
-  layouts: {
-    player: (parts: PlayerParts) => ResponsiveGrid
-    page: ResponsiveGrid
-    console: ResponsiveGrid
-    pageConsole?: ResponsiveGrid
-    panelConsole: ResponsiveGrid
-    phone?: Partial<PhoneLayouts>
-  }
+export interface Layouts {
+  player: (parts: PlayerParts) => ResponsiveGrid
+  page: ResponsiveGrid
+  console: ResponsiveGrid
+  panelConsole: ResponsiveGrid
 }
 
 export interface PhoneLayouts {

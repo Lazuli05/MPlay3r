@@ -1,6 +1,6 @@
 {
   "name": "mplay3r",
-  "version": "0.2.23",
+  "version": "0.2.24",
   "license": "MIT",
   "description": "Audiophile music player: Electron UI with a Rust audio engine",
   "main": "./out/main/index.js",
@@ -56,7 +56,6 @@
         "from": "../engine",
         "to": "engine",
         "filter": [
-          "index.js",
           "*.node"
         ]
       },
@@ -64,7 +63,6 @@
         "from": "../dj",
         "to": "dj",
         "filter": [
-          "index.js",
           "*.node"
         ]
       }
@@ -72,7 +70,7 @@
     "win": {
       "extraResources": [
         {
-          "from": "../tagger/dist/MPlay3r-Tagger-2.0.12-portable.exe",
+          "from": "../tagger/dist/MPlay3r-Tagger-2.0.13-portable.exe",
           "to": "MPlay3r-Tagger.exe"
         }
       ],
@@ -110,6 +108,25 @@
         "AppImage"
       ],
       "category": "Audio",
+      "icon": "build/icon.png",
+      "extraResources": [
+        {
+          "from": "../tagger/dist/MPlay3r-Tagger",
+          "to": "MPlay3r-Tagger"
+        }
+      ]
+    },
+    "mac": {
+      "extraResources": [
+        {
+          "from": "../tagger/dist/MPlay3r-Tagger",
+          "to": "MPlay3r-Tagger"
+        }
+      ],
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.music",
       "icon": "build/icon.png"
     }
   }

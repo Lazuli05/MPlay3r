@@ -1,4 +1,4 @@
-import type { GridSpec, PlayerParts, ResponsiveGrid, ThemeDef } from './types'
+import type { GridSpec, Layouts, PlayerParts, ResponsiveGrid } from './types'
 
 const COLS = 'minmax(0, 0.8fr) minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(0, 0.6fr)'
 const PAD = '12px var(--edge-x) 12px'
@@ -182,35 +182,27 @@ function player(p: PlayerParts): ResponsiveGrid {
   return { wide, narrow, breakpoint: 680 }
 }
 
-export const glass: ThemeDef = {
-  id: 'glass',
-  name: 'Liquid Glass',
-  description: 'Frosted, light-bending panels over the blurred cover art.',
-  fonts: { display: "'Manrope Variable', 'Segoe UI Variable', system-ui, sans-serif", body: "'Manrope Variable', 'Segoe UI Variable', system-ui, sans-serif" },
-  defaults: { visualizer: 'bars', beat: 'glow' },
-  albumTint: true,
-  layouts: {
-    player,
-    page: {
-      wide: g({ columns: COLS, rows: 'minmax(0, 1fr) auto', areas: ['page page page page', 'console console console console'] })
-    },
-    console: {
-      wide: {
-        columns: 'minmax(var(--bar-song-min), 1fr) minmax(0, 0.42fr) auto minmax(0, 0.42fr) minmax(var(--bar-vol-min), 1fr)',
-        rows: 'auto auto',
-        areas: ['left progress progress progress right', 'left beat-l transport beat-r right'],
-        gap: 'var(--bar-row-gap) var(--bar-gap)',
-        padding: 'var(--bar-pad-y) var(--bar-pad-x)'
-      }
-    },
-    panelConsole: {
-      wide: {
-        columns: 'minmax(0, 1fr) auto minmax(0, 1fr)',
-        rows: 'auto auto auto',
-        areas: ['progress progress progress', 'transport transport transport', 'beat-l volume beat-r'],
-        gap: '12px 14px',
-        padding: '14px 16px 16px'
-      }
+export const layouts: Layouts = {
+  player,
+  page: {
+    wide: g({ columns: COLS, rows: 'minmax(0, 1fr) auto', areas: ['page page page page', 'console console console console'] })
+  },
+  console: {
+    wide: {
+      columns: 'minmax(var(--bar-song-min), 1fr) minmax(0, 0.42fr) auto minmax(0, 0.42fr) minmax(var(--bar-vol-min), 1fr)',
+      rows: 'auto auto',
+      areas: ['left progress progress progress right', 'left beat-l transport beat-r right'],
+      gap: 'var(--bar-row-gap) var(--bar-gap)',
+      padding: 'var(--bar-pad-y) var(--bar-pad-x)'
+    }
+  },
+  panelConsole: {
+    wide: {
+      columns: 'minmax(0, 1fr) auto minmax(0, 1fr)',
+      rows: 'auto auto auto',
+      areas: ['progress progress progress', 'transport transport transport', 'beat-l volume beat-r'],
+      gap: '12px 14px',
+      padding: '14px 16px 16px'
     }
   }
 }

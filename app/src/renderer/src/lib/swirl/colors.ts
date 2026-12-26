@@ -28,19 +28,15 @@ export function hash(text: string): number {
 }
 
 const chroma = (c: Lab): number => Math.hypot(c[1], c[2])
-/** Hue counts for more than lightness, so a red and a blue of equal brightness stay apart. */
 const distance = (a: Lab, b: Lab): number => (a[0] - b[0]) ** 2 * 0.6 + ((a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2) * 4
 
 export interface Spot { c: Lab; w: number }
 
 export interface Palette {
-  /** Darkest first. */
   colors: Lab[]
-  /** Highlights, used sparingly. Each is from another album where possible. */
   glows: Lab[]
 }
 
-/** Groups similar colours. Vivid ones pull harder, so clusters do not average out to mud. */
 function cluster(spots: Spot[], k: number): Spot[] {
   if (spots.length === 0) return []
   const centres: Lab[] = [spots.reduce((a, b) => (b.w > a.w ? b : a)).c]
@@ -75,7 +71,6 @@ function cluster(spots: Spot[], k: number): Spot[] {
   return groups
 }
 
-/** The few colours that sum up one album cover, from its RGBA pixels. Weights add up to 1. */
 export function coverColors(data: ArrayLike<number>): Spot[] {
   const spots: Spot[] = []
   for (let i = 0; i < data.length; i += 4) {
@@ -89,7 +84,6 @@ export function coverColors(data: ArrayLike<number>): Spot[] {
 }
 
 const GREY = 0.035
-/** Covers less colourful than this together count as black and white. */
 const MONOCHROME = 0.012
 const hue = (c: Lab): number => Math.atan2(c[2], c[1])
 const polar = (l: number, c: number, h: number): Lab => [l, c * Math.cos(h), c * Math.sin(h)]
@@ -98,20 +92,14 @@ const degrees = Math.PI / 180
 
 const SILVER: Lab[] = [[0.9, 0, 0], [0.72, 0, 0], [0.82, 0, 0]]
 
-/** Calm music leans to blue, then violet and pink, and the most intense to red and orange. */
 const moodHue = (mood: Mood): number => mix(245, 400, mood.energy) * degrees
 
-/** How colourful covers are as a whole. */
 export function colourfulness(covers: Spot[][]): number {
   const spots = covers.flat()
   const total = spots.reduce((s, g) => s + g.w, 0)
   return total ? spots.reduce((s, g) => s + chroma(g.c) * g.w, 0) / total : 0
 }
 
-/**
- * Highlights from different albums: first the colour that suits the mood best, then those of other
- * albums that differ most from the ones already taken.
- */
 function pickGlows(covers: Spot[][], mood: Mood): Lab[] {
   const want = moodHue(mood)
   const strength = mix(0.1, 0.19, mood.energy)
@@ -132,14 +120,12 @@ function pickGlows(covers: Spot[][], mood: Mood): Lab[] {
   return Array.from({ length: GLOWS }, (_, i) => glows[i % glows.length])
 }
 
-/** The colours of a whole playlist, graded to its mood. Null when there is nothing to go on. */
 export function blendColors(covers: Spot[][], mood: Mood): Palette | null {
   const groups = cluster(covers.flat(), SWIRL_COLORS + 1)
   if (groups.length === 0) return null
   const mono = colourfulness(covers) < MONOCHROME
   const glows = mono ? SILVER : pickGlows(covers, mood)
 
-  // Grey is most of many covers. Two greys are plenty, so the rest of the places go to colour.
   const vivid = groups.filter((g) => chroma(g.c) >= GREY).sort((a, b) => b.w - a.w)
   const greys = groups.filter((g) => chroma(g.c) < GREY).sort((a, b) => b.w - a.w).slice(0, vivid.length ? 2 : SWIRL_COLORS)
   const chosen = [...vivid.slice(0, SWIRL_COLORS - Math.min(greys.length, 2)), ...greys].slice(0, SWIRL_COLORS).map((g) => g.c)
@@ -157,7 +143,6 @@ export function blendColors(covers: Spot[][], mood: Mood): Palette | null {
   })
   out.sort((a, b) => a[0] - b[0])
 
-  // Calm music is misty and close in tone; intense music runs from near black to near white.
   const lo = mix(0.36, 0.17, mood.energy) + mix(-0.03, 0.05, mood.bright)
   const hi = mix(0.74, 0.88, mood.energy) + mix(-0.06, 0.08, mood.bright)
   const from = out[0][0], span = out[SWIRL_COLORS - 1][0] - from

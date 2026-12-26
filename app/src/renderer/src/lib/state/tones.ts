@@ -23,14 +23,14 @@ export function setToneSource(next: Source | null): void {
   schedule()
 }
 
-export function schedule(): void {
+function schedule(): void {
   if (!queued) queued = requestAnimationFrame(apply)
 }
 
 function apply(): void {
   queued = 0
   const now = new Set<HTMLElement>()
-  if (source && document.documentElement.dataset.theme === 'glass') {
+  if (source) {
     const sample = backdropSampler(source.cells, source.grid, innerWidth, innerHeight)
     for (const sel of SECTIONS) {
       const parts = [...document.querySelectorAll<HTMLElement>(sel)]
@@ -70,17 +70,16 @@ function clear(el: HTMLElement): void {
 }
 
 export function installTones(): () => void {
-  const onChange = (): void => schedule()
-  addEventListener('resize', onChange)
-  addEventListener('scroll', onChange, { capture: true, passive: true })
-  addEventListener('transitionend', onChange, { capture: true })
-  const mo = new MutationObserver(onChange)
+  addEventListener('resize', schedule)
+  addEventListener('scroll', schedule, { capture: true, passive: true })
+  addEventListener('transitionend', schedule, { capture: true })
+  const mo = new MutationObserver(schedule)
   mo.observe(document.body, { childList: true, subtree: true })
   schedule()
   return () => {
-    removeEventListener('resize', onChange)
-    removeEventListener('scroll', onChange, { capture: true })
-    removeEventListener('transitionend', onChange, { capture: true })
+    removeEventListener('resize', schedule)
+    removeEventListener('scroll', schedule, { capture: true })
+    removeEventListener('transitionend', schedule, { capture: true })
     mo.disconnect()
   }
 }

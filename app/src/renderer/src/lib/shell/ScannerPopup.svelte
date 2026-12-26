@@ -57,7 +57,7 @@
   >
     <div class="sp-head">
       <span class="sp-dot" aria-hidden="true"></span>
-      <span class="sp-title">{info.title}</span>
+      <span class="sp-title ellipsis">{info.title}</span>
       <div class="sp-actions">
         {#if activeKind === 'dj'}
           <button
@@ -83,7 +83,7 @@
     <div class="sp-meta">
       <span class="sp-count">{info.count}</span>
       {#if info.detail}
-        <span class="sp-file" title={info.detail}>{info.detail}</span>
+        <span class="sp-file ellipsis" title={info.detail}>{info.detail}</span>
       {/if}
     </div>
 
@@ -147,9 +147,6 @@
   .sp-title {
     font-size: 12.5px;
     font-weight: 700;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
   }
   .sp-actions {
     margin-left: auto;
@@ -186,9 +183,6 @@
   }
   .sp-file {
     min-width: 0;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
     opacity: 0.72;
   }
   .sp-bar {

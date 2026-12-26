@@ -1,5 +1,7 @@
 :root[data-theme='glass'] {
   --ink-rgb: 255 255 255;
+  --font-display: 'Manrope Variable', 'Segoe UI Variable', system-ui, sans-serif;
+  --font-body: var(--font-display);
   --sidebar-space: 118px;
   --edge-x: clamp(12px, 2vw, 32px);
   --bar-inset: clamp(0px, 6% - 40px, 56px);
@@ -49,7 +51,6 @@
   backdrop-filter: blur(var(--glass-blur-small)) saturate(135%) brightness(1.04);
 }
 :root[data-theme='glass'] .m-console {
-  box-shadow: var(--glass-shadow-inset);
   --glass-shadow: 0 8px 20px rgba(0, 0, 0, 0.3), var(--glass-shadow-inset);
 }
 :root[data-theme='glass'] .slot-console { position: relative; }
@@ -110,7 +111,7 @@
   height: 70px;
   border-radius: 22px;
   gap: 5px;
-  color: var(--ink-2);
+  color: inherit;
   transition: background 0.25s ease, color 0.25s ease, scale 0.25s var(--ease-out);
 }
 :root[data-theme='glass'] .nav-item:hover { color: var(--ink); background: rgba(255, 255, 255, 0.1); }
@@ -210,7 +211,6 @@
   width: var(--np-lyrics-size);
   margin-left: clamp(0px, var(--np-x-lyrics), calc(100% - var(--np-lyrics-size)));
 }
-/* As a block the lines sit a little left of the middle: --lean is the share of the spare width on their left. */
 :root[data-theme='glass'] .view-now-playing:not(.narrow, .np-phone) .lyrics-body {
   width: fit-content;
   max-width: 88%;
@@ -226,20 +226,23 @@
   --beat-w: min(var(--np-cover-size), 520px, 100%);
   width: var(--beat-w);
   justify-self: center;
+  align-items: center;
 }
 :root[data-theme='glass'] .view-now-playing:not(.narrow) .slot-beat {
   justify-self: start;
   margin-left: calc(var(--np-beat-mid, 50%) - var(--beat-w) / 2);
 }
-:root[data-theme='glass'] .view-now-playing .slot-beat { align-items: center; }
 :root[data-theme='glass'] .view-now-playing .slot-beat .beat-segments { height: 32px; gap: 4px; }
 :root[data-theme='glass'] .view-now-playing .slot-beat .beat-half + .beat-half { margin-left: 14px; }
-:root[data-theme='glass'] .view-now-playing .slot-visualizer { margin-inline: calc(var(--bar-inset) + 28px); }
 :root[data-theme='glass'] .layout > .slot-console {
   margin-inline: var(--bar-inset);
   margin-right: calc(var(--bar-inset) + var(--panel-peek, 0px));
 }
-:root[data-theme='glass'] .view-now-playing .slot-visualizer { margin-bottom: -10px; position: relative; z-index: 1; }
+:root[data-theme='glass'] .view-now-playing .slot-visualizer {
+  margin: 0 calc(var(--bar-inset) + 28px) -10px;
+  position: relative;
+  z-index: 1;
+}
 
 :root[data-theme='glass'] .cover-frame {
   border-radius: 26px;
@@ -376,9 +379,6 @@
   border: 1px solid var(--glass-edge);
   box-shadow: var(--glass-shadow);
 }
-:root[data-theme='glass'] .scanner-popup {
-  background: var(--glass-fill-strong), rgb(var(--album-bg, var(--album-base)) / 0.88);
-}
 
 :root[data-theme='glass'] .knob { --knob-size: 56px; --knob-inset: 7px; }
 
@@ -513,9 +513,6 @@
 :root[data-theme='glass'] .track-more { border-radius: 50%; }
 :root[data-theme='glass'] .menu {
   border-radius: 18px;
-  color: #fff;
-  background: linear-gradient(135deg, rgba(28, 26, 38, 0.78), rgba(18, 16, 26, 0.7));
-  backdrop-filter: blur(22px) saturate(150%);
 }
 :root[data-theme='glass'] .menu-item:hover:not(:disabled) { background: rgba(255, 255, 255, 0.14); }
 :root[data-theme='glass'] .menu-item { border-radius: 10px; font-weight: 600; }
@@ -545,11 +542,10 @@
 ) {
   backdrop-filter: none !important;
 }
-:root[data-theme='glass'].reduced-transparency .menu {
+:root[data-theme='glass'].reduced-transparency :is(.menu, .confirm) {
+  --ink: #fff;
+  color: #fff;
   background: rgb(22 20 30 / 0.96);
-}
-:root[data-theme='glass'].reduced-transparency .confirm {
-  background: rgb(22 20 30 / 0.97);
 }
 :root[data-theme='glass'].reduced-transparency .pill.on {
   background: rgba(255, 255, 255, 0.94);

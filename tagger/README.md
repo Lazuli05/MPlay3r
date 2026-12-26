@@ -1,4 +1,4 @@
-# MPlay3r Tagger for Windows
+# MPlay3r Tagger
 
 The Python app in `mplay3r_tagger/` scans music folders, edits tags and downloads
 songs and albums through Soulseek. Run `./run.ps1` from this directory for development.
@@ -9,6 +9,11 @@ format, applies the selected release and moves it to your configured music libra
 Auto works independently of the Soulseek tab's auto-lookup and auto-save settings.
 If any track is uncertain, review the album in Tagger. **Browse folders** opens
 the same tracklist in Soulseek for manual selection.
+
+## Linux and macOS
+
+`sh build.sh` builds `dist/MPlay3r-Tagger`, which the player build bundles. Run
+`.venv/bin/python -m mplay3r_tagger` for development.
 
 ## Windows release
 

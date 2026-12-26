@@ -8,6 +8,7 @@
   import Lyrics from '../modules/Lyrics.svelte'
   import Queue from '../modules/Queue.svelte'
   import { theme } from '../themes/theme.svelte'
+  import { layouts } from '../themes/glass'
   import { EdgePeek } from './edge.svelte'
   import EdgeHint from './EdgeHint.svelte'
 
@@ -31,7 +32,6 @@
   const width = $derived(Math.min(maxWidth, Math.max(PANEL_MIN, live ?? browse.panelWidth)))
 
   let winW = $state(innerWidth)
-
 
   $effect(() => {
     const vw = winW
@@ -157,7 +157,7 @@
     <div class="panel-tabs" role="tablist">
       <button class="pill" class:on={shown === 'lyrics'} role="tab" aria-selected={shown === 'lyrics'} onclick={() => (tab = 'lyrics')}>Lyrics</button>
       <button class="pill" class:on={shown === 'queue'} role="tab" aria-selected={shown === 'queue'} onclick={() => (tab = 'queue')} disabled={!hasQueue}>Up next</button>
-      {#if player.quality}<span class="quality">{player.quality}</span>{/if}
+      {#if player.quality}<span class="quality ellipsis">{player.quality}</span>{/if}
     </div>
     <div class="panel-body">
       {#if shown === 'lyrics'}<Lyrics />{:else}<Queue compact />{/if}
@@ -167,7 +167,7 @@
   {/if}
 
   {#if pinned}
-    <div class="panel-console"><Console grid={theme.def.layouts.panelConsole} /></div>
+    <div class="panel-console"><Console grid={layouts.panelConsole} /></div>
   {/if}
 </aside>
 
@@ -255,9 +255,6 @@
   .panel-tabs .quality {
     margin: 0 0 0 auto !important;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .panel-tabs .pill {
     padding: 6px 14px;

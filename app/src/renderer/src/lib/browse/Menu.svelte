@@ -123,7 +123,7 @@
     onclick={() => run(item)}
     onpointerenter={enter}
   >
-    <span class="menu-label">{item.label}</span>
+    <span class="menu-label ellipsis">{item.label}</span>
     {#if item.note}<span class="menu-note">{item.note}</span>{/if}
   </button>
 {/snippet}
@@ -151,7 +151,7 @@
           onpointerenter={(e) => e.pointerType === 'mouse' && hover(i, e.currentTarget, true)}
           onclick={(e) => openSub(i, e.currentTarget)}
         >
-          <span class="menu-label">{item.label}</span>
+          <span class="menu-label ellipsis">{item.label}</span>
           <svg class="menu-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" /></svg>
         </button>
       {:else}
@@ -235,8 +235,6 @@
   .menu-label {
     flex: 1;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   .menu-note {
     font-size: 11px;

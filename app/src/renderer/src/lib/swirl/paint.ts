@@ -14,7 +14,7 @@ uniform vec3 colors[${SWIRL_COLORS}];
 uniform vec2 seed;
 uniform float turn;
 uniform vec3 glows[${GLOWS}];
-uniform vec4 mood; // energy, bright, pulse, melody
+uniform vec4 mood;
 vec3 glow;
 
 float hash(vec2 p) {
@@ -44,7 +44,6 @@ vec3 ramp(float t) {
   return c;
 }
 
-// Every colour gets its own pools, so neighbours melt together without the others showing in between.
 vec3 pools(vec2 q, float edge) {
   vec3 c = vec3(0.);
   float sum = 0.;
@@ -70,7 +69,6 @@ vec3 rgb(vec3 c) {
 
 void main() {
   vec2 p = uv * 2. - 1.;
-  // Each part of the picture has its own highlight.
   float part = soft(p * .9 + 1.6 * warp(p * .8 + seed) + seed.yx + 57.);
   glow = mix(mix(glows[1], glows[0], smoothstep(.38, .46, part)), glows[2], smoothstep(.54, .62, part));
   vec3 c = draw(p);
@@ -94,7 +92,6 @@ function setUp(): Painter | null {
   return { gl, canvas, programs: new Map() }
 }
 
-/** Every look is a program of its own, compiled when first needed. */
 function programFor({ gl, programs }: Painter, look: Look): WebGLProgram | null {
   const known = programs.get(look)
   if (known !== undefined) return known
@@ -114,7 +111,6 @@ function programFor({ gl, programs }: Painter, look: Look): WebGLProgram | null 
   return ready
 }
 
-/** Paints one cover. The same palette, mood, look and seed always give the same picture. */
 export async function paint(palette: Palette, mood: Mood, look: Look, seed: number): Promise<Blob | null> {
   if (!painter || painter.gl.isContextLost()) painter = setUp()
   const program = painter && programFor(painter, look)
@@ -128,6 +124,5 @@ export async function paint(palette: Palette, mood: Mood, look: Look, seed: numb
   gl.uniform2f(at('seed'), (seed & 1023) / 16, ((seed >>> 10) & 1023) / 16)
   gl.uniform1f(at('turn'), ((seed >>> 20) / 4096) * Math.PI * 2)
   gl.drawArrays(gl.TRIANGLES, 0, 3)
-  // toBlob copies the picture right away, before the next paint can replace it.
   return new Promise((done) => canvas.toBlob(done, 'image/webp', 0.92))
 }

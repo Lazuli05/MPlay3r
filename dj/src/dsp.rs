@@ -4,7 +4,7 @@ use std::path::Path;
 use rustfft::num_complex::Complex;
 use rustfft::FftPlanner;
 
-use crate::decode::{decode_excerpts, Excerpt, TARGET_SR};
+use crate::decode::{decode_excerpts, TARGET_SR};
 
 pub const ANALYSIS_VERSION: i32 = 3;
 pub const VECTOR_LEN: usize = 40;
@@ -30,7 +30,7 @@ pub fn analyse_path(path: &Path) -> Result<DspResult, String> {
     analyse_excerpts(&decode_excerpts(path)?)
 }
 
-pub fn analyse_excerpts(excerpts: &[Excerpt]) -> Result<DspResult, String> {
+pub fn analyse_excerpts(excerpts: &[Vec<f32>]) -> Result<DspResult, String> {
     let mut total_weight = 0.0f64;
     let mut vec_accum = [0.0f64; VECTOR_LEN];
     let mut all_block_db = Vec::<f64>::new();
@@ -63,13 +63,11 @@ pub fn analyse_excerpts(excerpts: &[Excerpt]) -> Result<DspResult, String> {
     let mut scratch = vec![Complex::new(0.0f32, 0.0f32); FFT_SIZE];
     let mut prev_log_mag = vec![0.0f32; half];
 
-    for excerpt in excerpts {
-        let samples = &excerpt.samples;
+    for samples in excerpts {
         if samples.len() < FFT_SIZE {
             continue;
         }
         let n_frames = (samples.len() - FFT_SIZE) / HOP_SIZE + 1;
-
 
         let block_len = (TARGET_SR as usize * 4) / 10;
         let block_hop = block_len / 2;
@@ -395,7 +393,6 @@ fn tempo_takes_the_tempo_excerpts_agree_on() {
     let (bpm, conf) = agree_tempo(&[(120.0, 0.8, 1.0), (60.0, 0.3, 1.0), (121.0, 0.7, 1.0)], 3.0);
     assert!((bpm - 120.5).abs() < 0.01 && conf > 0.4);
 }
-
 
 fn compute_loudness_stats(block_db: &[f64]) -> (f64, f64) {
     if block_db.is_empty() {

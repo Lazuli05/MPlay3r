@@ -72,7 +72,6 @@ public class LibraryPlugin extends Plugin {
     private JSObject query() {
         ContentResolver cr = getContext().getContentResolver();
         Uri base = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
-        boolean q = Build.VERSION.SDK_INT >= 29;
         boolean r = Build.VERSION.SDK_INT >= 30;
         String[] cols = {
             MediaStore.Audio.Media._ID,
@@ -86,7 +85,7 @@ public class LibraryPlugin extends Plugin {
             MediaStore.Audio.Media.DATE_MODIFIED,
             MediaStore.Audio.Media.SIZE,
             MediaStore.Audio.Media.DISPLAY_NAME,
-            q ? MediaStore.Audio.Media.RELATIVE_PATH : MediaStore.Audio.Media.DATA,
+            MediaStore.Audio.Media.RELATIVE_PATH,
             r ? MediaStore.Audio.Media.GENRE : MediaStore.Audio.Media.TITLE,
             r ? MediaStore.Audio.Media.DISC_NUMBER : MediaStore.Audio.Media.TITLE,
             MediaStore.Audio.Media.MIME_TYPE,
@@ -101,11 +100,6 @@ public class LibraryPlugin extends Plugin {
                     String folder = c.getString(11);
                     if (name == null) continue;
                     if (folder == null) folder = "";
-                    if (!q) {
-                        int i = folder.lastIndexOf('/');
-                        folder = i >= 0 ? folder.substring(0, i + 1) : "";
-                        folder = folder.replaceFirst("^/storage/[^/]+/(\\d+/)?", "");
-                    }
                     if (!folder.isEmpty() && !folder.endsWith("/")) folder += "/";
                     int trackField = c.isNull(5) ? 0 : c.getInt(5);
                     int disc = trackField >= 1000 ? trackField / 1000 : 0;
@@ -121,7 +115,7 @@ public class LibraryPlugin extends Plugin {
                     t.put("title", c.getString(1));
                     t.put("artist", unknownToNull(c.getString(2)));
                     t.put("album", unknownToNull(c.getString(3)));
-                    t.put("albumArtist", c.getColumnIndex("album_artist") >= 0 ? c.getString(4) : null);
+                    t.put("albumArtist", c.getString(4));
                     t.put("trackNo", trackNo > 0 ? trackNo : JSONObject.NULL);
                     t.put("discNo", disc > 0 ? disc : JSONObject.NULL);
                     t.put("year", c.isNull(6) || c.getInt(6) <= 0 ? JSONObject.NULL : c.getInt(6));

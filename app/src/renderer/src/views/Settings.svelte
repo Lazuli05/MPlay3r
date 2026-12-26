@@ -1,6 +1,6 @@
 <script lang="ts">
   import { player } from '../lib/state/player.svelte'
-  import { settings, DEFAULTS, type BeatPlace } from '../lib/state/settings.svelte'
+  import { settings, sharing, DEFAULTS, type BeatPlace } from '../lib/state/settings.svelte'
   import { theme } from '../lib/themes/theme.svelte'
   import { VISUALIZERS, VIZ_ORDER } from '../lib/modules/viz/visualizers'
   import { bridge } from '../lib/engine/bridge'
@@ -10,13 +10,13 @@
   import Icon from '../lib/ui/Icon.svelte'
   import Page from './Page.svelte'
   import GenreMap from './GenreMap.svelte'
-  let showMap = $state(false)
   import RemoteLibraries from '../lib/settings/RemoteLibraries.svelte'
   import DjTuning from '../lib/settings/DjTuning.svelte'
   import { ask } from '../lib/ui/Confirm.svelte'
   import { APP_VERSION } from '../lib/version'
   import { PHONE_FOLDER } from '../lib/engine/mobile'
 
+  let showMap = $state(false)
   const phone = bridge.platform === 'phone'
 
   const scanned = $derived(library.snap.scannedAt ? new Date(library.snap.scannedAt).toLocaleString() : null)
@@ -36,8 +36,6 @@
     })
     if (ok) void dj.reanalyse(true)
   }
-
-
 
   const out = $derived(player.status.output)
   let lastColor = $state(settings.bgColor || '#2a3350')
@@ -71,7 +69,7 @@
   <ul class="dj-failed-list">
     {#each files as f (f.path)}
       <li>
-        <span class="dj-failed-path" title={f.path}>{f.path}</span>
+        <span class="dj-failed-path ellipsis" title={f.path}>{f.path}</span>
         <span class="muted small">{f.text}</span>
       </li>
     {/each}
@@ -202,6 +200,14 @@
               {library.snap.albums.length} albums · {library.snap.tracks.length} songs{scanned ? ` · checked ${scanned}` : ""}
             {/if}
           </p>
+          {#if window.muq?.online && library.snap.folders.length}
+            {@render toggle('shareMusic', 'Share these folders on Soulseek while MPlay3r is open')}
+            <p class="small" class:muted={sharing.ok} class:warn={!sharing.ok}>
+              {settings.shareMusic
+                ? sharing.text || 'Starting…'
+                : 'Lets anyone on Soulseek browse and download these folders. Uses your Soulseek login from Tagger.'}
+            </p>
+          {/if}
           {#if library.snap.skipped?.length}
             <details>
               <summary>{library.snap.skipped.length} empty or incomplete files skipped</summary>
@@ -359,8 +365,5 @@
   }
   .dj-failed-path {
     font-size: 12px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 </style>

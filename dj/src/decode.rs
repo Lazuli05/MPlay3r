@@ -32,11 +32,7 @@ fn separate_windows() {
     }
 }
 
-pub struct Excerpt {
-    pub samples: Vec<f32>,
-}
-
-pub fn decode_excerpts(path: &Path) -> Result<Vec<Excerpt>, String> {
+pub fn decode_excerpts(path: &Path) -> Result<Vec<Vec<f32>>, String> {
     let file = File::open(path).map_err(|e| format!("open failed: {e}"))?;
     decode_excerpts_from(Box::new(file), path.extension().and_then(|e| e.to_str()))
 }
@@ -44,7 +40,7 @@ pub fn decode_excerpts(path: &Path) -> Result<Vec<Excerpt>, String> {
 pub fn decode_excerpts_from(
     source: Box<dyn symphonia::core::io::MediaSource>,
     extension: Option<&str>,
-) -> Result<Vec<Excerpt>, String> {
+) -> Result<Vec<Vec<f32>>, String> {
     let mss = MediaSourceStream::new(source, Default::default());
 
     let mut hint = Hint::new();
@@ -81,30 +77,28 @@ pub fn decode_excerpts_from(
 
     let mut excerpts = Vec::new();
 
-    if let Some(dur) = duration_secs {
-        if dur >= FULL_DECODE_THRESHOLD_SECS {
-            for start in window_starts(dur) {
-                let seek_ok = format
-                    .seek(
-                        SeekMode::Coarse,
-                        SeekTo::Time {
-                            time: Time::from(start),
-                            track_id: Some(track_id),
-                        },
-                    )
-                    .is_ok();
-                if seek_ok {
-                    decoder.reset();
-                    let samples = read_mono_window(
-                        format.as_mut(),
-                        decoder.as_mut(),
-                        track_id,
-                        src_sr,
-                        EXCERPT_SECS,
-                    );
-                    if !samples.is_empty() {
-                        excerpts.push(Excerpt { samples });
-                    }
+    if let Some(dur) = duration_secs.filter(|d| *d >= FULL_DECODE_THRESHOLD_SECS) {
+        for start in window_starts(dur) {
+            let seek_ok = format
+                .seek(
+                    SeekMode::Coarse,
+                    SeekTo::Time {
+                        time: Time::from(start),
+                        track_id: Some(track_id),
+                    },
+                )
+                .is_ok();
+            if seek_ok {
+                decoder.reset();
+                let samples = read_mono_window(
+                    format.as_mut(),
+                    decoder.as_mut(),
+                    track_id,
+                    src_sr,
+                    EXCERPT_SECS,
+                );
+                if !samples.is_empty() {
+                    excerpts.push(samples);
                 }
             }
         }
@@ -119,7 +113,7 @@ pub fn decode_excerpts_from(
             FULL_DECODE_THRESHOLD_SECS,
         );
         if !samples.is_empty() {
-            excerpts.push(Excerpt { samples });
+            excerpts.push(samples);
         }
     }
 
@@ -195,22 +189,17 @@ fn read_mono_window(
         }
     }
 
-    if raw_mono.len() > target_raw {
-        raw_mono.truncate(target_raw);
-    }
+    raw_mono.truncate(target_raw);
 
     resample_linear(&raw_mono, actual_sr, TARGET_SR)
 }
 
-pub fn resample_linear(samples: &[f32], src_sr: u32, dst_sr: u32) -> Vec<f32> {
+fn resample_linear(samples: &[f32], src_sr: u32, dst_sr: u32) -> Vec<f32> {
     if samples.is_empty() || src_sr == 0 || src_sr == dst_sr {
         return samples.to_vec();
     }
     let ratio = src_sr as f64 / dst_sr as f64;
     let out_len = ((samples.len() as f64) / ratio).floor() as usize;
-    if out_len == 0 {
-        return Vec::new();
-    }
     let mut out = Vec::with_capacity(out_len);
     let last = samples.len() - 1;
     for i in 0..out_len {

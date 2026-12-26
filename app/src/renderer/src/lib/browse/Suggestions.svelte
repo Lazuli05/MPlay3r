@@ -151,10 +151,10 @@
             >
               <span class="suggest-art"><Cover ids={[s.track.albumId]} size={96} /></span>
               <span class="suggest-title">
-                <span class="suggest-name">{s.track.title}</span>
-                <span class="suggest-sub">{[s.track.artist, s.track.album].filter(Boolean).join(' · ')}</span>
+                <span class="suggest-name ellipsis">{s.track.title}</span>
+                <span class="suggest-sub ellipsis">{[s.track.artist, s.track.album].filter(Boolean).join(' · ')}</span>
               </span>
-              <span class="suggest-reason">{s.reason}</span>
+              <span class="suggest-reason ellipsis">{s.reason}</span>
               <span class="suggest-time">{s.track.duration ? clock(s.track.duration) : ''}</span>
             </button>
             <button class="pill suggest-add" onclick={() => void add(s)} aria-label="Add {s.track.title} to the playlist">Add</button>
@@ -180,7 +180,6 @@
     flex-wrap: wrap;
   }
   .suggest-head h2 {
-    margin: 0;
     font-size: 20px;
   }
   .suggest-head p {
@@ -224,13 +223,6 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
-  }
-  .suggest-name,
-  .suggest-sub,
-  .suggest-reason {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
   }
   .suggest-sub,
   .suggest-reason {

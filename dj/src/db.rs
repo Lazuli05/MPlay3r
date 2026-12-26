@@ -8,7 +8,7 @@ use rusqlite::{params, Connection, OptionalExtension, Params, Result, Row};
 use crate::dsp::{blob_to_vector, vector_to_blob, DspResult, ANALYSIS_VERSION, TEMPO_BPM, TEMPO_CONFIDENCE};
 use crate::{FeatureRow, TrackRow};
 
-pub const SCHEMA_VERSION: i32 = 1;
+const SCHEMA_VERSION: i32 = 1;
 
 pub fn norm_path(p: &str) -> String {
     let s = p.replace('/', "\\");
@@ -19,7 +19,7 @@ pub fn norm_path(p: &str) -> String {
     }
 }
 
-pub fn now_secs() -> f64 {
+fn now_secs() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs_f64())
@@ -28,7 +28,7 @@ pub fn now_secs() -> f64 {
 
 pub type AnalysisOutcome = Result<DspResult, String>;
 
-pub fn open_conn(db_path: &str) -> Result<Connection> {
+fn open_conn(db_path: &str) -> Result<Connection> {
     if let Some(parent) = Path::new(db_path).parent() {
         let _ = std::fs::create_dir_all(parent);
     }
@@ -66,13 +66,9 @@ fn track_id(conn: &Connection, path: &str) -> Result<Option<i64>> {
 pub fn open_and_migrate(db_path: &str) -> Result<()> {
     let mut conn = open_conn(db_path)?;
     let ver: i32 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    if ver < 1 {
-        migrate_to_v1(&mut conn)?;
+    if ver >= SCHEMA_VERSION {
+        return Ok(());
     }
-    Ok(())
-}
-
-fn migrate_to_v1(conn: &mut Connection) -> Result<()> {
     let tx = conn.transaction()?;
     tx.execute_batch(
         "CREATE TABLE IF NOT EXISTS libraries (

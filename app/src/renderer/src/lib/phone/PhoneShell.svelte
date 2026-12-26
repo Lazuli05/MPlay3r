@@ -79,14 +79,10 @@
     margin: 4px 16px 6px;
   }
   .phone-nav-item {
-    font: inherit;
     font-size: 13px;
     font-weight: 600;
     letter-spacing: 0.02em;
-    color: inherit;
     opacity: 0.5;
-    background: none;
-    border: none;
     padding: 8px 0 10px;
     transition: opacity 0.25s;
   }

@@ -46,8 +46,7 @@
       return
     }
     userScrolledAt = 0
-    if (current >= 0 ? center(current, true) : false) snapNext = false
-    else snapNext = true
+    snapNext = !(current >= 0 && center(current, true))
   }
 
   $effect(() => {
@@ -58,10 +57,13 @@
       else snapNext = true
     })
     io.observe(el)
+    const touched = (): void => void (userScrolledAt = performance.now())
+    el.addEventListener('touchmove', touched, { passive: true })
     document.addEventListener('visibilitychange', snap)
     window.addEventListener('focus', snap)
     return () => {
       io.disconnect()
+      el.removeEventListener('touchmove', touched)
       document.removeEventListener('visibilitychange', snap)
       window.removeEventListener('focus', snap)
     }
@@ -70,14 +72,6 @@
   $effect(() => {
     void player.meta?.path
     scroller?.scrollTo({ top: 0 })
-  })
-
-  $effect(() => {
-    const el = scroller
-    if (!el) return
-    const touched = (): void => void (userScrolledAt = performance.now())
-    el.addEventListener('touchmove', touched, { passive: true })
-    return () => el.removeEventListener('touchmove', touched)
   })
 </script>
 
@@ -132,12 +126,8 @@
     display: block;
     width: 100%;
     text-align: left;
-    background: none;
-    border: none;
     padding: 0.28em 5% 0.28em 0;
     cursor: pointer;
-    font: inherit;
-    color: inherit;
     transition: opacity 0.35s ease, transform 0.35s ease, color 0.35s ease, filter 0.35s ease;
     transform-origin: left center;
   }

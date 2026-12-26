@@ -15,8 +15,6 @@ interface Session {
   origin?: PlayOrigin | null
 }
 
-
-
 const subBands = (from: number, to: number, step: number): Array<[number, number]> => {
   const out: Array<[number, number]> = []
   for (let a = from; a < to; a += step) out.push([a, Math.min(to, a + step)])
@@ -182,11 +180,6 @@ class Player {
     if (high.hit > snare) this.snareTone += (high.tone - this.snareTone) * Math.min(1, high.hit * 2)
     this.kick = Math.min(1, Math.max(kick, low.hit))
     this.snare = Math.min(1, Math.max(snare, high.hit))
-  }
-
-  async open(): Promise<void> {
-    const picked = await bridge.openAudio()
-    if (picked.length > 0) this.playPaths(picked, 0)
   }
 
   playPaths(paths: string[], start?: number, allowShuffle = true, notifyReplace = true, origin: PlayOrigin | null = null): void {

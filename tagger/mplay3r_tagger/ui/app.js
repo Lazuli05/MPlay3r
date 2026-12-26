@@ -2,7 +2,6 @@ const TOKEN = new URLSearchParams(location.search).get('t') || ''
 const $ = (s, el = document) => el.querySelector(s)
 const $$ = (s, el = document) => [...el.querySelectorAll(s)]
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
-const media = (u) => (u ? u : '')
 
 const api = new Proxy({}, {
   get: (_, name) => async (...args) => {
@@ -15,7 +14,6 @@ const api = new Proxy({}, {
 
 const S = {
   folders: new Map(),
-  fields: [],
   labels: {},
   settings: null,
   sel: new Set(),
@@ -89,10 +87,6 @@ function partsHtml (t) {
   const saved = t.savedAt && !p.size
   return `<span class="parts">${[['t', 'tags', 'T'], ['c', 'cover', 'C'], ['l', 'lyrics', 'L'], ['r', 'rename', 'R']].map(([c, k, l]) =>
     `<span class="part ${c} ${p.has(k) ? 'on' : ''} ${saved ? 'saved' : ''}" title="${PART_NAMES[k]}: ${p.has(k) ? 'will change on save' : saved ? 'saved' : 'no change'}">${saved && c === 'r' ? '✓' : l}</span>`).join('')}</span>`
-}
-function partsTitle (t) {
-  if (!t.pending.length) return t.savedAt ? 'Saved, nothing left to change' : 'No changes'
-  return 'Will change: ' + t.pending.join(', ')
 }
 function foldParts (tracks) {
   const fake = { pending: [...new Set(tracks.flatMap((t) => t.pending))], savedAt: tracks.length && tracks.every((t) => t.savedAt), error: '' }
@@ -211,7 +205,7 @@ function renderTrees () {
       const busy = a.kind === 'release' ? statusBadge(a.folder) : ''
       const head = `<div class="row group album ${sel ? 'sel' : ''}" data-node="${esc(a.id)}" ${a.kind === 'release' ? `data-folder="${esc(a.folder.id)}"` : ''}>
         <span class="tw ${open ? 'open' : ''}" data-toggle="albums">▶</span>
-        ${cov ? `<img class="thumb" src="${esc(media(cov))}" loading="lazy">` : '<span class="thumb ph">♪</span>'}
+        ${cov ? `<img class="thumb" src="${esc(cov)}" loading="lazy">` : '<span class="thumb ph">♪</span>'}
         <span class="album-title"><span class="t">${esc(albumTitle(a))}</span><span class="a">${sub}</span></span>
         <span class="grow"></span>${busy}<span class="badge src-${esc(src)}">${esc(src)}</span>${confHtml(conf)}${foldParts(tracks)}</div>`
       if (!open) return head
@@ -375,7 +369,7 @@ function renderDetails () {
   if (willChange.length) body += sec('will', 'Will change', willChange.length, 'Untick to keep the file’s value') + willChange.join('')
   else body += sec('will', 'No tag changes', '', suggested.length ? 'Tick a suggestion below to use it' : 'Look the file up, or double-click a value to edit it')
   if (suggested.length) body += sec('sug', 'Suggested, not used', suggested.length, fillOnly ? 'The file already had these. Tick one to replace it' : 'Tick one to use it') + suggested.join('')
-  body += sec('same', S.showUnchanged ? 'Unchanged' : 'Unchanged', unchanged.length, '', `<button class="linkish" data-act="toggle-unchanged">${S.showUnchanged ? 'Hide' : 'Show'}</button>`)
+  body += sec('same', 'Unchanged', unchanged.length, '', `<button class="linkish" data-act="toggle-unchanged">${S.showUnchanged ? 'Hide' : 'Show'}</button>`)
   if (S.showUnchanged) body += unchanged.join('')
   const metaCard = `<div class="dcard"><div class="pane-head"><h2>Tags</h2><span class="count">${many ? `${ts.length} files selected` : esc(first.fileName)}</span><span class="spacer"></span>
       ${suggested.length ? '<button class="tool small ghost" data-act="accept-all" title="Use every suggestion, including ones that replace existing values">Use all suggestions</button>' : ''}
@@ -452,10 +446,12 @@ function renderDetails () {
   if (inp) { inp.focus(); inp.select() }
 }
 
-async function commitEdit (key, value) {
+async function commitEdit (input, evenUnchanged = false) {
   const ids = [...S.sel]
+  const key = S.editing
   S.editing = null
-  await call('set_field', ids, key, value)
+  if (!evenUnchanged && input.value === input.defaultValue) return render()
+  await call('set_field', ids, key, input.value)
 }
 
 function renderStatus () {
@@ -616,6 +612,14 @@ function onContext (ev) {
   menu(ev.clientX, ev.clientY, items)
 }
 
+const PH_ON_ERROR = "this.replaceWith(Object.assign(document.createElement('div'),{className:'ph'}))"
+const coverImg = (url) => url ? `<img src="${esc(url)}" loading="lazy" referrerpolicy="no-referrer" onerror="${PH_ON_ERROR}">` : '<div class="ph"></div>'
+const candRow = (c, subtitle) => `<div class="cand" data-id="${esc(c.id)}">
+  ${coverImg(c.cover_url)}
+  <div class="info"><span class="t">${esc(c.title)}</span><span class="s">${subtitle}</span></div>
+  <span class="badge src-${esc(c.source)}">${esc(c.source)}</span>
+  <span class="score" style="color:${confColor(c.score)}">${Math.round(c.score * 100)}%</span></div>`
+
 async function openReleasePicker () {
   const sel = selection()
   const fid = sel.folderIds[0]
@@ -627,11 +631,9 @@ async function openReleasePicker () {
   const run = async () => {
     $('#rp-list', w).innerHTML = '<div class="empty">Searching…</div>'
     const cands = await call('search_albums', fid, $('#rp-artist', w).value, $('#rp-album', w).value)
-    $('#rp-list', w).innerHTML = cands.length ? cands.map((c) => `<div class="cand" data-id="${esc(c.id)}">
-        ${c.cover_url ? `<img src="${esc(c.cover_url)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph'}))">` : '<div class="ph"></div>'}
-        <div class="info"><span class="t">${esc(c.title)}</span><span class="s">${esc(c.artist)}${c.year ? ' · ' + esc(c.year) : ''} · ${c.track_count} tracks</span></div>
-        <span class="badge src-${esc(c.source)}">${esc(c.source)}</span>
-        <span class="score" style="color:${confColor(c.score)}">${Math.round(c.score * 100)}%</span></div>`).join('') : '<div class="empty">No releases found. Try a shorter album name.</div>'
+    $('#rp-list', w).innerHTML = cands.length
+      ? cands.map((c) => candRow(c, `${esc(c.artist)}${c.year ? ' · ' + esc(c.year) : ''} · ${c.track_count} tracks`)).join('')
+      : '<div class="empty">No releases found. Try a shorter album name.</div>'
   }
   $('#rp-go', w).addEventListener('click', run)
   $$('input', w).forEach((i) => i.addEventListener('keydown', (e) => e.key === 'Enter' && run()))
@@ -656,11 +658,9 @@ async function openSongPicker () {
   const run = async () => {
     $('#sp-list', w).innerHTML = '<div class="empty">Searching…</div>'
     const cands = await call('search_songs', x.t.id, $('#sp-title', w).value, $('#sp-artist', w).value, '')
-    $('#sp-list', w).innerHTML = cands.length ? cands.map((c) => `<div class="cand" data-id="${esc(c.id)}">
-        ${c.cover_url ? `<img src="${esc(c.cover_url)}" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph'}))">` : '<div class="ph"></div>'}
-        <div class="info"><span class="t">${esc(c.title)}</span><span class="s">${esc(c.artist)} · ${esc(c.album)}${c.year ? ' · ' + esc(c.year) : ''} · ${fmtDur(c.duration)}</span></div>
-        <span class="badge src-${esc(c.source)}">${esc(c.source)}</span>
-        <span class="score" style="color:${confColor(c.score)}">${Math.round(c.score * 100)}%</span></div>`).join('') : '<div class="empty">Nothing found.</div>'
+    $('#sp-list', w).innerHTML = cands.length
+      ? cands.map((c) => candRow(c, `${esc(c.artist)} · ${esc(c.album)}${c.year ? ' · ' + esc(c.year) : ''} · ${fmtDur(c.duration)}`)).join('')
+      : '<div class="empty">Nothing found.</div>'
   }
   $('#sp-go', w).addEventListener('click', run)
   $$('input', w).forEach((i) => i.addEventListener('keydown', (ev) => ev.key === 'Enter' && run()))
@@ -786,8 +786,9 @@ function openSettings (section = 'tagging') {
     const ex = { title: 'Deacon Blues', artist: 'Steely Dan', albumartist: 'Steely Dan', album: 'Aja', year: '1977', genre: 'Jazz Rock', 'track:02': '03', track: '3', disc: '1' }
     const fill = (t) => t.replace(/\{([^}]+)\}/g, (m, k) => ex[k] ?? m)
     const file = (s.rename_files ? fill(s.file_template) : '3 - Deacon Blues') + '.flac'
-    const lib = `${s.library_dir}\\${fill(s.folder_template).replaceAll('/', '\\')}\\${file}`
-    el.textContent = s.move_files ? lib : `Downloads: ${lib}\nOther files: …\\${s.rename_folders ? fill(s.folder_rename_template) : '(same folder)'}\\${file}`
+    const sep = s.library_dir.includes('\\') ? '\\' : '/'
+    const lib = [s.library_dir, ...fill(s.folder_template).split('/'), file].join(sep)
+    el.textContent = s.move_files ? lib : `Downloads: ${lib}\nOther files: …${sep}${s.rename_folders ? fill(s.folder_rename_template) : '(same folder)'}${sep}${file}`
   }
   const bind = () => {
     $$('[data-k]', w).forEach((el) => {
@@ -970,7 +971,7 @@ function renderResults () {
   if (!r) { box.innerHTML = ''; return }
   if (r.mode === 'album') return renderAlbumResults(box, r)
   const hits = S.showAll ? r.hits : r.hits.filter((h) => h.format_ok)
-  const fmtWant = { flac: 'FLAC', mp3: 'MP3 320', either: 'FLAC or MP3 320' }[r.want]
+  const fmtWant = WANT_LABEL[r.want]
   $('#slsk-summary').innerHTML = `<b>${esc(r.query)}</b> · ${r.total} result${r.total === 1 ? '' : 's'} from ${r.users} user${r.users === 1 ? '' : 's'} · ${r.hits.filter((h) => h.format_ok).length} in ${fmtWant}${S.bestState ? ` · <span style="color:var(--accent)">${esc(S.bestState)}</span>` : ''}`
   if (!hits.length) { box.innerHTML = `<div class="empty">${r.elapsed < 8 ? 'Waiting for results…' : `No ${fmtWant} results yet.${r.total ? ' Tick “Show other formats” to see the rest.' : ''}`}</div>`; return }
   const grouped = $('#slsk-group').checked
@@ -1055,7 +1056,7 @@ function renderAlbumResults (box, r) {
   const state = r.albumState === 'looking' ? 'Looking the album up online…' : al ? '' : 'Not found online, so folders can’t be checked against a tracklist'
   $('#slsk-summary').innerHTML = `<b>${esc(r.query)}</b> · ${r.folderCount || 0} folder${r.folderCount === 1 ? '' : 's'} from ${r.users} user${r.users === 1 ? '' : 's'}${al ? ` · ${complete.length} with all ${al.trackCount} tracks in ${WANT_LABEL[r.want]}` : ` · ${okFolders.length} in ${WANT_LABEL[r.want]}`}${S.bestState ? ` · <span style="color:var(--accent)">${esc(S.bestState)}</span>` : ''}`
   const head = al
-    ? `<div class="album-head">${al.cover ? `<img src="${esc(al.cover)}" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph'}))">` : '<div class="ph"></div>'}
+    ? `<div class="album-head">${coverImg(al.cover)}
         <div class="info"><div class="t">${esc(al.title)}</div><div class="a">${esc(al.artist)}${al.year ? ' · ' + esc(al.year) : ''} · ${al.trackCount} tracks <span class="badge src">${esc(al.source || '')}</span></div>
         <div class="tl">${al.tracks.map((t, i) => `<span>${i + 1}. ${esc(t.title)}</span>`).join('')}</div></div></div>`
     : `<div class="album-head none"><div class="info"><div class="a">${esc(state)}</div></div></div>`
@@ -1103,25 +1104,33 @@ function renderDownloads () {
   const box = $('#slsk-downloads')
   const items = S.downloads
   if (!items.length) { box.innerHTML = '<div class="empty">Nothing downloading.</div>'; return }
-  box.innerHTML = items.map((d) => {
-    const label = { queued: 'Queued', connecting: 'Connecting', downloading: 'Downloading', complete: esc(d.importStatus || 'Done'), failed: 'Failed', aborted: 'Stopped', switching: 'Switching source' }
-    const place = d.state === 'queued' && d.place ? ` · #${d.place} in their queue` : ''
-    const pct = Math.round(d.progress * 100)
-    if (d.album) {
-      return `<div class="dl album"><div class="top"><span class="badge ${d.quality.startsWith('FLAC') ? 'flac' : 'mp3'}">${esc(d.quality)}</span><span class="badge alb">Album</span><span class="n" title="${esc(d.query)}">${esc(d.name)}</span>
-      ${d.state === 'complete' ? (d.localPath ? `<button class="tool small" data-show="${esc(d.localPath)}">Show</button>` : '') : ['failed', 'aborted'].includes(d.state) ? `<button class="tool small" data-retry="${esc(d.id)}">Retry</button>${dlCancel(d)}` : `${dlCancel(d)}<button class="tool small ghost" data-abort="${esc(d.id)}" title="Stop (keep what's downloaded so you can retry)">✕</button>`}</div>
-      ${['downloading', 'connecting', 'queued', 'listing'].includes(d.state) ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}
-      <div class="meta"><span class="st ${d.state}">${d.state === 'listing' ? 'Listing folder' : (label[d.state] || d.state)}${d.state === 'downloading' ? ` ${pct}%` : ''}</span><span>${d.done}/${d.total} files</span><span>${esc(d.user)}</span><span>${fmtSize(d.size)}</span>${d.speed && d.state === 'downloading' ? `<span>${fmtSpeed(d.speed)}</span>` : ''}${d.attempts > 1 ? `<span>try ${d.attempts}</span>` : ''}${d.fallbacks ? `<span>${d.fallbacks} backup folder(s)</span>` : ''}</div>
-      ${d.note ? `<div class="meta">${esc(d.note)}</div>` : ''}
-      ${d.error && d.state !== 'complete' ? `<div class="err">${esc(d.error)}</div>` : ''}</div>`
-    }
-    return `<div class="dl"><div class="top"><span class="badge ${d.quality.startsWith('FLAC') ? 'flac' : 'mp3'}">${esc(d.quality)}</span><span class="n" title="${esc(d.name)}">${esc(d.query)}</span>
-      ${d.state === 'complete' ? `<button class="tool small" data-show="${esc(d.localPath)}">Show</button>` : ['failed', 'aborted'].includes(d.state) ? `<button class="tool small" data-retry="${esc(d.id)}">Retry</button>${dlCancel(d)}` : `${dlCancel(d)}<button class="tool small ghost" data-abort="${esc(d.id)}" title="Stop (keep what's downloaded so you can retry)">✕</button>`}</div>
-      ${['downloading', 'connecting', 'queued'].includes(d.state) ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}
-      <div class="meta"><span class="st ${d.state}">${label[d.state] || d.state}${d.state === 'downloading' ? ` ${pct}%` : ''}</span><span>${esc(d.user)}</span><span>${fmtSize(d.size)}</span>${d.speed && d.state === 'downloading' ? `<span>${fmtSpeed(d.speed)}</span>` : ''}<span>${place}</span>${d.attempts > 1 ? `<span>try ${d.attempts}</span>` : ''}</div>
-      ${d.note ? `<div class="meta">${esc(d.note)}</div>` : ''}
-      ${d.error && d.state !== 'complete' ? `<div class="err">${esc(d.error)}</div>` : ''}</div>`
-  }).join('')
+  box.innerHTML = items.map(downloadCard).join('')
+}
+
+const DL_LABELS = { queued: 'Queued', connecting: 'Connecting', downloading: 'Downloading', failed: 'Failed', aborted: 'Stopped', switching: 'Switching source', listing: 'Listing folder' }
+function downloadCard (d) {
+  const pct = Math.round(d.progress * 100)
+  const stopped = ['failed', 'aborted'].includes(d.state)
+  const label = d.state === 'complete' ? esc(d.importStatus || 'Done') : (DL_LABELS[d.state] || d.state)
+  const abort = `<button class="tool small ghost" data-abort="${esc(d.id)}" title="Stop (keep what's downloaded so you can retry)">✕</button>`
+  const actions = d.state === 'complete'
+    ? (d.localPath ? `<button class="tool small" data-show="${esc(d.localPath)}">Show</button>` : '')
+    : stopped ? `<button class="tool small" data-retry="${esc(d.id)}">Retry</button>${dlCancel(d)}` : `${dlCancel(d)}${abort}`
+  const meta = [
+    `<span class="st ${d.state}">${label}${d.state === 'downloading' ? ` ${pct}%` : ''}</span>`,
+    d.album ? `<span>${d.done}/${d.total} files</span>` : '',
+    `<span>${esc(d.user)}</span><span>${fmtSize(d.size)}</span>`,
+    d.speed && d.state === 'downloading' ? `<span>${fmtSpeed(d.speed)}</span>` : '',
+    d.state === 'queued' && d.place ? `<span> · #${d.place} in their queue</span>` : '',
+    d.attempts > 1 ? `<span>try ${d.attempts}</span>` : '',
+    d.album && d.fallbacks ? `<span>${d.fallbacks} backup folder(s)</span>` : ''
+  ].join('')
+  return `<div class="dl"><div class="top"><span class="badge ${d.quality.startsWith('FLAC') ? 'flac' : 'mp3'}">${esc(d.quality)}</span>${d.album ? '<span class="badge alb">Album</span>' : ''}<span class="n" title="${esc(d.album ? d.query : d.name)}">${esc(d.album ? d.name : d.query)}</span>
+    ${actions}</div>
+    ${['downloading', 'connecting', 'queued', 'listing'].includes(d.state) ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}
+    <div class="meta">${meta}</div>
+    ${d.note ? `<div class="meta">${esc(d.note)}</div>` : ''}
+    ${d.error && d.state !== 'complete' ? `<div class="err">${esc(d.error)}</div>` : ''}</div>`
 }
 
 let resultsTimer = null
@@ -1194,8 +1203,7 @@ function onEvents (list) {
   for (const { kind, payload } of list) {
     switch (kind) {
       case 'folder': {
-        const had = S.folders.has(payload.id)
-        S.folders.set(payload.id, payload)
+          S.folders.set(payload.id, payload)
         tree = true
         break
       }
@@ -1290,26 +1298,21 @@ async function boot () {
   })
   det.addEventListener('keydown', (e) => {
     if (e.target.id !== 'edit-input') return
-    if (e.key === 'Enter') commitEdit(S.editing, e.target.value)
+    if (e.key === 'Enter') commitEdit(e.target, true)
     if (e.key === 'Escape') { S.editing = null; renderDetails() }
     if (e.key === 'Tab') {
       e.preventDefault()
       const k = S.editing
       const i = MAIN_FIELDS.indexOf(k)
-      commitEdit(k, e.target.value).then(() => { S.editing = MAIN_FIELDS[(i + (e.shiftKey ? -1 : 1) + MAIN_FIELDS.length) % MAIN_FIELDS.length]; renderDetails() })
+      commitEdit(e.target).then(() => { S.editing = MAIN_FIELDS[(i + (e.shiftKey ? -1 : 1) + MAIN_FIELDS.length) % MAIN_FIELDS.length]; renderDetails() })
     }
   })
   det.addEventListener('focusout', (e) => {
-    if (e.target.id === 'edit-input' && S.editing) {
-      const k = S.editing
-      const v = e.target.value
-      const placeholderMixed = e.target.placeholder && !v
-      if (placeholderMixed) { S.editing = null; renderDetails() } else commitEdit(k, v)
-    }
+    if (e.target.id === 'edit-input' && S.editing) commitEdit(e.target)
   })
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { $('#menu-root').innerHTML = ''; const m = $$('.modal-back').pop(); if (m) m.close() }
-    if (e.target.matches('input, textarea, select')) return
+    if (e.target.matches('input, textarea, select') || $('.modal-back')) return
     const ctrl = e.ctrlKey || e.metaKey
     if (S.tab === 'tagger') {
       if (ctrl && e.key.toLowerCase() === 'o') { e.preventDefault(); act('add-folder') }
@@ -1320,7 +1323,7 @@ async function boot () {
         allTracks().forEach(({ t }) => S.sel.add(t.id))
         render()
       }
-      if (e.key === 'Delete') act('remove')
+      if (e.key === 'Delete' || (ctrl && e.key === 'Backspace')) act('remove')
       if (e.key === ' ' && S.sel.size === 1) { e.preventDefault(); togglePreview([...S.sel][0]) }
     }
   })
@@ -1419,7 +1422,7 @@ async function boot () {
         render()
         return
       }
-      const found = allTracks().find(({ t }) => t.path === s.dataset.show || t.lastResult && t.path.endsWith(s.dataset.show.split('\\').pop()))
+      const found = allTracks().find(({ t }) => t.path === s.dataset.show || t.lastResult && t.path.endsWith(s.dataset.show.split(/[\\/]/).pop()))
       switchTab('tagger')
       if (found) { S.sel = new Set([found.t.id]); S.selNodes.clear(); render() }
     }
@@ -1429,7 +1432,6 @@ async function boot () {
 
   const init = await api.init()
   S.settings = init.settings
-  S.fields = init.fields
   S.labels = init.fieldLabels
   S.queue = init.queue
   S.slsk = init.slsk

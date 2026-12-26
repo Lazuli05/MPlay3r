@@ -25,21 +25,8 @@
 </div>
 
 <style>
-  .card {
-    position: relative;
-    min-width: 0;
-    container-type: inline-size;
-  }
   .card-main {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    width: 100%;
     cursor: default;
-  }
-  .card-art {
-    position: relative;
-    margin-bottom: 8px;
   }
   .art {
     position: relative;
@@ -57,12 +44,6 @@
     height: 100%;
     object-fit: cover;
     filter: saturate(0.6);
-  }
-  .card-title,
-  .card-sub {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
   }
   .card-title {
     color: var(--ink-2);

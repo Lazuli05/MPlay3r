@@ -1,7 +1,4 @@
-import { createRequire } from 'node:module'
-import { existsSync } from 'node:fs'
-import { join } from 'node:path'
-import { app } from 'electron'
+import { loadNative } from '../native'
 
 export interface NativeTrackRow {
   path: string
@@ -61,12 +58,8 @@ export interface NativeDj extends NativeDjModule {
 }
 
 export function loadNativeDj(): NativeDj {
-  const entry = join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), '..'), 'dj', 'index.js')
   try {
-    if (!existsSync(entry)) {
-      throw new Error(`DJ module not built: ${entry} is missing. Run "npm run build:dj".`)
-    }
-    const mod = createRequire(entry)(entry) as NativeDjModule & { Analyzer: new (dbPath: string, threads: number) => NativeAnalyzer }
+    const mod = loadNative<NativeDjModule & { Analyzer: new (dbPath: string, threads: number) => NativeAnalyzer }>('dj')
     return { ...mod, available: true, createAnalyzer: (db) => new mod.Analyzer(db, 0) }
   } catch (err) {
     console.warn('[dj]', err instanceof Error ? err.message : err)
