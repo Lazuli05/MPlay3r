@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events'
 import type { DjFailedFile, DjStatus } from '@shared/dj'
-import type { ScanProgress } from '@shared/library'
+import type { LibTrack, ScanProgress } from '@shared/library'
 import type { Library } from '../library'
 import { isRemotePath } from '@shared/remote'
 import type { NativeAnalyzer, NativeDj, NativeFeatureRow, NativeTrackRow } from './native'
@@ -10,8 +10,9 @@ const pathKey = (path: string): string => path.replace(/\//g, '\\').toLowerCase(
 
 export class DjAnalysis extends EventEmitter {
   private analyzer: NativeAnalyzer | null = null
-  private features: NativeFeatureRow[] = []
-  private featureByPath = new Map<string, NativeFeatureRow>()
+  private features = new Map<string, NativeFeatureRow>()
+  private loading = Promise.resolve()
+  private tally: { tracks: LibTrack[]; analysed: number; total: number; failedFiles: DjFailedFile[] } | null = null
   running = false
   private userPaused = false
   private scanPaused = false
@@ -51,7 +52,7 @@ export class DjAnalysis extends EventEmitter {
     })
     this.analyzer.onAnalysed((paths) => {
       if (this.closed || paths.length === 0) return
-      void this.reloadFeatures().then(() => {
+      void this.reloadFeatures(paths).then(() => {
         this.emit('features', paths.length)
         this.emit('status')
       })
@@ -125,20 +126,24 @@ export class DjAnalysis extends EventEmitter {
     }
   }
 
-  private async reloadFeatures(): Promise<void> {
-    try {
-      this.features = await this.native.loadFeatures(this.dbPath)
-      this.featureByPath = new Map(this.features.map((f) => [pathKey(f.path), f]))
-    } catch (err) {
-      console.warn('[dj] loadFeatures failed', err)
-    }
+  private reloadFeatures(paths?: string[]): Promise<void> {
+    return (this.loading = this.loading.then(async () => {
+      try {
+        const rows = await this.native.loadFeatures(this.dbPath, paths && JSON.stringify(paths))
+        if (!paths) this.features = new Map()
+        for (const row of rows) this.features.set(pathKey(row.path), row)
+        this.tally = null
+      } catch (err) {
+        console.warn('[dj] loadFeatures failed', err)
+      }
+    }))
   }
 
   private async enqueuePending(): Promise<void> {
     if (!this.analyzer || this.closed) return
     try {
       const paths = new Set(await this.native.pendingAnalysis(this.dbPath))
-      for (const row of this.features) {
+      for (const row of this.features.values()) {
         if (row.error && !this.retried.has(row.path) && !this.skipped.has(row.path)) {
           paths.add(row.path)
           this.retried.add(row.path)
@@ -197,22 +202,27 @@ export class DjAnalysis extends EventEmitter {
   }
 
   getFeatures(): NativeFeatureRow[] {
-    return this.features
+    return [...this.features.values()]
   }
 
   status(): DjStatus {
-    const local = this.library.snapshot().tracks.filter((t) => !isRemotePath(t.path))
-    let analysed = 0
-    const failedFiles: DjFailedFile[] = []
-    for (const t of local) {
-      const f = this.featureByPath.get(pathKey(t.path))
-      if (f?.error) failedFiles.push({ path: t.path, error: f.error })
-      else if (f?.vector) analysed++
+    const { tracks } = this.library.snapshot()
+    if (this.tally?.tracks !== tracks) {
+      const local = tracks.filter((t) => !isRemotePath(t.path))
+      const failedFiles: DjFailedFile[] = []
+      let analysed = 0
+      for (const t of local) {
+        const f = this.features.get(pathKey(t.path))
+        if (f?.error) failedFiles.push({ path: t.path, error: f.error })
+        else if (f?.vector) analysed++
+      }
+      this.tally = { tracks, analysed, total: local.length, failedFiles }
     }
+    const { analysed, total, failedFiles } = this.tally
     return {
       available: this.native.available,
       analysed,
-      total: local.length,
+      total,
       failed: failedFiles.length,
       running: this.running,
       paused: this.userPaused || this.scanPaused,

@@ -209,14 +209,14 @@ pub fn pending_analysis(db_path: &str) -> Result<Vec<String>> {
     )
 }
 
-pub fn load_features(db_path: &str) -> Result<Vec<FeatureRow>> {
+pub fn load_features(db_path: &str, paths_json: Option<&str>) -> Result<Vec<FeatureRow>> {
     rows(
         &open_conn(db_path)?,
         "SELECT t.path, f.loudness, f.loudness_range, f.energy, f.vector, f.error
          FROM dj_features f
          JOIN tracks t ON t.id = f.track_id
-         WHERE f.version = ?1",
-        [ANALYSIS_VERSION],
+         WHERE f.version = ?1 AND (?2 IS NULL OR t.path IN (SELECT value FROM json_each(?2)))",
+        params![ANALYSIS_VERSION, paths_json],
         |r| {
             let blob: Option<Vec<u8>> = r.get(4)?;
             Ok(FeatureRow {

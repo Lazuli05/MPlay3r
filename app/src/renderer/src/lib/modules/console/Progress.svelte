@@ -31,8 +31,8 @@
     dragging = null
   }
   function key(e: KeyboardEvent): void {
-    if (e.key === 'ArrowLeft') player.seek(Math.max(0, position - 5))
-    else if (e.key === 'ArrowRight') player.seek(Math.min(duration, position + 5))
+    if (e.key === 'ArrowLeft') player.seek(position - 5)
+    else if (e.key === 'ArrowRight') player.seek(position + 5)
     else return
     e.preventDefault()
   }

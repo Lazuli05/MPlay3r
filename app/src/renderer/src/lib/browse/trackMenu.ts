@@ -70,7 +70,7 @@ export function queueItems(
 }
 
 export function openCurrentTrackMenu(e: MouseEvent): void {
-  const path = player.status.path
+  const path = player.path
   if (!path) return
   const track = library.trackByPath.get(path)
   const title = track?.title ?? player.meta?.title ?? titleFromPath(path)

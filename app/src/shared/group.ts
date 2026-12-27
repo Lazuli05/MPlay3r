@@ -7,6 +7,9 @@ export interface IndexedTrack extends Omit<LibTrack, 'albumId'> {
   scanIssue?: string
 }
 
+export const byText = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true }).compare
+const byPath = new Intl.Collator(undefined, { numeric: true }).compare
+
 export function idFor(text: string): string {
   return sha1Hex(text).slice(0, 16)
 }
@@ -21,54 +24,48 @@ export function baseOf(path: string): string {
   return path.slice(i + 1)
 }
 
+export function pushTo<K, V>(map: Map<K, V[]>, key: K, value: V): void {
+  const list = map.get(key)
+  if (list) list.push(value)
+  else map.set(key, [value])
+}
+
+function ranked(values: Array<string | null>): Array<[string, number]> {
+  const counts = new Map<string, number>()
+  for (const v of values) if (v) counts.set(v, (counts.get(v) ?? 0) + 1)
+  return [...counts].sort((a, b) => b[1] - a[1])
+}
+
 export function groupAlbums(indexed: IndexedTrack[], scope = ''): { tracks: LibTrack[]; albums: LibAlbum[] } {
   const byDir = new Map<string, IndexedTrack[]>()
-  for (const t of indexed) {
-    const d = dirOf(t.path)
-    let list = byDir.get(d)
-    if (!list) byDir.set(d, (list = []))
-    list.push(t)
-  }
+  for (const t of indexed) pushTo(byDir, dirOf(t.path), t)
 
   const groups = new Map<string, { title: string; tracks: IndexedTrack[]; folderAlbum: boolean }>()
-  const add = (key: string, title: string, t: IndexedTrack, folderAlbum: boolean): void => {
-    let g = groups.get(key)
-    if (!g) groups.set(key, (g = { title, tracks: [], folderAlbum }))
-    g.tracks.push(t)
+  const add = (key: string, title: string, list: IndexedTrack[], folderAlbum: boolean): void => {
+    if (!groups.has(key) && list.length) groups.set(key, { title, tracks: [], folderAlbum })
+    for (const t of list) groups.get(key)!.tracks.push(t)
   }
 
   for (const [dir, list] of byDir) {
-    const folderTitle = baseOf(dir) || dir
+    const addFolder = (tracks: IndexedTrack[]): void => add('dir:' + dir, baseOf(dir) || dir, tracks, true)
     const byTag = new Map<string, IndexedTrack[]>()
-    const untagged: IndexedTrack[] = []
-    for (const t of list) {
-      if (!t.album) {
-        untagged.push(t)
-        continue
-      }
-      const k = normalise(t.album)
-      let g = byTag.get(k)
-      if (!g) byTag.set(k, (g = []))
-      g.push(t)
-    }
-
-    const mixed = byTag.size >= 3 && list.length / byTag.size < 2.5
-    if (mixed) {
-      for (const t of list) add('dir:' + dir, folderTitle, t, true)
+    for (const t of list) if (t.album) pushTo(byTag, normalise(t.album), t)
+    if (byTag.size >= 3 && list.length / byTag.size < 2.5) {
+      addFolder(list)
       continue
     }
 
-    const ranked = [...byTag.values()].sort((x, y) => y.length - x.length)
-    const main = ranked[0]
-    const kept = main && main.length >= list.length * 0.6
-      ? [[...main, ...ranked.slice(1).filter((g) => g.length <= 2).flat()], ...ranked.slice(1).filter((g) => g.length > 2)]
-      : ranked
-    for (const g of kept) {
-      const title = g[0].album ?? folderTitle
-      const who = majority(g.map((t) => t.albumArtist ?? t.artist ?? ''))
-      for (const t of g) add('tag:' + normalise(who) + '|' + normalise(title), title, t, false)
+    let kept = [...byTag.values()].sort((x, y) => y.length - x.length)
+    if (kept[0]?.length >= list.length * 0.6) {
+      const [main, ...rest] = kept
+      kept = [[...main, ...rest.filter((g) => g.length <= 2).flat()], ...rest.filter((g) => g.length > 2)]
     }
-    for (const t of untagged) add('dir:' + dir, folderTitle, t, true)
+    for (const g of kept) {
+      const title = g[0].album!
+      const who = ranked(g.map((t) => t.albumArtist ?? t.artist))[0]?.[0] ?? ''
+      add('tag:' + normalise(who) + '|' + normalise(title), title, g, false)
+    }
+    addFolder(list.filter((t) => !t.album))
   }
 
   const tracks: LibTrack[] = []
@@ -79,57 +76,24 @@ export function groupAlbums(indexed: IndexedTrack[], scope = ''): { tracks: LibT
       (a, b) =>
         (a.discNo ?? 1) - (b.discNo ?? 1) ||
         (g.folderAlbum ? 0 : (a.trackNo ?? 9999) - (b.trackNo ?? 9999)) ||
-        a.path.localeCompare(b.path, undefined, { numeric: true })
+        byPath(a.path, b.path)
     )
-    const artists = new Map<string, number>()
-    for (const t of g.tracks) {
-      const a = t.albumArtist ?? t.artist
-      if (a) artists.set(a, (artists.get(a) ?? 0) + 1)
-    }
-    const ranked = [...artists.entries()].sort((a, b) => b[1] - a[1])
-    const artist =
-      ranked.length === 0 ? 'Unknown artist'
-        : ranked.length > 2 && ranked[0][1] < g.tracks.length * 0.6 ? 'Various artists'
-          : ranked[0][0]
-    const years = g.tracks.map((t) => t.year).filter((y): y is number => y !== null)
-    let duration = 0
-    let addedAt = 0
-    const ids: string[] = []
-    for (const t of g.tracks) {
-      const { size: _size, ...rest } = t
-      tracks.push({ ...rest, albumId })
-      ids.push(t.id)
-      duration += t.duration
-      addedAt = Math.max(addedAt, t.mtime)
-    }
+    for (const { size: _size, ...rest } of g.tracks) tracks.push({ ...rest, albumId })
+    const artists = ranked(g.tracks.map((t) => t.albumArtist ?? t.artist))
+    const years = g.tracks.flatMap((t) => t.year ?? [])
     albums.push({
       id: albumId,
       title: g.title,
-      artist,
+      artist: artists.length > 2 && artists[0][1] < g.tracks.length * 0.6 ? 'Various artists' : artists[0]?.[0] ?? 'Unknown artist',
       year: years.length ? Math.min(...years) : null,
-      trackIds: ids,
-      duration,
-      addedAt
+      trackIds: g.tracks.map((t) => t.id),
+      duration: g.tracks.reduce((sum, t) => sum + t.duration, 0),
+      addedAt: g.tracks.reduce((latest, t) => Math.max(latest, t.mtime), 0)
     })
   }
-  sortAlbums(albums)
-  return { tracks, albums }
+  return { tracks, albums: sortAlbums(albums) }
 }
 
 export function sortAlbums(albums: LibAlbum[]): LibAlbum[] {
-  return albums.sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true }))
-}
-
-function majority(values: string[]): string {
-  const counts = new Map<string, number>()
-  for (const v of values) if (v) counts.set(v, (counts.get(v) ?? 0) + 1)
-  let best = ''
-  let n = 0
-  for (const [v, c] of counts) {
-    if (c > n) {
-      best = v
-      n = c
-    }
-  }
-  return best
+  return albums.sort((a, b) => byText(a.title, b.title))
 }

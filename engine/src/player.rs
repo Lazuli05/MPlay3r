@@ -62,7 +62,8 @@ impl Drop for Handle {
 const RESTART_THRESHOLD_SECS: f64 = 3.0;
 const DEVICE_POLL_INTERVAL: Duration = Duration::from_millis(800);
 const DEVICE_POLL_INTERVAL_IDLE: Duration = Duration::from_millis(2000);
-const IDLE_WAIT: Duration = Duration::from_millis(100);
+const IDLE_WAIT: Duration = Duration::from_millis(500);
+const END_MARGIN_SECS: f64 = 0.1;
 const REOPEN_COOLDOWN: Duration = Duration::from_millis(250);
 
 struct Engine {
@@ -113,6 +114,8 @@ fn run(rx: Receiver<Cmd>, shared: Arc<Shared>) {
         }
         wait = if progressed {
             Duration::ZERO
+        } else if e.output.as_ref().is_some_and(|o| o.is_failed()) {
+            REOPEN_COOLDOWN
         } else if e.has_work() {
             e.refill_wait()
         } else {
@@ -175,7 +178,10 @@ impl Engine {
         let min = Duration::from_millis(5);
         let max = Duration::from_millis(100);
         let Some(out) = self.output.as_ref() else { return max };
-        if self.is_paused() || self.out_rate == 0 || self.out_channels == 0 {
+        if self.is_paused() {
+            return IDLE_WAIT;
+        }
+        if self.out_rate == 0 || self.out_channels == 0 {
             return max;
         }
         let cap = out.producer.buffer().capacity();
@@ -449,6 +455,8 @@ impl Engine {
     fn open_at(&self, index: usize, secs: f64) -> Result<(Track, f64), String> {
         let mut track = Track::open(&self.queue[index], self.out_rate, self.out_channels)?;
         let mut base = 0.0;
+        let end = if track.duration_secs > 0.0 { (track.duration_secs - END_MARGIN_SECS).max(0.0) } else { secs };
+        let secs = secs.min(end);
         if secs > 0.0 {
             match track.seek(secs) {
                 Ok(actual) => base = actual,
@@ -567,6 +575,9 @@ mod tests {
         assert_eq!(index, 0);
         assert!((pos - 0.5).abs() < 1e-6);
         assert!(e.track.is_some());
+        e.start(0, Some(5.0));
+        let (_, base) = e.pending_mark.unwrap();
+        assert!((0.85..=0.9).contains(&base), "seeking past the end landed at {base}");
         std::fs::remove_file(path).unwrap();
         e.start(0, Some(0.5));
         assert!(e.audible().is_none());

@@ -299,19 +299,15 @@ export class Library extends EventEmitter {
 
   private async walk(dir: string, out: AudioFile[], unreadable: string[]): Promise<void> {
     try {
-      for (const e of await readdir(dir, { withFileTypes: true })) {
-        if (e.name.startsWith('.')) continue
+      const entries = (await readdir(dir, { withFileTypes: true })).filter((e) =>
+        !e.name.startsWith('.') && (e.isDirectory() || (e.isFile() && AUDIO.has(extname(e.name).toLowerCase()))))
+      const stats = await Promise.all(entries.map((e) => e.isFile() ? stat(join(dir, e.name)).catch(() => null) : null))
+      for (const [i, e] of entries.entries()) {
         const path = join(dir, e.name)
-        if (e.isDirectory()) {
-          await this.walk(path, out, unreadable)
-        } else if (e.isFile() && AUDIO.has(extname(e.name).toLowerCase())) {
-          try {
-            const s = await stat(path)
-            out.push({ path, size: s.size, mtime: Math.round(s.mtimeMs) })
-          } catch {
-            unreadable.push(path)
-          }
-        }
+        const s = stats[i]
+        if (e.isDirectory()) await this.walk(path, out, unreadable)
+        else if (s) out.push({ path, size: s.size, mtime: Math.round(s.mtimeMs) })
+        else unreadable.push(path)
       }
     } catch {
       unreadable.push(dir)
@@ -372,17 +368,9 @@ export class Library extends EventEmitter {
     return p
   }
 
-  updatePlaylist(id: string, patch: { name?: string; paths?: string[] }): void {
+  updatePlaylist(id: string, { name, paths }: { name?: string; paths?: string[] }): void {
     this.playlists = this.playlists.map((p) =>
-      p.id === id
-        ? {
-            ...p,
-            name: patch.name !== undefined ? patch.name.trim() || p.name : p.name,
-            paths: patch.paths !== undefined ? [...patch.paths] : p.paths,
-            updatedAt: Date.now()
-          }
-        : p
-    )
+      p.id === id ? { ...p, name: name?.trim() || p.name, paths: [...(paths ?? p.paths)], updatedAt: Date.now() } : p)
     this.savePlaylists()
   }
 

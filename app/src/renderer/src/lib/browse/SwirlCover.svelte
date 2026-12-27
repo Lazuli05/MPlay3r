@@ -6,7 +6,8 @@
 
   let { id, tracks, size = 320 }: { id: string; tracks: LibTrack[]; size?: number } = $props()
 
-  let src = $state<string | null>(null)
+  const cached = untrack(() => swirlCover(id, tracks).ready) ?? null
+  let src = $state<string | null>(cached)
   let failed = $state(false)
 
   const songs = $derived(tracks.map((t) => t.id).join('\n'))
@@ -15,7 +16,7 @@
   $effect(() => {
     void songs
     let current = true
-    void swirlCover(id, untrack(() => tracks)).then((url) => {
+    void swirlCover(id, untrack(() => tracks)).url.then((url) => {
       if (!current) return
       src = url
       failed = !url
@@ -28,7 +29,7 @@
   <Cover ids={albumIds.slice(0, 4)} {size} />
 {:else}
   <div class="cover">
-    {#if src}<img {src} alt="" decoding="async" draggable="false" />{/if}
+    {#if src}<img {src} class:fresh={src !== cached} alt="" decoding="async" draggable="false" />{/if}
   </div>
 {/if}
 
@@ -45,6 +46,8 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
+  }
+  .fresh {
     animation: swirl-in 0.3s ease;
   }
   @keyframes swirl-in {

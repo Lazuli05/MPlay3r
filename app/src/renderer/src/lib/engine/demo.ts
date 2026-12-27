@@ -267,7 +267,12 @@ export function createDemoBridge(): Bridge {
     scannedAt: Date.now()
   })
   const idle: ScanProgress = { running: false, done: 0, total: 0, changes: 0, current: null }
-  const emitPlaylists = (): void => playlistListeners.forEach((l) => l(playlists))
+  const setPlaylists = (list: Playlist[]): void => {
+    playlists = list
+    playlistListeners.forEach((l) => l(list))
+  }
+  const editPlaylist = (id: string, change: (p: Playlist) => Partial<Playlist>): void =>
+    setPlaylists(playlists.map((p) => (p.id === id ? { ...p, ...change(p) } : p)))
 
   let remotes: RemoteStatus[] = []
   const remoteListeners = new Set<(l: RemoteStatus[]) => void>()
@@ -347,17 +352,13 @@ export function createDemoBridge(): Bridge {
     playlists: {
       create: async (name, paths = []) => {
         const p: Playlist = { id: `p${Date.now()}`, name: name || 'New playlist', paths, createdAt: Date.now(), updatedAt: Date.now() }
-        playlists = [...playlists, p]
-        emitPlaylists()
+        setPlaylists([...playlists, p])
         return p
       },
-      rename: async (id, name) => { playlists = playlists.map((p) => (p.id === id ? { ...p, name } : p)); emitPlaylists() },
-      setPaths: async (id, paths) => { playlists = playlists.map((p) => (p.id === id ? { ...p, paths } : p)); emitPlaylists() },
-      add: async (id, paths) => {
-        playlists = playlists.map((p) => (p.id === id ? { ...p, paths: [...p.paths, ...paths.filter((x) => !p.paths.includes(x))] } : p))
-        emitPlaylists()
-      },
-      remove: async (id) => { playlists = playlists.filter((p) => p.id !== id); emitPlaylists() }
+      rename: async (id, name) => editPlaylist(id, () => ({ name })),
+      setPaths: async (id, paths) => editPlaylist(id, () => ({ paths })),
+      add: async (id, paths) => editPlaylist(id, (p) => ({ paths: [...p.paths, ...paths.filter((x) => !p.paths.includes(x))] })),
+      remove: async (id) => setPlaylists(playlists.filter((p) => p.id !== id))
     },
     dj: {
       genreMap: async () => lib.tracks.map(t => ({ path: t.path, albumId: t.albumId, tags: parseTags(t.genre), sound: null })),

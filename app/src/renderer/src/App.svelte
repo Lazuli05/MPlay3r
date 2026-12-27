@@ -116,7 +116,7 @@
     } else if (e.key === 'ArrowRight' && e.ctrlKey) player.next()
     else if (e.key === 'ArrowLeft' && e.ctrlKey) player.previous()
     else if (e.key === 'ArrowRight') player.seek(player.status.positionSecs + 5)
-    else if (e.key === 'ArrowLeft') player.seek(Math.max(0, player.status.positionSecs - 5))
+    else if (e.key === 'ArrowLeft') player.seek(player.status.positionSecs - 5)
   }
 </script>
 

@@ -1,3 +1,4 @@
+import { pushTo } from '@shared/group'
 import { normalise, type LibAlbum, type LibTrack, type PlayStat } from '@shared/library'
 
 export type SectionKind = 'songs' | 'albums' | 'artists'
@@ -19,6 +20,15 @@ const MAX_ARTISTS = 8
 const STRONG = 0.75
 const CARRY = 3
 const CARRIED = 0.6
+
+const byName = new Intl.Collator().compare
+const titleKeys = new WeakMap<object, string>()
+
+function titleKey(x: { title: string }): string {
+  let key = titleKeys.get(x)
+  if (key === undefined) titleKeys.set(x, (key = normalise(x.title)))
+  return key
+}
 
 const compact = (s: string): string => s.replace(/ /g, '')
 
@@ -47,67 +57,46 @@ export function search(
   plays: Record<string, PlayStat>
 ): SearchResults {
   const q = normalise(query)
-  const empty: SearchResults = { order: [], songs: [], albums: [], artists: [] }
-  if (!q) return empty
+  if (!q) return { order: [], songs: [], albums: [], artists: [] }
 
   const songHits = tracks
-    .map((t) => ({ t, s: matchScore(normalise(t.title), q) }))
+    .map((t) => ({ t, s: matchScore(titleKey(t), q) }))
     .filter((h) => h.s > 0)
-    .sort((a, b) => b.s - a.s || (plays[b.t.path]?.count ?? 0) - (plays[a.t.path]?.count ?? 0) || a.t.title.localeCompare(b.t.title))
+    .sort((a, b) => b.s - a.s || (plays[b.t.path]?.count ?? 0) - (plays[a.t.path]?.count ?? 0) || byName(a.t.title, b.t.title))
 
-  const albumScore = new Map<string, number>()
-  const raise = (m: Map<string, number>, k: string, s: number): void => {
+  const albumScore = new Map<LibAlbum, number>()
+  const artistScore = new Map<string, number>()
+  const raise = <K>(m: Map<K, number>, k: K, s: number): void => {
     if (s > (m.get(k) ?? 0)) m.set(k, s)
-  }
-  for (const a of albums) {
-    const s = matchScore(normalise(a.title), q)
-    if (s > 0) raise(albumScore, a.id, s)
   }
 
   const byArtist = new Map<string, LibAlbum[]>()
   for (const a of albums) {
-    let list = byArtist.get(a.artist)
-    if (!list) byArtist.set(a.artist, (list = []))
-    list.push(a)
+    raise(albumScore, a, matchScore(titleKey(a), q))
+    pushTo(byArtist, a.artist, a)
   }
-  const artistScore = new Map<string, number>()
-  for (const name of byArtist.keys()) {
-    const s = matchScore(normalise(name), q)
-    if (s > 0) raise(artistScore, name, s)
-  }
+  for (const name of byArtist.keys()) raise(artistScore, name, matchScore(normalise(name), q))
 
-  for (const h of songHits.slice(0, CARRY)) {
-    if (h.s < STRONG) break
-    const a = albumById.get(h.t.albumId)
-    if (!a) continue
-    raise(albumScore, a.id, h.s * CARRIED)
-    raise(artistScore, a.artist, h.s * CARRIED)
+  for (const { t, s } of songHits.slice(0, CARRY)) {
+    const a = albumById.get(t.albumId)
+    if (s < STRONG || !a) continue
+    raise(albumScore, a, s * CARRIED)
+    raise(artistScore, a.artist, s * CARRIED)
   }
-  for (const [id, s] of [...albumScore]) {
-    const a = albumById.get(id)
-    if (a && s >= STRONG) raise(artistScore, a.artist, s * CARRIED)
-  }
+  for (const [a, s] of albumScore) if (s >= STRONG) raise(artistScore, a.artist, s * CARRIED)
 
-  const albumHits = [...albumScore]
-    .map(([id, s]) => ({ a: albumById.get(id), s }))
-    .filter((h): h is { a: LibAlbum; s: number } => !!h.a)
-    .sort((x, y) => y.s - x.s || x.a.title.localeCompare(y.a.title))
-    .slice(0, MAX_ALBUMS)
-  const artistHits = [...artistScore]
-    .sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))
-    .slice(0, MAX_ARTISTS)
-
-  const best: Array<[SectionKind, number]> = []
-  if (songHits.length) best.push(['songs', songHits[0].s])
-  if (albumHits.length) best.push(['albums', albumHits[0].s])
-  if (artistHits.length) best.push(['artists', artistHits[0][1]])
-  const rank: Record<SectionKind, number> = { artists: 0, albums: 1, songs: 2 }
-  best.sort((a, b) => b[1] - a[1] || rank[a[0]] - rank[b[0]])
+  const albumHits = [...albumScore].sort(([a, x], [b, y]) => y - x || byName(a.title, b.title)).slice(0, MAX_ALBUMS)
+  const artistHits = [...artistScore].sort(([a, x], [b, y]) => y - x || byName(a, b)).slice(0, MAX_ARTISTS)
+  const best: Array<[SectionKind, number | undefined]> = [
+    ['artists', artistHits[0]?.[1]],
+    ['albums', albumHits[0]?.[1]],
+    ['songs', songHits[0]?.s]
+  ]
 
   return {
-    order: best.map((b) => b[0]),
+    order: best.filter(([, s]) => s !== undefined).sort((a, b) => b[1]! - a[1]!).map(([kind]) => kind),
     songs: songHits.map((h) => h.t),
-    albums: albumHits.map((h) => h.a),
+    albums: albumHits.map(([a]) => a),
     artists: artistHits.map(([name]) => ({
       name,
       albums: [...(byArtist.get(name) ?? [])].sort((x, y) => (y.year ?? 0) - (x.year ?? 0))

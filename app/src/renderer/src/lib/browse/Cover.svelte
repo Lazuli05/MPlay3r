@@ -6,7 +6,7 @@
   let { ids, trackId = null, size = 320, class: className = '' }: { ids: string[]; trackId?: string | null; size?: number; class?: string } = $props()
 
   let near = $state(false)
-  let failed = $state<Record<string, boolean>>({})
+  let failed = $state.raw<Record<string, boolean>>({})
   const shown = $derived(trackId ? [`t:${trackId}`] : ids.length >= 4 ? ids.slice(0, 4) : ids.slice(0, 1))
   const mosaic = $derived(!trackId && shown.length === 4)
   const urlFor = (key: string): string =>
@@ -30,16 +30,17 @@
       {@render none(size <= 160)}
     {:else}
       {#each shown as id (id)}
-        {#if failed[id]}
+        {@const url = urlFor(id)}
+        {#if failed[url]}
           {@render none(mosaic || size <= 160)}
         {:else}
           <img
-            src={urlFor(id)}
+            src={url}
             alt=""
             loading={near ? 'eager' : 'lazy'}
             decoding="async"
             draggable="false"
-            onerror={() => (failed = { ...failed, [id]: true })}
+            onerror={() => (failed = { ...failed, [url]: true })}
           />
         {/if}
       {/each}

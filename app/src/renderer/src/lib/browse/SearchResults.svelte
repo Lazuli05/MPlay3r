@@ -52,7 +52,7 @@
           {@const album = library.albumById.get(t.albumId)}
           <button
             class="s-song"
-            class:live={player.status.path === t.path}
+            class:live={player.path === t.path}
             onclick={() => playSong(t)}
             oncontextmenu={(e) => songMenu(e, t)}
             title={t.path}

@@ -28,9 +28,10 @@
     a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1],
     a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0]
   ]
+  const dot = (a: Quat, b: Quat): number => a.reduce((sum, v, i) => sum + v * b[i], 0)
   const norm = (q: Quat): Quat => {
     const l = Math.hypot(...q) || 1
-    return [q[0] / l, q[1] / l, q[2] / l, q[3] / l]
+    return q.map((v) => v / l) as Quat
   }
   function turn(wx: number, wy: number, wz: number): Quat {
     const angle = Math.hypot(wx, wy, wz)
@@ -39,58 +40,15 @@
     return [Math.cos(angle / 2), wx * s, wy * s, wz * s]
   }
   function slerp(a: Quat, b: Quat, t: number): Quat {
-    let dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]
-    if (dot < 0) {
-      b = [-b[0], -b[1], -b[2], -b[3]]
-      dot = -dot
-    }
-    return norm([0, 1, 2, 3].map((i) => a[i] + (b[i] - a[i]) * t) as Quat)
+    const sign = dot(a, b) < 0 ? -1 : 1
+    return norm(a.map((v, i) => v + (sign * b[i] - v) * t) as Quat)
   }
-  function fromMatrix(m: number[][]): Quat {
-    const tr = m[0][0] + m[1][1] + m[2][2]
-    if (tr > 0) {
-      const s = Math.sqrt(tr + 1) * 2
-      return norm([s / 4, (m[2][1] - m[1][2]) / s, (m[0][2] - m[2][0]) / s, (m[1][0] - m[0][1]) / s])
-    }
-    if (m[0][0] > m[1][1] && m[0][0] > m[2][2]) {
-      const s = Math.sqrt(1 + m[0][0] - m[1][1] - m[2][2]) * 2
-      return norm([(m[2][1] - m[1][2]) / s, s / 4, (m[0][1] + m[1][0]) / s, (m[0][2] + m[2][0]) / s])
-    }
-    if (m[1][1] > m[2][2]) {
-      const s = Math.sqrt(1 + m[1][1] - m[0][0] - m[2][2]) * 2
-      return norm([(m[0][2] - m[2][0]) / s, (m[0][1] + m[1][0]) / s, s / 4, (m[1][2] + m[2][1]) / s])
-    }
-    const s = Math.sqrt(1 + m[2][2] - m[0][0] - m[1][1]) * 2
-    return norm([(m[1][0] - m[0][1]) / s, (m[0][2] + m[2][0]) / s, (m[1][2] + m[2][1]) / s, s / 4])
-  }
-  const SQUARE: Quat[] = (() => {
-    const out: Quat[] = []
-    const perms = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]
-    for (const p of perms) {
-      for (let s = 0; s < 8; s++) {
-        const m = [0, 1, 2].map((r) => [0, 1, 2].map((c) => (c === p[r] ? (s >> r) & 1 ? -1 : 1 : 0)))
-        const det =
-          m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) -
-          m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
-          m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
-        if (det > 0) out.push(fromMatrix(m))
-      }
-    }
-    return out
-  })()
+  const RIGHT = Math.PI / 2
+  const SQUARE: Quat[] = [[0, 0], [1, 0], [2, 0], [3, 0], [0, 1], [0, 3]].flatMap(([x, y]) =>
+    [0, 1, 2, 3].map((z) => mul(turn(x * RIGHT, y * RIGHT, 0), turn(0, 0, z * RIGHT))))
   const VIEW: Quat = mul(turn((-16 * Math.PI) / 180, 0, 0), turn(0, (22 * Math.PI) / 180, 0))
   function nearest(q: Quat): Quat {
-    let best = q
-    let bestDot = -1
-    for (const s of SQUARE) {
-      const c = mul(VIEW, s)
-      const dot = Math.abs(c[0] * q[0] + c[1] * q[1] + c[2] * q[2] + c[3] * q[3])
-      if (dot > bestDot) {
-        bestDot = dot
-        best = c
-      }
-    }
-    return best
+    return SQUARE.map((s) => mul(VIEW, s)).reduce((best, c) => (Math.abs(dot(c, q)) > Math.abs(dot(best, q)) ? c : best))
   }
   function css(q: Quat): string {
     const [w, x, y, z] = q
@@ -127,8 +85,7 @@
     wx = wy = 0
     const target = nearest(q)
     q = slerp(q, target, Math.min(1, 0.14 * f))
-    const dot = Math.abs(q[0] * target[0] + q[1] * target[1] + q[2] * target[2] + q[3] * target[3])
-    if (dot > 0.99999) {
+    if (Math.abs(dot(q, target)) > 0.99999) {
       q = target
       frame = 0
       last = 0

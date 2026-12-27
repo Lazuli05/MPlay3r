@@ -46,7 +46,7 @@ interface NativeDjModule {
   openDb(dbPath: string): void
   syncTracks(dbPath: string, tracks: NativeTrackRow[], roots: string[]): Promise<void>
   pendingAnalysis(dbPath: string): Promise<string[]>
-  loadFeatures(dbPath: string): Promise<NativeFeatureRow[]>
+  loadFeatures(dbPath: string, pathsJson?: string): Promise<NativeFeatureRow[]>
   clearFeatures(dbPath: string): Promise<void>
   recordPlay(dbPath: string, path: string, source: 'dj' | 'user', skipped: boolean, seed?: string): void
   recentPlays(dbPath: string, sinceSecs: number): Promise<string[]>

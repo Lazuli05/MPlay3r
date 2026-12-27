@@ -32,8 +32,9 @@ function observerFor(root: HTMLElement | null, ahead: number): IntersectionObser
 }
 
 export function nearby(node: HTMLElement, onNear: () => void): { destroy(): void } {
-  const ahead = Math.max(MIN_AHEAD, ROWS * (node.offsetHeight + ROW_EXTRA))
-  const io = observerFor(scrollerOf(node), Math.ceil(ahead / STEP) * STEP)
+  const cell = node.closest<HTMLElement>('.wall-cell')
+  const ahead = Math.max(MIN_AHEAD, ROWS * (cell?.offsetHeight ?? node.offsetHeight + ROW_EXTRA))
+  const io = observerFor(scrollerOf(cell ?? node), Math.ceil(ahead / STEP) * STEP)
   callbacks.set(node, onNear)
   io.observe(node)
   return {

@@ -99,8 +99,8 @@ pub fn pending_analysis(db_path: String) -> AsyncTask<DbTask<Vec<String>>> {
 }
 
 #[napi(ts_return_type = "Promise<Array<FeatureRow>>")]
-pub fn load_features(db_path: String) -> AsyncTask<DbTask<Vec<FeatureRow>>> {
-    task(move || db::load_features(&db_path))
+pub fn load_features(db_path: String, paths_json: Option<String>) -> AsyncTask<DbTask<Vec<FeatureRow>>> {
+    task(move || db::load_features(&db_path, paths_json.as_deref()))
 }
 
 #[napi(ts_return_type = "Promise<void>")]
@@ -529,7 +529,10 @@ mod tests {
         };
         db::write_features_batch(&db1_s, &[(track.path.clone(), Ok(dsp))]).unwrap();
         assert!(db::pending_analysis(&db1_s).unwrap().is_empty());
-        let feats = db::load_features(&db1_s).unwrap();
+        let only = |paths: &str| db::load_features(&db1_s, Some(paths)).unwrap().len();
+        assert_eq!(only(r#"["C:\\Music\\Artist\\Song.flac"]"#), 1);
+        assert_eq!(only(r#"["other"]"#), 0);
+        let feats = db::load_features(&db1_s, None).unwrap();
         assert_eq!(feats.len(), 1);
         assert_eq!(feats[0].vector.as_ref().unwrap().len(), VECTOR_LEN);
 

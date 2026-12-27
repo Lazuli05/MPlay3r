@@ -14,7 +14,12 @@ const LOOKS_KEY = 'muq.looks.v1'
 const REFRESH_MS = 60_000
 
 const albumSpots = new Map<string, Promise<Spot[]>>()
-const made = new Map<string, { key: string; url: Promise<string | null> }>()
+interface Swirl {
+  key: string
+  url: Promise<string | null>
+  ready?: string | null
+}
+const made = new Map<string, Swirl>()
 
 async function readSpots(src: string): Promise<Spot[]> {
   const img = new Image()
@@ -88,7 +93,7 @@ async function make(id: string, tracks: LibTrack[], covers: Array<{ src: string;
   return blob && URL.createObjectURL(blob)
 }
 
-export function swirlCover(id: string, tracks: LibTrack[]): Promise<string | null> {
+export function swirlCover(id: string, tracks: LibTrack[]): Swirl {
   const albums = new Map<string, number>()
   for (const t of tracks) albums.set(t.albumId, (albums.get(t.albumId) ?? 0) + 1)
   const all = [...albums].map(([album, songs]) => ({ src: library.coverUrl(album, 160), songs })).filter((c) => c.src)
@@ -96,15 +101,17 @@ export function swirlCover(id: string, tracks: LibTrack[]): Promise<string | nul
   const covers = Array.from({ length: Math.min(all.length, MAX_ALBUMS) }, (_, i) => all[Math.floor(i * step)])
   const key = [...tracks.map((t) => t.id).sort(), ...covers.map((c) => c.src)].join('\n')
   const old = made.get(id)
-  if (old?.key === key) return old.url
+  if (old?.key === key) return old
   const url = make(id, tracks, covers).catch((e) => {
     console.warn('swirl:', e)
     return null
   })
-  made.set(id, { key, url })
+  const swirl: Swirl = { key, url }
+  made.set(id, swirl)
   void url.then((u) => {
+    swirl.ready = u
     if (!u && made.get(id)?.key === key) made.delete(id)
   })
   if (old) void old.url.then((u) => u && setTimeout(() => URL.revokeObjectURL(u), 10_000))
-  return url
+  return swirl
 }

@@ -5,6 +5,7 @@
   import type { ResponsiveGrid } from '../themes/types'
   import Layout from '../ui/Layout.svelte'
   import Icon from '../ui/Icon.svelte'
+  import { decoded } from '../ui/decoded.svelte'
   import Progress from './console/Progress.svelte'
   import Transport from './console/Transport.svelte'
   import VolumeKnob from './console/VolumeKnob.svelte'
@@ -15,7 +16,7 @@
 
   let { grid }: { grid?: ResponsiveGrid } = $props()
 
-  const cover = $derived(player.meta?.cover ?? null)
+  const cover = decoded(() => player.meta?.cover ?? null)
 
   let shownQuality = $state('')
   $effect(() => {
@@ -34,7 +35,7 @@
 
   function artClick(): void {
     if (settings.view === 'now-playing') {
-      const albumId = player.status.path ? library.trackByPath.get(player.status.path)?.albumId : undefined
+      const albumId = library.trackByPath.get(player.path ?? '')?.albumId
       browse.show('albums')
       if (albumId) browse.open({ kind: 'album', id: albumId })
       settings.view = 'albums'
@@ -58,7 +59,7 @@
     aria-label={artLabel}
     title={player.meta ? `${player.meta.title}${player.meta.artist ? ' — ' + player.meta.artist : ''}` : 'Now Playing'}
   >
-    {#if cover}<img src={cover} alt="" draggable="false" />{:else}<Icon name="note" size={24} />{/if}
+    {#if cover.current}<img src={cover.current} alt="" draggable="false" />{:else}<Icon name="note" size={24} />{/if}
   </button>
 {/snippet}
 {#snippet progress()}<Progress />{/snippet}

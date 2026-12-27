@@ -15,9 +15,13 @@ export class EdgePeek {
     private readonly delay = 0
   ) {}
 
+  private cancel(which: 'timer' | 'dwell'): void {
+    clearTimeout(this[which])
+    this[which] = undefined
+  }
+
   show(): void {
-    clearTimeout(this.timer)
-    this.timer = undefined
+    this.cancel('timer')
     this.open = true
   }
 
@@ -30,16 +34,13 @@ export class EdgePeek {
   }
 
   hideNow(): void {
-    clearTimeout(this.dwell)
-    this.dwell = undefined
-    clearTimeout(this.timer)
-    this.timer = undefined
+    this.cancel('dwell')
+    this.cancel('timer')
     this.open = false
   }
 
   leave(): void {
-    clearTimeout(this.dwell)
-    this.dwell = undefined
+    this.cancel('dwell')
     this.hideSoon()
   }
 
@@ -56,8 +57,7 @@ export class EdgePeek {
       }, this.delay)
       return
     }
-    clearTimeout(this.dwell)
-    this.dwell = undefined
+    this.cancel('dwell')
     if (!this.open) return
     const inside =
       r !== undefined &&

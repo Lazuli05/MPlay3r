@@ -2,9 +2,9 @@ use std::fs::File;
 use std::path::Path;
 
 use symphonia::core::audio::SampleBuffer;
-use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL};
+use symphonia::core::codecs::{Decoder, DecoderOptions, CODEC_TYPE_NULL};
 use symphonia::core::errors::Error as SymphoniaError;
-use symphonia::core::formats::{FormatOptions, SeekMode, SeekTo};
+use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
@@ -75,123 +75,70 @@ pub fn decode_excerpts_from(
         .make(&codec_params, &DecoderOptions::default())
         .map_err(|e| format!("decoder init failed: {e}"))?;
 
-    let mut excerpts = Vec::new();
-
-    if let Some(dur) = duration_secs.filter(|d| *d >= FULL_DECODE_THRESHOLD_SECS) {
-        for start in window_starts(dur) {
-            let seek_ok = format
-                .seek(
-                    SeekMode::Coarse,
-                    SeekTo::Time {
-                        time: Time::from(start),
-                        track_id: Some(track_id),
-                    },
-                )
-                .is_ok();
-            if seek_ok {
-                decoder.reset();
-                let samples = read_mono_window(
-                    format.as_mut(),
-                    decoder.as_mut(),
-                    track_id,
-                    src_sr,
-                    EXCERPT_SECS,
-                );
-                if !samples.is_empty() {
-                    excerpts.push(samples);
-                }
-            }
+    let mut read = |start: Option<f64>, secs: f64| {
+        if let Some(start) = start {
+            let to = SeekTo::Time { time: Time::from(start), track_id: Some(track_id) };
+            format.seek(SeekMode::Coarse, to).ok()?;
+            decoder.reset();
         }
-    }
+        Some(read_mono_window(format.as_mut(), decoder.as_mut(), track_id, src_sr, secs)).filter(|s| !s.is_empty())
+    };
 
+    let mut excerpts: Vec<_> = duration_secs
+        .filter(|d| *d >= FULL_DECODE_THRESHOLD_SECS)
+        .into_iter()
+        .flat_map(window_starts)
+        .filter_map(|start| read(Some(start), EXCERPT_SECS))
+        .collect();
     if excerpts.is_empty() {
-        let samples = read_mono_window(
-            format.as_mut(),
-            decoder.as_mut(),
-            track_id,
-            src_sr,
-            FULL_DECODE_THRESHOLD_SECS,
-        );
-        if !samples.is_empty() {
-            excerpts.push(samples);
-        }
+        excerpts.extend(read(None, FULL_DECODE_THRESHOLD_SECS));
     }
-
-    if excerpts.is_empty() {
-        return Err("decoded zero samples".into());
-    }
-
-    Ok(excerpts)
+    if excerpts.is_empty() { Err("decoded zero samples".into()) } else { Ok(excerpts) }
 }
 
 fn read_mono_window(
-    format: &mut dyn symphonia::core::formats::FormatReader,
-    decoder: &mut dyn symphonia::core::codecs::Decoder,
+    format: &mut dyn FormatReader,
+    decoder: &mut dyn Decoder,
     track_id: u32,
-    fallback_sr: u32,
+    mut rate: u32,
     max_secs: f64,
 ) -> Vec<f32> {
-    let mut raw_mono = Vec::new();
-    let mut actual_sr = fallback_sr;
-    let mut target_raw = (max_secs * fallback_sr as f64) as usize;
-    let mut sample_buf: Option<SampleBuffer<f32>> = None;
+    let wanted = |rate: u32| (max_secs * rate as f64) as usize;
+    let mut mono = Vec::new();
+    let mut buf: Option<SampleBuffer<f32>> = None;
 
-    while raw_mono.len() < target_raw {
+    while mono.len() < wanted(rate) {
         let packet = match format.next_packet() {
-            Ok(p) => p,
-            Err(SymphoniaError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
-                break;
-            }
+            Ok(p) if p.track_id() == track_id => p,
+            Ok(_) => continue,
             Err(SymphoniaError::ResetRequired) => {
                 decoder.reset();
                 continue;
             }
             Err(_) => break,
         };
-
-        if packet.track_id() != track_id {
-            continue;
-        }
-
         let decoded = match decoder.decode(&packet) {
-            Ok(d) => d,
-            Err(SymphoniaError::DecodeError(_)) => continue,
+            Ok(d) if d.frames() > 0 => d,
+            Ok(_) | Err(SymphoniaError::DecodeError(_)) => continue,
             Err(_) => break,
         };
 
         let spec = *decoded.spec();
-        if spec.rate != actual_sr && spec.rate > 0 {
-            actual_sr = spec.rate;
-            target_raw = (max_secs * actual_sr as f64) as usize;
+        if spec.rate > 0 {
+            rate = spec.rate;
         }
         let channels = spec.channels.count().max(1);
-        let frames = decoded.frames();
-        if frames == 0 {
-            continue;
+        if buf.as_ref().is_none_or(|b| b.capacity() < decoded.frames() * channels) {
+            buf = Some(SampleBuffer::new(decoded.capacity() as u64, spec));
         }
-
-        let buf = sample_buf.get_or_insert_with(|| SampleBuffer::<f32>::new(decoded.capacity() as u64, spec));
-        if buf.capacity() < frames * channels {
-            *buf = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
-        }
+        let buf = buf.as_mut().expect("sample buffer was just created");
         buf.copy_interleaved_ref(decoded);
-        let interleaved = buf.samples();
-
-        raw_mono.reserve(frames);
-        if channels == 1 {
-            raw_mono.extend_from_slice(&interleaved[..frames]);
-        } else {
-            let inv_ch = 1.0 / channels as f32;
-            for frame in interleaved[..frames * channels].chunks_exact(channels) {
-                let sum: f32 = frame.iter().copied().sum();
-                raw_mono.push(sum * inv_ch);
-            }
-        }
+        let scale = 1.0 / channels as f32;
+        mono.extend(buf.samples().chunks_exact(channels).map(|frame| frame.iter().sum::<f32>() * scale));
     }
 
-    raw_mono.truncate(target_raw);
-
-    resample_linear(&raw_mono, actual_sr, TARGET_SR)
+    mono.truncate(wanted(rate));
+    resample_linear(&mono, rate, TARGET_SR)
 }
 
 fn resample_linear(samples: &[f32], src_sr: u32, dst_sr: u32) -> Vec<f32> {
@@ -199,16 +146,13 @@ fn resample_linear(samples: &[f32], src_sr: u32, dst_sr: u32) -> Vec<f32> {
         return samples.to_vec();
     }
     let ratio = src_sr as f64 / dst_sr as f64;
-    let out_len = ((samples.len() as f64) / ratio).floor() as usize;
-    let mut out = Vec::with_capacity(out_len);
     let last = samples.len() - 1;
-    for i in 0..out_len {
-        let pos = i as f64 * ratio;
-        let idx = (pos as usize).min(last);
-        let frac = (pos - idx as f64) as f32;
-        let a = samples[idx];
-        let b = samples[(idx + 1).min(last)];
-        out.push(a + (b - a) * frac);
-    }
-    out
+    (0..(samples.len() as f64 / ratio).floor() as usize)
+        .map(|i| {
+            let pos = i as f64 * ratio;
+            let idx = (pos as usize).min(last);
+            let (a, b) = (samples[idx], samples[(idx + 1).min(last)]);
+            a + (b - a) * (pos - idx as f64) as f32
+        })
+        .collect()
 }

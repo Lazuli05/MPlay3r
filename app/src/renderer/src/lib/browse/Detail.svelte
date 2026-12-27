@@ -163,7 +163,7 @@
   })
 
   const phone = bridge.platform === 'phone'
-  const curPath = $derived(player.status.path)
+  const curPath = $derived(player.path)
   const isPlaying = $derived(player.playing)
 
 

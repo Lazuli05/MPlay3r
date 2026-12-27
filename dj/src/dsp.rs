@@ -16,6 +16,14 @@ const N_MEL: usize = 26;
 
 const FFT_SIZE: usize = 1024;
 const HOP_SIZE: usize = 512;
+const HALF: usize = FFT_SIZE / 2 + 1;
+const CENTROID: usize = 14;
+const BANDWIDTH: usize = 16;
+const FLATNESS: usize = 17;
+const ROLLOFF: usize = 18;
+const ZCR: usize = 19;
+const FLUX: usize = 20;
+const RMS: usize = 21;
 const BAND_EDGES_HZ: [f32; 8] = [20.0, 80.0, 200.0, 500.0, 1200.0, 3000.0, 7000.0, 11025.0];
 
 #[derive(Debug, Clone)]
@@ -31,138 +39,84 @@ pub fn analyse_path(path: &Path) -> Result<DspResult, String> {
 }
 
 pub fn analyse_excerpts(excerpts: &[Vec<f32>]) -> Result<DspResult, String> {
-    let mut total_weight = 0.0f64;
-    let mut vec_accum = [0.0f64; VECTOR_LEN];
-    let mut all_block_db = Vec::<f64>::new();
-    let mut all_flux_sum = 0.0f64;
-    let mut all_flux_cnt = 0usize;
-
-    let mut planner = FftPlanner::<f32>::new();
-    let fft = planner.plan_fft_forward(FFT_SIZE);
+    let fft = FftPlanner::<f32>::new().plan_fft_forward(FFT_SIZE);
     let hann: Vec<f32> = (0..FFT_SIZE)
         .map(|i| 0.5 - 0.5 * (2.0 * PI * i as f32 / FFT_SIZE as f32).cos())
         .collect();
-
-    let nyquist = TARGET_SR as f32 * 0.5;
-    let half = FFT_SIZE / 2 + 1;
-    let bin_hz: Vec<f32> = (0..half)
-        .map(|k| k as f32 * TARGET_SR as f32 / FFT_SIZE as f32)
-        .collect();
+    let nyquist = (TARGET_SR as f32 * 0.5) as f64;
+    let bin_hz: [f32; HALF] = std::array::from_fn(|k| k as f32 * TARGET_SR as f32 / FFT_SIZE as f32);
+    let bin_of = |hz: f32| hz * FFT_SIZE as f32 / TARGET_SR as f32;
     let band_bins: [(usize, usize); 7] = std::array::from_fn(|b| {
-        let lo = ((BAND_EDGES_HZ[b] * FFT_SIZE as f32 / TARGET_SR as f32).floor() as usize).clamp(1, half - 1);
-        let hi = ((BAND_EDGES_HZ[b + 1] * FFT_SIZE as f32 / TARGET_SR as f32).ceil() as usize).clamp(lo + 1, half);
-        (lo, hi)
+        let lo = (bin_of(BAND_EDGES_HZ[b]).floor() as usize).clamp(1, HALF - 1);
+        (lo, (bin_of(BAND_EDGES_HZ[b + 1]).ceil() as usize).clamp(lo + 1, HALF))
+    });
+    let mel = mel_filterbank(&bin_hz);
+    let dct: [[f64; N_MEL]; N_MFCC] = std::array::from_fn(|c| {
+        std::array::from_fn(|m| (std::f64::consts::PI * (c + 1) as f64 * (m as f64 + 0.5) / N_MEL as f64).cos())
     });
 
-    let mel = mel_filterbank(&bin_hz);
-    let dct: Vec<[f64; N_MEL]> = (1..=N_MFCC)
-        .map(|k| std::array::from_fn(|m| (std::f64::consts::PI * k as f64 * (m as f64 + 0.5) / N_MEL as f64).cos()))
-        .collect();
+    let mut spectrum = vec![Complex::new(0.0f32, 0.0f32); FFT_SIZE];
+    let mut fft_scratch = vec![Complex::new(0.0f32, 0.0f32); fft.get_inplace_scratch_len()];
+    let mut total_weight = 0.0f64;
+    let mut weighted = [0.0f64; VECTOR_LEN];
+    let mut block_db = Vec::<f64>::new();
+    let mut fluxes = Vec::<f64>::new();
     let mut tempos: Vec<(f64, f64, f64)> = Vec::new();
 
-    let mut scratch = vec![Complex::new(0.0f32, 0.0f32); FFT_SIZE];
-    let mut prev_log_mag = vec![0.0f32; half];
-
-    for samples in excerpts {
-        if samples.len() < FFT_SIZE {
-            continue;
-        }
-        let n_frames = (samples.len() - FFT_SIZE) / HOP_SIZE + 1;
-
+    for samples in excerpts.iter().filter(|s| s.len() >= FFT_SIZE) {
         let block_len = (TARGET_SR as usize * 4) / 10;
-        let block_hop = block_len / 2;
-        for block in samples.windows(block_len).step_by(block_hop) {
+        for block in samples.windows(block_len).step_by(block_len / 2) {
             let ms = block.iter().map(|&s| (s as f64) * (s as f64)).sum::<f64>() / block_len as f64;
             let db = -0.691 + 10.0 * ms.log10();
             if ms > 1e-12 && db > -70.0 {
-                all_block_db.push(db);
+                block_db.push(db);
             }
         }
 
-        let mut band_sum = [0.0f64; 7];
-        let mut band_sq = [0.0f64; 7];
-        let mut cent_sum = 0.0f64;
-        let mut cent_sq = 0.0f64;
-        let mut bw_sum = 0.0f64;
-        let mut flat_sum = 0.0f64;
-        let mut roll_sum = 0.0f64;
-        let mut zcr_sum = 0.0f64;
-        let mut flux_sum = 0.0f64;
-        let mut rms_sum = 0.0f64;
-        let mut rms_sq = 0.0f64;
+        let mut sum = [0.0f64; VECTOR_LEN];
+        let mut squares = [0.0f64; VECTOR_LEN];
+        let mut envelope = Vec::with_capacity(samples.len() / HOP_SIZE);
+        let mut log_mag = [0.0f32; HALF];
+        let mut persistent = [0.0f32; HALF];
+        let (mut harmonic, mut magnitude) = (0.0f64, 0.0f64);
 
-        let mut envelope = Vec::with_capacity(n_frames);
-        let mut persistent = [0.0f32; FFT_SIZE / 2 + 1];
-        let mut harmonic = 0.0;
-        let mut magnitude = 0.0;
-        let mut mfcc_sum = [0.0f64; N_MFCC];
+        for (f, frame) in samples.windows(FFT_SIZE).step_by(HOP_SIZE).enumerate() {
+            let mut x = [0.0f64; VECTOR_LEN];
+            let energy = frame.iter().map(|&s| s as f64 * s as f64).sum::<f64>();
+            let crossings = frame.windows(2).filter(|w| (w[1] >= 0.0) != (w[0] >= 0.0)).count();
+            x[ZCR] = crossings as f64 / (FFT_SIZE - 1) as f64;
+            x[RMS] = (energy / FFT_SIZE as f64).sqrt();
 
-        prev_log_mag.fill(0.0);
-
-        for f in 0..n_frames {
-            let start = f * HOP_SIZE;
-            let frame = &samples[start..start + FFT_SIZE];
-
-            let mut energy_frame = 0.0f64;
-            let mut zc = 0usize;
-            for i in 0..FFT_SIZE {
-                let s = frame[i];
-                energy_frame += (s as f64) * (s as f64);
-                if i > 0 && ((s >= 0.0) != (frame[i - 1] >= 0.0)) {
-                    zc += 1;
-                }
-                scratch[i] = Complex::new(s * hann[i], 0.0);
+            for ((bin, &s), &w) in spectrum.iter_mut().zip(frame).zip(&hann) {
+                *bin = Complex::new(s * w, 0.0);
             }
-            let rms = (energy_frame / FFT_SIZE as f64).sqrt();
-            rms_sum += rms;
-            rms_sq += rms * rms;
-            zcr_sum += zc as f64 / (FFT_SIZE - 1) as f64;
+            fft.process_with_scratch(&mut spectrum, &mut fft_scratch);
+            let powers: [f32; HALF] = std::array::from_fn(|k| spectrum[k].norm_sqr());
 
-            fft.process(&mut scratch);
-
-            let mut total_power = 0.0f64;
-            let mut weighted_freq = 0.0f64;
-            let mut log_mag_sum = 0.0f64;
-            let mut mag_sum = 0.0f64;
-            let mut flux = 0.0f64;
-
-            let mut powers = [0.0f32; FFT_SIZE / 2 + 1];
-            for k in 0..half {
-                let p = scratch[k].norm_sqr();
-                powers[k] = p;
-                let mag = p.sqrt();
-                let lmag = (1.0 + mag).ln();
-                if f > 0 {
-                    let diff = lmag - prev_log_mag[k];
-                    if diff > 0.0 {
-                        flux += diff as f64;
-                    }
-                }
-                prev_log_mag[k] = lmag;
-
+            let (mut total_power, mut weighted_freq, mut log_mag_sum, mut mag_sum, mut flux) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+            for k in 0..HALF {
+                let mag = powers[k].sqrt();
+                let now = (1.0 + mag).ln();
+                flux += (now - log_mag[k]).max(0.0) as f64;
+                log_mag[k] = now;
                 if k > 0 {
-                    let pf = p as f64;
-                    total_power += pf;
-                    weighted_freq += pf * bin_hz[k] as f64;
+                    total_power += powers[k] as f64;
+                    weighted_freq += powers[k] as f64 * bin_hz[k] as f64;
                     mag_sum += mag as f64;
                     log_mag_sum += (mag as f64 + 1e-10).ln();
                 }
             }
-
             if f > 0 {
-                let f_norm = flux / half as f64;
-                envelope.push(f_norm);
-                flux_sum += f_norm;
-                all_flux_sum += f_norm;
-                all_flux_cnt += 1;
+                x[FLUX] = flux / HALF as f64;
+                envelope.push(x[FLUX]);
             }
 
-            let mut local: f32 = prev_log_mag[1..=5].iter().sum();
-            for k in 1..half {
-                let m = prev_log_mag[k];
-                if k > 5 { local -= prev_log_mag[k - 5]; }
-                if k > 1 && k + 4 < half { local += prev_log_mag[k + 4]; }
-                let bins = (k + 5).min(half) - k.saturating_sub(4).max(1);
+            let mut local: f32 = log_mag[1..=5].iter().sum();
+            for k in 1..HALF {
+                let m = log_mag[k];
+                if k > 5 { local -= log_mag[k - 5]; }
+                if k > 1 && k + 4 < HALF { local += log_mag[k + 4]; }
+                let bins = (k + 5).min(HALF) - k.saturating_sub(4).max(1);
                 let across = local / bins as f32;
                 let along = persistent[k];
                 persistent[k] += (m - along) * 0.2;
@@ -173,104 +127,67 @@ pub fn analyse_excerpts(excerpts: &[Vec<f32>]) -> Result<DspResult, String> {
                 }
             }
 
-            let mut log_mel = [0.0f64; N_MEL];
-            for (m, filt) in mel.iter().enumerate() {
-                let e: f64 = filt.iter().map(|&(k, w)| powers[k] as f64 * w as f64).sum();
-                log_mel[m] = (e / (total_power + 1e-12) + 1e-8).ln();
-            }
-            for (c, row) in dct.iter().enumerate() {
-                mfcc_sum[c] += row.iter().zip(&log_mel).map(|(a, b)| a * b).sum::<f64>();
-            }
-
             let power_denom = total_power + 1e-12;
-            for b in 0..7 {
-                let (lo, hi) = band_bins[b];
-                let mut b_pow = 0.0f64;
-                for &p in &powers[lo..hi] {
-                    b_pow += p as f64;
-                }
-                let val = ((b_pow / power_denom) + 1e-6).ln();
-                band_sum[b] += val;
-                band_sq[b] += val * val;
+            let log_mel: [f64; N_MEL] = std::array::from_fn(|m| {
+                let e: f64 = mel[m].iter().map(|&(k, w)| powers[k] as f64 * w as f64).sum();
+                (e / power_denom + 1e-8).ln()
+            });
+            for (c, row) in dct.iter().enumerate() {
+                x[MFCC_START + c] = row.iter().zip(&log_mel).map(|(a, b)| a * b).sum::<f64>();
+            }
+            for (b, &(lo, hi)) in band_bins.iter().enumerate() {
+                let band: f64 = powers[lo..hi].iter().map(|&p| p as f64).sum();
+                x[b] = (band / power_denom + 1e-6).ln();
             }
 
-            let centroid_hz = if total_power > 1e-12 {
-                weighted_freq / total_power
-            } else {
-                0.0
-            };
-            let cent_norm = centroid_hz / nyquist as f64;
-            cent_sum += cent_norm;
-            cent_sq += cent_norm * cent_norm;
-
-            let mut var_freq = 0.0f64;
-            let roll_target = total_power * 0.85;
+            let loud = total_power > 1e-12;
+            let centroid_hz = if loud { weighted_freq / total_power } else { 0.0 };
+            let mut spread = 0.0f64;
             let mut cum = 0.0f64;
-            let mut roll_hz = 0.0f64;
-            let mut found_roll = false;
-            for k in 1..half {
-                let pf = powers[k] as f64;
-                let df = bin_hz[k] as f64 - centroid_hz;
-                var_freq += pf * df * df;
-                if !found_roll {
-                    cum += pf;
-                    if cum >= roll_target {
-                        roll_hz = bin_hz[k] as f64;
-                        found_roll = true;
-                    }
+            let mut roll_hz = None;
+            for k in 1..HALF {
+                let (power, hz) = (powers[k] as f64, bin_hz[k] as f64);
+                spread += power * (hz - centroid_hz) * (hz - centroid_hz);
+                cum += power;
+                if roll_hz.is_none() && cum >= total_power * 0.85 {
+                    roll_hz = Some(hz);
                 }
             }
-            let bw_norm = if total_power > 1e-12 {
-                (var_freq / total_power).sqrt() / nyquist as f64
-            } else {
-                0.0
-            };
-            bw_sum += bw_norm;
-            roll_sum += roll_hz / nyquist as f64;
+            x[CENTROID] = centroid_hz / nyquist;
+            x[BANDWIDTH] = if loud { (spread / total_power).sqrt() / nyquist } else { 0.0 };
+            x[ROLLOFF] = roll_hz.unwrap_or(0.0) / nyquist;
+            let arith = mag_sum / (HALF - 1) as f64;
+            let geom = (log_mag_sum / (HALF - 1) as f64).exp();
+            x[FLATNESS] = if arith > 1e-10 { (geom / arith).clamp(0.0, 1.0) } else { 0.0 };
 
-            let arith = mag_sum / (half - 1) as f64;
-            let geom = (log_mag_sum / (half - 1) as f64).exp();
-            let flatness = if arith > 1e-10 { (geom / arith).clamp(0.0, 1.0) } else { 0.0 };
-            flat_sum += flatness;
+            for i in 0..VECTOR_LEN {
+                sum[i] += x[i];
+                squares[i] += x[i] * x[i];
+            }
         }
 
-        let nf = n_frames as f64;
-        let w = samples.len() as f64;
-        total_weight += w;
-
-        let mut win = [0.0f64; VECTOR_LEN];
+        let frames = (samples.len() - FFT_SIZE) / HOP_SIZE + 1;
+        let mut win = sum.map(|s| s / frames as f64);
+        let deviation = |i: usize| (squares[i] / frames as f64 - (sum[i] / frames as f64).powi(2)).max(0.0).sqrt();
         for b in 0..7 {
-            let mean = band_sum[b] / nf;
-            let var = (band_sq[b] / nf - mean * mean).max(0.0);
-            win[b] = mean;
-            win[7 + b] = var.sqrt();
+            win[7 + b] = deviation(b);
         }
-        let cent_mean = cent_sum / nf;
-        let cent_std = (cent_sq / nf - cent_mean * cent_mean).max(0.0).sqrt();
-        let rms_mean = rms_sum / nf;
-        let rms_std = (rms_sq / nf - rms_mean * rms_mean).max(0.0).sqrt();
-
-        win[14] = cent_mean;
-        win[15] = cent_std;
-        win[16] = bw_sum / nf;
-        win[17] = flat_sum / nf;
-        win[18] = roll_sum / nf;
-        win[19] = zcr_sum / nf;
-        win[20] = if n_frames > 1 { flux_sum / (n_frames - 1) as f64 } else { 0.0 };
-        win[21] = rms_std;
-        let (pulse, density, bpm, bpm_conf) = rhythm(&mut envelope);
+        win[CENTROID + 1] = deviation(CENTROID);
+        win[RMS] = deviation(RMS);
+        win[FLUX] = if frames > 1 { sum[FLUX] / (frames - 1) as f64 } else { 0.0 };
+        fluxes.extend(&envelope);
+        let (pulse, density, bpm, confidence) = rhythm(&mut envelope);
         win[22] = pulse;
         win[23] = harmonic / magnitude.max(1e-12);
         win[24] = density;
-        for c in 0..N_MFCC {
-            win[MFCC_START + c] = mfcc_sum[c] / nf;
-        }
-        if bpm > 0.0 {
-            tempos.push((bpm, bpm_conf, w));
-        }
 
+        let weight = samples.len() as f64;
+        total_weight += weight;
+        if bpm > 0.0 {
+            tempos.push((bpm, confidence, weight));
+        }
         for i in 0..VECTOR_LEN {
-            vec_accum[i] += win[i] * w;
+            weighted[i] += win[i] * weight;
         }
     }
 
@@ -278,20 +195,16 @@ pub fn analyse_excerpts(excerpts: &[Vec<f32>]) -> Result<DspResult, String> {
         return Err("audio too short for DSP analysis".into());
     }
 
-    let mut vector = [0.0f32; VECTOR_LEN];
-    for i in 0..VECTOR_LEN {
-        let v = (vec_accum[i] / total_weight) as f32;
-        vector[i] = if v.is_finite() { v } else { 0.0 };
-    }
-    let (bpm, conf) = agree_tempo(&tempos, total_weight);
+    let mut vector = weighted.map(|v| Some((v / total_weight) as f32).filter(|v| v.is_finite()).unwrap_or(0.0));
+    let (bpm, confidence) = agree_tempo(&tempos, total_weight);
     vector[TEMPO_BPM] = bpm as f32;
-    vector[TEMPO_CONFIDENCE] = conf as f32;
+    vector[TEMPO_CONFIDENCE] = confidence as f32;
 
-    let (loudness, loudness_range) = compute_loudness_stats(&all_block_db);
-    let flux_mean = if all_flux_cnt > 0 { all_flux_sum / all_flux_cnt as f64 } else { 0.0 };
+    let (loudness, loudness_range) = compute_loudness_stats(&block_db);
+    let flux_mean = fluxes.iter().sum::<f64>() / fluxes.len().max(1) as f64;
     let loud_norm = ((loudness + 30.0) / 25.0).clamp(0.0, 1.0);
     let flux_norm = (flux_mean / 0.25).clamp(0.0, 1.0);
-    let rms_dyn = (vector[21] as f64 / 0.12).clamp(0.0, 1.0);
+    let rms_dyn = (vector[RMS] as f64 / 0.12).clamp(0.0, 1.0);
     let energy = (loud_norm * 0.55 + flux_norm * 0.30 + rms_dyn * 0.15).clamp(0.0, 1.0);
 
     Ok(DspResult { vector, loudness, loudness_range, energy })

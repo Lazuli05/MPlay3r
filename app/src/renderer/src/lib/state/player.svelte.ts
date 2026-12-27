@@ -25,25 +25,27 @@ const BEAT_HIGH = subBands(20, 52, 8)
 const BEAT_THRESHOLD = 1.5
 
 class Player {
-  info = $state<EngineInfo | null>(null)
+  info = $state.raw<EngineInfo | null>(null)
   status = $state.raw<EngineStatus>(IDLE_STATUS)
-  meta = $state<TrackMeta | null>(null)
-  palette = $state<Palette>(NEUTRAL)
-  queue = $state<string[]>([])
-  origin = $state<PlayOrigin | null>(null)
+  path = $state<string | null>(null)
+  index = $state(-1)
+  playing = $state(false)
+  meta = $state.raw<TrackMeta | null>(null)
+  palette = $state.raw<Palette>(NEUTRAL)
+  queue = $state.raw<string[]>([])
+  origin = $state.raw<PlayOrigin | null>(null)
   bands: Float32Array = new Float32Array(SPECTRUM_BANDS)
   kick = 0
   snare = 0
   kickTone = 0.3
   snareTone = 0.3
 
-  playing = $derived(this.status.state === 'playing')
-  hasTrack = $derived(this.status.path !== null)
+  hasTrack = $derived(this.path !== null)
   quality = $derived.by(() => {
     const fmt = this.status.format
     if (!fmt) return ''
     const codec = fmt.codec.toUpperCase()
-    if (!['MP3', 'FLAC'].includes(codec) || this.meta?.path !== this.status.path) return codec
+    if (!['MP3', 'FLAC'].includes(codec) || this.meta?.path !== this.path) return codec
     const kbps = this.meta?.bitrateKbps
     return kbps && kbps > 0 ? `${codec} ${kbps} kbps` : codec
   })
@@ -51,6 +53,7 @@ class Player {
   private source: string[] = []
   private metaFor: string | null = null
   private resumeAt: { path: string; secs: number } | null = null
+  private seeking: { path: string; secs: number; until: number } | null = null
   private lowAvg = { avg: new Float32Array(BEAT_LOW.length), dev: new Float32Array(BEAT_LOW.length) }
   private highAvg = { avg: new Float32Array(BEAT_HIGH.length), dev: new Float32Array(BEAT_HIGH.length) }
   private lastBeatTime = 0
@@ -75,10 +78,14 @@ class Player {
     void bridge.info().then((i) => (this.info = i))
     bridge.setVolume(settings.volume)
     bridge.onStatus((s) => {
+      const held = this.seeking
+      if (held && s.path === held.path && performance.now() < held.until && Math.abs(s.positionSecs - held.secs) > 2) {
+        s = { ...s, positionSecs: held.secs }
+      } else this.seeking = null
       if (s.state !== 'playing' && this.status.state !== 'playing' && sameStatus(this.status, s)) return
-      this.status = s
+      this.setStatus(s)
       if (this.resumeAt && s.path && (s.path !== this.resumeAt.path || s.durationSecs > 0)) {
-        if (s.path === this.resumeAt.path) bridge.seek(this.resumeAt.secs)
+        if (s.path === this.resumeAt.path) this.seek(this.resumeAt.secs)
         this.resumeAt = null
       }
       if (s.path !== this.metaFor) void this.loadMeta(s.path)
@@ -105,6 +112,13 @@ class Player {
         this.source = [...paths]
       })
     }
+  }
+
+  private setStatus(s: EngineStatus): void {
+    this.status = s
+    this.path = s.path
+    this.index = s.index
+    this.playing = s.state === 'playing'
   }
 
   private adoptHandoff({ queue, source, origin = null }: HandoffState): void {
@@ -220,7 +234,8 @@ class Player {
     const i = this.status.index
     if (i < 0 || i >= this.queue.length - 1) return
     const { head, rest } = this.split()
-    this.source = this.source.filter((p) => head.includes(p) || !predicate(p))
+    const played = new Set(head)
+    this.source = this.source.filter((p) => played.has(p) || !predicate(p))
     this.setRest(rest.filter((p) => !predicate(p)))
   }
 
@@ -268,7 +283,16 @@ class Player {
   next(): void { this.navigate(() => bridge.next()) }
   previous(): void { this.navigate(() => bridge.previous()) }
   jump(i: number): void { this.navigate(() => bridge.jump(i)) }
-  seek(secs: number): void { bridge.seek(secs) }
+
+  seek(secs: number): void {
+    const { path, durationSecs } = this.status
+    const to = Math.max(0, Math.min(secs, durationSecs || Infinity))
+    if (path) {
+      this.seeking = { path, secs: to, until: performance.now() + 1000 }
+      this.setStatus({ ...this.status, positionSecs: to })
+    }
+    bridge.seek(to)
+  }
 
   private navigate(go: () => void): void {
     this.manualNavListeners.forEach((l) => l())

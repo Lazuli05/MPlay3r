@@ -13,6 +13,7 @@
   import { openMenu } from '../lib/browse/Menu.svelte'
   import { confirmDelete, queueItems } from '../lib/browse/trackMenu'
   import PlayerPanel from '../lib/shell/PlayerPanel.svelte'
+  import { cellHeight } from '../lib/ui/cellHeight'
   import Page from './Page.svelte'
 
   const TABS: Array<{ id: BrowseTab; label: string }> = [
@@ -210,7 +211,7 @@
         {:else if browse.query.trim() && !browse.artist}
           <SearchResults />
         {:else}
-          <div class="wall" style:--card-min="{browse.cardSize}px">
+          <div class="wall" style:--card-min="{browse.cardSize}px" use:cellHeight>
             {#if !browse.query && !browse.artist}
               <button
                 class="card special"

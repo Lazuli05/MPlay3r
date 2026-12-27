@@ -4,6 +4,7 @@ import { blankMeta, readLyrics, titleFromPath, type TrackMeta } from '@shared/me
 import { EMPTY_LIBRARY, type LibrarySnapshot, type LibTrack, type PlayStat, type Playlist, type ScanProgress } from '@shared/library'
 import type { DjRequest, DjResult, DjStatus } from '@shared/dj'
 import { groupAlbums, idFor, sortAlbums, type IndexedTrack } from '@shared/group'
+import { playCounter } from '@shared/plays'
 import { cleanUrl, isRemotePath, probeServer, RemoteLibrary, splitRemotePath, type RemoteSource, type RemoteStatus } from '@shared/remote'
 import { buildCatalogue, changeGenre, randomSeed, recommend, type DjCatalogue, type FeatureInput } from '@shared/dj/recommend'
 import { mapTracks } from '@shared/dj/map'
@@ -228,22 +229,18 @@ export function createMobileBridge(): Bridge {
 
   let native: EngineStatus = IDLE_STATUS
   let nativeAt = performance.now()
-  let lastCounted: string | null = null
+  const countPlay = playCounter((path) => {
+    plays = { ...plays, [path]: { count: (plays[path]?.count ?? 0) + 1, last: Date.now() } }
+    save(PLAYS, plays)
+    playsListeners.forEach((l) => l(plays))
+  })
   const statusListeners = new Set<(s: EngineStatus) => void>()
   const spectrumListeners = new Set<(b: Float32Array) => void>()
 
   function onNativeStatus(s: EngineStatus): void {
     native = s
     nativeAt = performance.now()
-    if (s.path !== lastCounted) {
-      lastCounted = s.path
-      if (s.path && s.state === 'playing') {
-        const p = plays[s.path] ?? { count: 0, last: 0 }
-        plays = { ...plays, [s.path]: { count: p.count + 1, last: Date.now() } }
-        save(PLAYS, plays)
-        playsListeners.forEach((l) => l(plays))
-      }
-    }
+    countPlay(s)
     emitStatus()
   }
 

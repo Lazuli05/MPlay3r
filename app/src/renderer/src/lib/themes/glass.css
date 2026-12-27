@@ -83,12 +83,11 @@
     radial-gradient(70% 60% at 25% 20%, rgb(var(--album-accent) / 0.55), transparent 70%),
     radial-gradient(80% 70% at 85% 90%, rgb(var(--album-base) / 0.9), transparent 70%),
     rgb(var(--album-base));
-  transition: background 1.2s ease;
 }
+:root[data-theme='glass'] .backdrop-arts { opacity: 0.9; }
 :root[data-theme='glass'] .backdrop-art {
   filter: blur(var(--backdrop-blur, 90px)) saturate(1.8) brightness(0.85);
   scale: 1.45;
-  opacity: 0.9;
 }
 :root[data-theme='glass'] .backdrop-tint {
   background:

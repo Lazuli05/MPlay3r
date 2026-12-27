@@ -12,7 +12,7 @@ use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
-use symphonia::core::units::Time;
+use symphonia::core::units::{Time, TimeBase};
 
 use crate::TrackFormat;
 
@@ -22,6 +22,7 @@ pub struct Track {
     track_id: u32,
     pub info: TrackFormat,
     pub duration_secs: f64,
+    time_base: Option<TimeBase>,
     sample_buf: Option<SampleBuffer<f64>>,
     conv: Option<Converter>,
     out_rate: u32,
@@ -64,10 +65,8 @@ impl Track {
             .map(|d| d.short_name.to_string())
             .unwrap_or_else(|| "unknown".into());
         let sample_rate = params.sample_rate.unwrap_or(0);
-        let duration_secs = match (params.n_frames, sample_rate) {
-            (Some(n), r) if r > 0 => n as f64 / r as f64,
-            _ => 0.0,
-        };
+        let time_base = params.time_base.or((sample_rate > 0).then(|| TimeBase::new(1, sample_rate)));
+        let duration_secs = params.n_frames.zip(time_base).map_or(0.0, |(n, tb)| secs_at(n, tb));
 
         Ok(Self {
             format,
@@ -80,6 +79,7 @@ impl Track {
                 bits_per_sample: params.bits_per_sample,
             },
             duration_secs,
+            time_base,
             sample_buf: None,
             conv: None,
             out_rate,
@@ -129,7 +129,7 @@ impl Track {
                 }
                 if self.duration_secs == 0.0 {
                     if let Some(n) = self.format.tracks().iter().find(|t| t.id == self.track_id).and_then(|t| t.codec_params.n_frames) {
-                        self.duration_secs = n as f64 / spec.rate as f64;
+                        self.duration_secs = secs_at(n, self.time_base.unwrap_or(TimeBase::new(1, spec.rate)));
                     }
                 }
                 self.conv = Some(Converter::new(ch, spec.rate, self.out_channels, self.out_rate)?);
@@ -155,8 +155,7 @@ impl Track {
         if let Some(conv) = self.conv.as_mut() {
             conv.reset();
         }
-        let rate = self.info.sample_rate;
-        Ok(if rate > 0 { seeked.actual_ts as f64 / rate as f64 } else { secs })
+        Ok(self.time_base.map_or(secs, |tb| secs_at(seeked.actual_ts, tb)))
     }
 
     fn finish(&mut self, out: &mut Vec<f32>) {
@@ -166,6 +165,10 @@ impl Track {
             }
         }
     }
+}
+
+fn secs_at(ts: u64, tb: TimeBase) -> f64 {
+    ts as f64 * tb.numer as f64 / tb.denom as f64
 }
 
 pub struct Converter {
@@ -233,22 +236,13 @@ impl Converter {
         while rs.pending[0].len() >= rs.inner.input_frames_next() {
             let n = rs.inner.input_frames_next();
             let mut output = std::mem::take(&mut rs.outbuf);
-            let produced = {
-                let input: Vec<&[f64]> = rs.pending.iter().map(|ch| &ch[..n]).collect();
-                rs.inner.process_into_buffer(&input, &mut output, None).map(|(_, o)| o)
-            };
-            for ch in rs.pending.iter_mut() {
-                ch.drain(..n);
+            let result = rs.inner.process_into_buffer(&rs.pending, &mut output, None);
+            rs.pending.iter_mut().for_each(|ch| drop(ch.drain(..n)));
+            if let Ok((_, produced)) = result {
+                emit(rs, &output, produced, None, in_ch, out_ch, out);
             }
-            let produced = match produced {
-                Ok(o) => o,
-                Err(e) => {
-                    rs.outbuf = output;
-                    return Err(e.to_string());
-                }
-            };
-            emit(rs, &output, produced, None, in_ch, out_ch, out);
             rs.outbuf = output;
+            result.map_err(|e| e.to_string())?;
         }
         Ok(())
     }

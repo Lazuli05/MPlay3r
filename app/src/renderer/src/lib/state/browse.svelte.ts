@@ -1,5 +1,6 @@
 import { untrack } from 'svelte'
 import { normalise, type LibAlbum, type Playlist } from '@shared/library'
+import { byText, pushTo } from '@shared/group'
 import { library } from './library.svelte'
 import { search } from '../browse/search'
 
@@ -41,7 +42,6 @@ function load(): Saved {
   }
 }
 
-const byText = (a: string, b: string): number => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true })
 const sortName = (s: string): string => s.replace(/^(the|a|an)\s+/i, '')
 
 class Browse {
@@ -163,11 +163,7 @@ class Browse {
           break
         }
         const groups = new Map<string, LibAlbum[]>()
-        for (const a of albums) {
-          let g = groups.get(a.artist)
-          if (!g) groups.set(a.artist, (g = []))
-          g.push(a)
-        }
+        for (const a of albums) pushTo(groups, a.artist, a)
         const stacks: Item[] = [...groups.entries()]
           .sort((a, b) => byText(sortName(a[0]), sortName(b[0])))
           .map(([artist, list]): Item =>

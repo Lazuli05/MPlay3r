@@ -5,6 +5,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron'
 import { AUDIO_EXTENSIONS } from '@shared/library'
 import type { HandoffState } from '@shared/handoff'
 import { idFor } from '@shared/group'
+import { playCounter } from '@shared/plays'
 import { isEngineCommand, loadEngine, type Engine } from './engine'
 import { readTrackMeta } from './meta'
 import { Library } from './library'
@@ -148,7 +149,7 @@ let spectrumDemand = false
 let lastState = 'stopped'
 let lastKey = ''
 let lastSent = 0
-let lastPath: string | null = null
+const countPlay = playCounter((path) => library.recordPlay(path))
 
 function windowVisible(): boolean {
   const win = mainWindow
@@ -177,10 +178,7 @@ function syncSpectrum(): void {
 
 function pushStatus(force = false): void {
   const status = currentStatus()
-  if (status.path !== lastPath) {
-    lastPath = status.path
-    if (status.path && status.state === 'playing') library.recordPlay(status.path)
-  }
+  countPlay(status)
   lastState = status.state
   const visible = windowVisible()
   const web = !!webHost?.hasClients

@@ -20,10 +20,10 @@ interface SavedDjSession {
 }
 
 class Dj {
-  status = $state<DjStatus | null>(null)
-  seed = $state<DjSeed | null>(null)
-  picks = $state<Set<string>>(new Set())
-  reasons = $state<Record<string, string[]>>({})
+  status = $state.raw<DjStatus | null>(null)
+  seed = $state.raw<DjSeed | null>(null)
+  picks = $state.raw<Set<string>>(new Set())
+  reasons = $state.raw<Record<string, string[]>>({})
   notice = $state<string | null>(null)
   busy = $state(false)
 
@@ -298,7 +298,7 @@ class Dj {
   }
 
   async startFromCurrent(): Promise<void> {
-    const cur = player.status.path
+    const cur = player.path
     if (!cur) return
     this.begin('track', cur)
     await this.topUp(LOOKAHEAD, true)

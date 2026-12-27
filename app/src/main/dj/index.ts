@@ -76,19 +76,18 @@ export class DjService {
     this.analysis.on('status', () => this.pushStatus())
     this.analysis.on('features', (delta: number) => {
       this.dirtyCount += delta
-      if (delta < 0 || !this.analysis.running) return this.rebuildCatalogue()
+      if (delta < 0 || !this.analysis.running) return this.invalidate()
       const total = Math.max(1, this.library.snapshot().tracks.length)
       const crossedReady = (this.catalogue?.analysedCount ?? 0) / total < 0.20 && this.analysis.status().analysed / total >= 0.20
-      if (crossedReady || this.dirtyCount / total >= CATALOGUE_REBUILD_FRAC) this.rebuildCatalogue()
+      if (crossedReady || this.dirtyCount / total >= CATALOGUE_REBUILD_FRAC) this.invalidate()
     })
-    if (!this.native.available) this.library.on('changed', () => this.rebuildCatalogue())
+    if (!this.native.available) this.library.on('changed', () => this.invalidate())
     await this.analysis.init()
-    this.rebuildCatalogue()
   }
 
   setRemoteFeatures(features: FeatureInput[]): void {
     this.remoteFeatures = features
-    this.rebuildCatalogue()
+    this.invalidate()
   }
 
   onWindowReady(): void {
@@ -113,6 +112,11 @@ export class DjService {
     }
     this.lastStatusEmit = Date.now()
     this.send('dj:status', this.analysis.status())
+  }
+
+  private invalidate(): void {
+    this.catalogue = null
+    this.dirtyCount = 0
   }
 
   private rebuildCatalogue(): DjCatalogue {

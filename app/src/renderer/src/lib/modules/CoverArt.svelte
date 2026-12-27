@@ -10,6 +10,7 @@
   let { reflect = false }: { reflect?: boolean } = $props()
   const mirrored = $derived(reflect && settings.reflection > 0)
 
+  import { leave } from '../ui/crossfade'
   import { decoded } from '../ui/decoded.svelte'
 
   const next = decoded(() => player.meta?.cover ?? null)
@@ -39,7 +40,7 @@
       </button>
     {:else}
       {#key src}
-        <div class="cover-layer" transition:fade={{ duration: 300 }}>
+        <div class="cover-layer" in:fade={{ duration: 300 }} out:leave={{ duration: 300, covered: !!src }}>
           {#if src}
             <img {src} {alt} draggable="false" />
           {:else}
@@ -52,7 +53,7 @@
   {#if mirrored}
     <div class="cover-reflection" bind:this={reflectionEl} aria-hidden="true">
       {#key src}
-        <div class="reflection-layer" transition:fade={{ duration: 300 }}>
+        <div class="reflection-layer" in:fade={{ duration: 300 }} out:leave={{ duration: 300, covered: !!src }}>
           {#if src && player.hasTrack}<img {src} alt="" draggable="false" />{/if}
         </div>
       {/key}

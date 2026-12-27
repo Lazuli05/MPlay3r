@@ -2,6 +2,7 @@
   import { fade } from 'svelte/transition'
   import { player } from '../state/player.svelte'
   import { settings } from '../state/settings.svelte'
+  import { leave } from '../ui/crossfade'
   import { shrunk } from '../ui/decoded.svelte'
 
   const next = shrunk(
@@ -12,11 +13,13 @@
 </script>
 
 <div class="backdrop" aria-hidden="true">
-  {#key cover}
-    {#if cover}
-      <img class="backdrop-art" src={cover} alt="" transition:fade={{ duration: 600 }} />
-    {/if}
-  {/key}
+  <div class="backdrop-arts">
+    {#key cover}
+      {#if cover}
+        <img class="backdrop-art" src={cover} alt="" in:fade={{ duration: 600 }} out:leave={{ duration: 600, covered: !!cover }} />
+      {/if}
+    {/key}
+  </div>
   <div class="backdrop-tint"></div>
   <div class="backdrop-detail"></div>
 </div>
@@ -34,6 +37,8 @@
     inset: 0;
   }
   .backdrop-art {
+    position: absolute;
+    inset: 0;
     width: 100%;
     height: 100%;
     object-fit: cover;
