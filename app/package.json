@@ -1,6 +1,6 @@
 {
   "name": "mplay3r",
-  "version": "0.2.24",
+  "version": "0.2.25",
   "license": "MIT",
   "description": "Audiophile music player: Electron UI with a Rust audio engine",
   "main": "./out/main/index.js",
